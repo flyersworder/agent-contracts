@@ -9,12 +9,14 @@ float fields.
 
 from __future__ import annotations
 
+import json
 import statistics
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from typing import TYPE_CHECKING, Literal
 
+from agent_contracts.certification.canonical import canonical
 from agent_contracts.certification.checks import Label, RunCertificate, Verdict, certify_run
 from agent_contracts.certification.model import (
     SCALAR_DIMENSIONS,
@@ -52,6 +54,7 @@ _C1_KEYS = (
     Label.UNKNOWN.value,
 )
 _UNKNOWN_LIMIT = "limit unknown"
+_NOTHING = "nothing to certify"  # a standard grant that bounds nothing
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -113,6 +116,9 @@ class Rescore:
 
 @dataclass(frozen=True, kw_only=True)
 class Provenance:
+    """``paired_mismatch_share`` is per TASK: a shared task counts as mismatched when the
+    two arms' values differ on any paired repeat; the denominator is the paired shared tasks."""
+
     marginal: Mapping[str, Mapping[str, int]]
     paired_mismatch_share: Mapping[tuple[str, str], float | None]
 
@@ -262,21 +268,35 @@ def _c3(
     present = [a for a in arms if a in base]
     for i, a in enumerate(present):
         for b in present[i + 1 :]:
-            higher, lower = (a, b) if base[a] >= base[b] else (b, a)
-            bound = base[higher] - flipped[lower]
-            mine = [r for r in records if r.arm == lower]
-            unknown = sum(r.stop_status is StopStatus.NOT_REPORTED for r in mine)
-            out.append(
-                PairBound(
-                    higher=higher,
-                    lower=lower,
-                    gap=float(base[higher] - base[lower]),
-                    bound_gap=float(bound),
-                    reversal="none" if bound > 0 else "tie" if bound == 0 else "strict",
-                    unknown_stop_share=unknown / len(mine) if mine else 0.0,
-                )
+            # a baseline tie has no higher arm: report both directions, never an arm-name order
+            directions = (
+                [(a, b), (b, a)]
+                if base[a] == base[b]
+                else [(a, b) if base[a] > base[b] else (b, a)]
             )
+            for higher, lower in directions:
+                bound = base[higher] - flipped[lower]
+                mine = [r for r in records if r.arm == lower]
+                unknown = sum(r.stop_status is StopStatus.NOT_REPORTED for r in mine)
+                out.append(
+                    PairBound(
+                        higher=higher,
+                        lower=lower,
+                        gap=float(base[higher] - base[lower]),
+                        bound_gap=float(bound),
+                        reversal="none" if bound > 0 else "tie" if bound == 0 else "strict",
+                        unknown_stop_share=unknown / len(mine) if mine else 0.0,
+                    )
+                )
     return tuple(out)
+
+
+def _cell_tasks(records: Sequence[RunRecord], config: CertificationConfig, arm: str) -> set[str]:
+    """Tasks where the arm has at least one cell: scored, unscored or manifest-absent."""
+    tasks = {r.task_id for r in records if r.arm == arm}
+    if config.manifest is not None:
+        tasks |= {t for a, t, _ in config.manifest if a == arm}
+    return tasks
 
 
 def _c4(
@@ -287,7 +307,8 @@ def _c4(
         if other == reference:
             continue
         per = task_scores(records, config, [reference, other])
-        shared = sorted(set(per[reference]) & set(per[other]))
+        counted = _cell_tasks(records, config, reference) & _cell_tasks(records, config, other)
+        shared = sorted(counted & set(per[reference]) & set(per[other]))
         stopped_by_task = {r.task_id for r in records if r.arm == other and _agent_stopped(r)}
         stopped = [t for t in shared if t in stopped_by_task]
         net_total = sum((per[reference][t] - per[other][t] for t in shared), Fraction(0))
@@ -304,6 +325,11 @@ def _c4(
                 note = (
                     "stopped-task lead is >100% of the total lead: "
                     "the lead on the other tasks is negative"
+                )
+            elif ratio < 0:
+                note = (
+                    "the ratio is negative: the reference trails on the comparator's "
+                    "stopped tasks and leads elsewhere"
                 )
         out.append(
             Concentration(
@@ -334,7 +360,7 @@ def _standard_status(cert: RunCertificate, config: CertificationConfig) -> str:
     )
     if again.verdict is Verdict.VIOLATED:
         return "violated"
-    reasons = set(again.unverifiable.values())
+    reasons = set(again.unverifiable.values()) - {_NOTHING}
     if _UNKNOWN_LIMIT in reasons:
         return "unknown"
     return "missing" if reasons else "ok"
@@ -424,9 +450,9 @@ def _c6(
         for i, a in enumerate(arms):
             for b in arms[i + 1 :]:
                 both = set(cells[a]) & set(cells[b])
-                pairs[(a, b)] = (
-                    sum(cells[a][c] != cells[b][c] for c in both) / len(both) if both else None
-                )
+                tasks = {t for t, _ in both}
+                differ = {t for t, rp in both if cells[a][(t, rp)] != cells[b][(t, rp)]}
+                pairs[(a, b)] = len(differ) / len(tasks) if tasks else None
         out[fld] = Provenance(marginal=marginal, paired_mismatch_share=pairs)
     return out
 
@@ -492,7 +518,10 @@ def _c7(records: Sequence[RunRecord], arms: Sequence[str]) -> dict[str, dict[str
 
 def _config_key(record: RunRecord) -> str:
     d = record.grant.derivation
-    inputs = ", ".join(f"{k}={d.inputs[k]!r}" for k in sorted(d.inputs))
+    try:
+        inputs = json.dumps(canonical(d.inputs), sort_keys=True, separators=(",", ":"))
+    except TypeError:  # an input canonical() cannot render: fall back to repr, key-sorted
+        inputs = ",".join(f"{k}={d.inputs[k]!r}" for k in sorted(d.inputs))
     return f"{d.adapter}|{d.harness_version}|{inputs}"
 
 
@@ -550,6 +579,17 @@ def compare_arms(data: IngestionResult, config: CertificationConfig) -> Comparis
     if not base:
         notes.append("no eligible tasks: the scoring table leaves no task for any arm")
 
+    for arm in arms:
+        if base and arm not in base:
+            notes.append(f"arm {arm!r} has no counted task: omitted from C3 and C5")
+    c3 = _c3(records, config, arms, base)
+    seen: set[frozenset[str]] = set()
+    for pb in c3:
+        pair = frozenset((pb.higher, pb.lower))
+        if pb.gap == 0.0 and pair not in seen:
+            seen.add(pair)
+            a, b = sorted(pair)
+            notes.append(f"baseline tie between {a!r} and {b!r}: C3 reports both directions")
     rates, phases = _c2(records, config, arms)
     return ComparisonReport(
         comparison=comparison,
@@ -559,7 +599,7 @@ def compare_arms(data: IngestionResult, config: CertificationConfig) -> Comparis
         c1=_c1(certs, arms),
         c2=rates,
         stops_by_phase=phases,
-        c3=_c3(records, config, arms, base),
+        c3=c3,
         c4=(_c4(records, config, arms, config.reference) if config.reference is not None else None),
         c5=_c5(records, certs, config, arms, base),
         c6=_c6(records, config, arms),

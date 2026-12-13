@@ -209,7 +209,8 @@ def test_c4_none_without_reference() -> None:
     assert compare_arms(ing(rec("a", "t", 1.0), rec("b", "t", 0.0)), cfg()).c4 is None
 
 
-def test_c4_unequal_repeats_and_no_shared_tasks() -> None:
+@pytest.mark.parametrize("policy", ["exclude", "as_failure", "complete_case"])
+def test_c4_unequal_repeats_and_no_shared_tasks(policy: str) -> None:
     rows = [
         rec("ref", "t1", 1.0, "0"),
         rec("ref", "t1", 0.0, "1"),
@@ -217,13 +218,14 @@ def test_c4_unequal_repeats_and_no_shared_tasks() -> None:
         rec("ref", "only_ref", 1.0),
         rec("cmp", "only_cmp", 1.0),
     ]
-    (c,) = compare_arms(ing(*rows), cfg(reference="ref")).c4  # type: ignore[misc]
+    (c,) = compare_arms(ing(*rows), cfg(reference="ref", missing=policy)).c4  # type: ignore[misc]
     assert c.shared_tasks == 1 and c.net_total == Fraction(1, 2)
     assert c.net_on_stopped == Fraction(1, 2) and c.ratio == 1
 
     disjoint = [rec("ref", "x", 1.0), rec("cmp", "y", 1.0)]
-    (c,) = compare_arms(ing(*disjoint), cfg(reference="ref")).c4  # type: ignore[misc]
+    (c,) = compare_arms(ing(*disjoint), cfg(reference="ref", missing=policy)).c4  # type: ignore[misc]
     assert c.shared_tasks == 0 and c.ratio is None and c.note is not None
+    assert "undefined" in c.note and "not positive" not in c.note
     assert c.lead_pp_total is None and c.lead_pp_stopped is None
 
 
@@ -235,7 +237,7 @@ def test_c4_pair_intersection_ignores_third_arm() -> None:
         rec("cmp", "t2", 0.0),
         rec("third", "t1", 1.0),  # no t2 for the third arm
     ]
-    for policy in ("exclude", "complete_case"):
+    for policy in ("exclude", "as_failure", "complete_case"):
         cs = compare_arms(ing(*rows), cfg(reference="ref", missing=policy)).c4
         by_other = {c.other: c for c in cs}  # type: ignore[union-attr]
         assert by_other["cmp"].shared_tasks == 2
@@ -397,3 +399,123 @@ def test_late_stop_summary() -> None:
     assert summary[k_key]["time_s"].n_floor == 2
     assert summary[k_key]["time_s"].median_excess is None
     assert summary[k_key]["time_s"].max_excess is None
+
+
+# ---------------------------------------------------------------- fix round 1
+
+
+def test_c4_manifest_absent_cell_counts_as_counted() -> None:
+    # a manifest-absent cell is a counted cell (as_failure scores it 0), so the task is shared
+    rows = [rec("ref", "t1", 1.0), rec("cmp", "t2", 1.0)]
+    manifest = frozenset({("ref", "t1", "0"), ("cmp", "t1", "0"), ("cmp", "t2", "0")})
+    (c,) = compare_arms(
+        ing(*rows), cfg(reference="ref", missing="as_failure", manifest=manifest)
+    ).c4  # type: ignore[misc]
+    assert c.shared_tasks == 1 and c.net_total == 1
+
+
+def test_c4_note_when_ratio_negative() -> None:
+    rows = [
+        rec("ref", "t1", 0.0),
+        stopped("cmp", "t1", 1.0),  # reference loses on the stopped task
+        rec("ref", "t2", 1.0),
+        rec("cmp", "t2", 0.0),
+        rec("ref", "t3", 1.0),
+        rec("cmp", "t3", 0.0),
+    ]
+    (c,) = compare_arms(ing(*rows), cfg(reference="ref")).c4  # type: ignore[misc]
+    assert c.net_total == 1 and c.net_on_stopped == -1 and c.ratio == -1
+    assert c.note is not None and "negative" in c.note
+
+
+def test_c3_tie_emits_both_directions() -> None:
+    rows = [rec("a", "t1", 1.0), stopped("a", "t2", 0.0), rec("b", "t1", 1.0)]
+    rows += [stopped("b", "t2", 0.0)]
+    rep = compare_arms(ing(*rows), cfg())
+    assert {(p.higher, p.lower) for p in rep.c3} == {("a", "b"), ("b", "a")}
+    # on a tie any flip is a strict reversal in the direction it is applied
+    assert all(p.gap == 0.0 and p.reversal == "strict" for p in rep.c3)
+    assert any("baseline tie" in n and "'a'" in n and "'b'" in n for n in rep.notes)
+    # renaming the arms changes nothing but the names
+    swapped = [replace(r, arm={"a": "z", "b": "y"}[r.arm], run_id="r" + r.run_id) for r in rows]
+    other = compare_arms(ing(*swapped), cfg())
+    assert [(p.reversal, p.bound_gap) for p in other.c3] == [
+        (p.reversal, p.bound_gap) for p in rep.c3
+    ]
+
+
+def test_c3_decided_on_fractions_not_floats() -> None:
+    # arm a: task scores 1/10 and 1/5, mean exactly 3/20 (float: (0.1 + 0.2) / 2 is 0.15000000000000002)
+    rows = [rec("a", "t0", 1.0 if rp == 0 else 0.0, str(rp)) for rp in range(10)]
+    rows += [rec("a", "t1", 1.0 if rp == 0 else 0.0, str(rp)) for rp in range(5)]
+    # arm b: one task, 20 repeats, none solved, 3 agent-stopped: flipped it is exactly 3/20
+    rows += [(stopped if rp < 3 else rec)("b", "u", 0.0, str(rp)) for rp in range(20)]
+    (pb,) = compare_arms(ing(*rows), cfg()).c3
+    assert (pb.higher, pb.lower) == ("a", "b")
+    assert pb.bound_gap == 0.0 and pb.reversal == "tie"
+
+
+def test_late_stop_key_is_order_independent() -> None:
+    def late(arm: str, task: str, inputs: dict[str, Any], version: str | None = None) -> Any:
+        grant = replace(
+            make_grant(),
+            derivation=Derivation(
+                adapter="h@1", formula="f", inputs=inputs, harness_version=version
+            ),
+        )
+        cons = Consumption(
+            tokens=1, cost_usd=0.0, tool_invocations=1, iterations=1, elapsed_s=610.0
+        )
+        return rec(arm, task, 0.0, grant=grant, consumption=cons, stops=(AGENT_STOP,))
+
+    rows = [
+        late("a", "t1", {"cfg": {"x": 1, "y": 2}}),
+        late("a", "t2", {"cfg": {"y": 2, "x": 1}}),  # same inputs, other insertion order
+        late("a", "t3", {"cfg": {"x": 1, "y": 3}}),  # differs only in inputs
+        late("b", "t1", {"cfg": {"x": 1, "y": 2}}, version="v2"),  # differs only in version
+    ]
+    summary = compare_arms(ing(*rows), cfg()).late_stops
+    assert len(summary) == 3
+    assert sorted(g["time_s"].count for g in summary.values()) == [1, 1, 2]
+
+
+def test_c6_mismatch_is_per_task() -> None:
+    rows = []
+    for rp, (va, vb) in enumerate([("x", "x"), ("x", "y")]):  # task t1: differs on one repeat
+        rows.append(rec("A", "t1", 1.0, str(rp), provenance={"p": va}))
+        rows.append(rec("B", "t1", 1.0, str(rp), provenance={"p": vb}))
+    for rp in range(2):  # task t2: identical
+        rows.append(rec("A", "t2", 1.0, str(rp), provenance={"p": "x"}))
+        rows.append(rec("B", "t2", 1.0, str(rp), provenance={"p": "x"}))
+    rep = compare_arms(ing(*rows), cfg(provenance_fields=("p",)))
+    assert rep.c6["p"].paired_mismatch_share[("A", "B")] == pytest.approx(0.5)
+
+
+def test_c5_standard_grant_that_bounds_nothing_is_inert() -> None:
+    from agent_contracts.certification.model import Bound, Grant, Limit
+
+    open_grant = Grant(
+        limits={
+            k: Limit(bound=Bound.UNBOUNDED)
+            for k in ("tokens", "cost_usd", "tool_invocations", "iterations", "time_s")
+        },
+        derivation=Derivation(adapter="t@1", formula="f"),
+    )
+    rows = [
+        rec("a", "t1", 1.0, standard_grant=open_grant),
+        rec("a", "t2", 1.0, standard_grant=open_grant),
+        rec("b", "t1", 0.0),
+        rec("b", "t2", 0.0),
+    ]
+    std = compare_arms(ing(*rows), cfg()).c5["standard"]
+    assert std.scores["a"] == 1.0
+    assert std.n_rescored["a"] == 0
+    assert std.n_missing_measurement["a"] == 0
+
+
+def test_arm_without_counted_tasks_is_named_in_notes() -> None:
+    rows = [rec("a", "t1", 1.0), rec("b", "t1", 0.0), rec("c", "t1", None)]
+    rep = compare_arms(ing(*rows), cfg())
+    assert any("'c'" in n and "no counted task" in n for n in rep.notes)
+    assert all("c" not in (p.higher, p.lower) for p in rep.c3)
+    assert "c" not in rep.c5["original"].scores
