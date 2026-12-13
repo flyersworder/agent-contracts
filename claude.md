@@ -90,7 +90,7 @@ This document tracks development progress and key decisions for the Agent Contra
   - Sidecar: `runs/m4-pilot.jsonl` (450 lines, kept for audit).
 
 **Metrics**:
-- **Tests**: 1235 passing / 1 skipped (chamber pillar ~250; delegation graphs ~150)
+- **Tests**: 1866 passing / 6 skipped, 91% coverage (chamber pillar ~250; delegation graphs ~150)
 - **Coverage**: 81%+
 - **Integrations**: LiteLLM, LangChain, LangGraph, Google ADK, Claude Agent SDK, **Causal Chambers**
 
@@ -441,6 +441,8 @@ because every stringification in those modules goes through an explicit
 `.value`. Check that before applying UP042 anywhere else.
 
 ### claude-agent-sdk 0.2.144 dropped its Windows wheel (Aug 22, 2026, v0.5.0)
+
+**Superseded as of 2026-12-13:** 0.2.193 ships `win_amd64` again (it was already back at 0.2.144 in the later lock), so the pin advice below no longer applies. Kept as history.
 
 0.2.143 shipped five wheels (macOS arm64/x86_64, manylinux aarch64/x86_64,
 **win_amd64**); 0.2.144 ships four — the Windows one is gone, and 0.2.144 is
@@ -853,7 +855,7 @@ caveats in the results doc:
 ---
 
 *Last Updated: 2026-09-21 (System-One follow-up, $0: the Jev verdict re-scored under GES and JCI-PC — resolved below the rule in four of five estimator x cap cells, widest under GES (-0.105); the fifth, GES@300, resolves nothing for anyone. Jev-vs-loop re-measured BACKEND-MATCHED, replacing a cross-BLAS figure in retraction 2: -0.039 / -0.060 against the DeepSeek loop, -0.047 / -0.076 against the GLM loop at `high`. Nine arms fit one coverage line at +0.0121 F1/variable, r = +0.82. Retraction 1's overlap caveat extended to `jev_fanout_F1` and `jev_in_rule_F2`.)*
-*Status: Production-ready, v0.5.0, 1718 tests passing (1 skipped), 91% coverage*
+*Status: Production-ready, v0.5.0, 1866 tests passing (6 skipped), 91% coverage*
 *Integrations: LiteLLM, LangChain, LangGraph, Google ADK, Claude Agent SDK, Causal Chambers*
 *Features: SkillSpec, Per-Tool Limits, Indeterminacy Evaluator, Evaluation Pipelines, JSONL Checkpoint Sidecar, Delegation Graphs*
 *Chamber corpus: two chambers, three arm models, 19,284 orchestrator cells / $158.58 — see `docs/chamber-results.md`*
