@@ -1,0 +1,218 @@
+from __future__ import annotations
+
+import dataclasses
+
+from agent_contracts.certification.model import (
+    Bound,
+    Consumption,
+    Coverage,
+    DerivedEvidence,
+    Grant,
+    Limit,
+)
+from agent_contracts.certification.replay import Excess, replay
+from tests.certification.conftest import make_grant, make_record
+
+ROOT = "root"
+
+
+def grant_with(base: Grant | None = None, **limits: Limit) -> Grant:
+    base = base or make_grant()
+    merged = dict(base.limits)
+    merged.update(limits)
+    return dataclasses.replace(base, limits=merged)
+
+
+def fin(value: float | int) -> Limit:
+    return Limit(bound=Bound.FINITE, value=value)
+
+
+UNB = Limit(bound=Bound.UNBOUNDED)
+UNK = Limit(bound=Bound.UNKNOWN)
+
+
+def test_time_only_grant_with_tokens_checks_nothing_conserved() -> None:
+    grant = grant_with(
+        tokens=UNB, cost_usd=UNB, tool_invocations=UNB, iterations=UNB, time_s=fin(600)
+    )
+    rec = make_record(
+        grant=grant,
+        consumption=Consumption(tokens=10_000, cost_usd=5.0, tool_invocations=99, iterations=50),
+    )
+    res = replay(rec)
+    assert res.excesses == ()
+    assert res.checked == frozenset()
+
+
+def test_tool_cap_40_41() -> None:
+    ok = replay(make_record(consumption=Consumption(tool_invocations=40)))
+    assert ok.excesses == ()
+    assert (ROOT, "tool_invocations") in ok.checked
+    bad = replay(make_record(consumption=Consumption(tool_invocations=41)))
+    assert len(bad.excesses) == 1
+    e = bad.excesses[0]
+    assert e == Excess(
+        node=ROOT,
+        dimension="tool_invocations",
+        phase="agent",
+        limit=40,
+        used=41,
+        out_flow=0,
+        excess=1,
+        tolerance=0.0,
+        beyond_tolerance=1,
+        floor=False,
+    )
+
+
+def test_named_once() -> None:
+    rec = make_record(
+        grant=grant_with(tool_invocations=fin(16), **{"tool:search": fin(16)}),
+        consumption=Consumption(
+            tool_invocations=16, per_tool={"search": 16}, per_tool_coverage=Coverage.EXHAUSTIVE
+        ),
+    )
+    res = replay(rec)
+    assert res.excesses == ()
+    assert {(ROOT, "tool_invocations"), (ROOT, "tool:search")} <= res.checked
+
+
+def _mixed(agg_limit: int):  # type: ignore[no-untyped-def]
+    return make_record(
+        grant=grant_with(tool_invocations=fin(agg_limit)),
+        consumption=Consumption(
+            tool_invocations=16,
+            per_tool={"search": 10, "write": 6},
+            per_tool_coverage=Coverage.PARTIAL,
+            lower_bound=frozenset({"tool:write"}),
+        ),
+    )
+
+
+def test_mixed_coverage_charging() -> None:
+    assert replay(_mixed(16)).excesses == ()
+    res = replay(_mixed(15))
+    assert [(e.dimension, e.excess) for e in res.excesses] == [("tool_invocations", 1)]
+
+
+def test_partial_absent_tool_unverifiable() -> None:
+    cons = Consumption(
+        tool_invocations=3, per_tool={"search": 3}, per_tool_coverage=Coverage.PARTIAL
+    )
+    rec = make_record(grant=grant_with(**{"tool:write": fin(5)}), consumption=cons)
+    res = replay(rec)
+    assert (ROOT, "tool:write") in res.unverifiable
+    assert res.excesses == ()
+    rec2 = make_record(grant=grant_with(**{"tool:search": fin(2)}), consumption=cons)
+    res2 = replay(rec2)
+    assert [e.dimension for e in res2.excesses] == ["tool:search"]
+
+
+def test_exhaustive_absent_tool_is_zero() -> None:
+    cons = Consumption(
+        tool_invocations=3, per_tool={"search": 3}, per_tool_coverage=Coverage.EXHAUSTIVE
+    )
+    res = replay(make_record(grant=grant_with(**{"tool:write": fin(5)}), consumption=cons))
+    assert (ROOT, "tool:write") in res.checked
+    assert res.excesses == ()
+
+
+def test_unknown_limit_unverifiable() -> None:
+    res = replay(make_record(grant=grant_with(tokens=UNK)))
+    assert (ROOT, "tokens") in res.unverifiable
+    assert (ROOT, "tokens") not in res.checked
+
+
+def test_finite_limit_missing_consumption_unverifiable() -> None:
+    res = replay(make_record(consumption=Consumption(tokens=None, tool_invocations=1)))
+    assert (ROOT, "tokens") in res.unverifiable
+    assert res.excesses == ()
+
+
+def test_floor_proves_violation() -> None:
+    over = replay(
+        make_record(
+            consumption=Consumption(
+                tool_invocations=41, lower_bound=frozenset({"tool_invocations"})
+            )
+        )
+    )
+    assert [(e.dimension, e.floor, e.used, e.excess) for e in over.excesses] == [
+        ("tool_invocations", True, 41, 1)
+    ]
+    under = replay(
+        make_record(
+            consumption=Consumption(
+                tool_invocations=39, lower_bound=frozenset({"tool_invocations"})
+            )
+        )
+    )
+    assert under.excesses == ()
+    assert (ROOT, "tool_invocations") in under.unverifiable
+
+
+def test_named_floor_with_unknown_aggregate() -> None:
+    rec = make_record(
+        grant=grant_with(**{"tool:write": fin(5)}),
+        consumption=Consumption(
+            tool_invocations=None,
+            per_tool={"write": 6},
+            per_tool_coverage=Coverage.PARTIAL,
+            lower_bound=frozenset({"tool:write"}),
+        ),
+    )
+    res = replay(rec)
+    assert [(e.dimension, e.floor, e.limit, e.used) for e in res.excesses] == [
+        ("tool:write", True, 5, 6)
+    ]
+    assert (ROOT, "tool_invocations") in res.unverifiable
+
+
+def _derived(**kw: object) -> Consumption:
+    ev: dict[str, object] = {
+        "method": "m",
+        "calibration": "c",
+        "population": "p",
+        "evidence": "e",
+        "checked": True,
+    }
+    ev.update(kw)
+    return Consumption(tokens=5000, derived={"tokens": DerivedEvidence(**ev)})  # type: ignore[arg-type]
+
+
+def test_derived_needs_complete_evidence() -> None:
+    assert (ROOT, "tokens") in replay(make_record(consumption=_derived(checked=False))).unverifiable
+    assert (ROOT, "tokens") in replay(make_record(consumption=_derived(population=""))).unverifiable
+    res = replay(make_record(consumption=_derived()))
+    assert (ROOT, "tokens") in res.checked
+    assert [e.dimension for e in res.excesses] == ["tokens"]
+
+
+def test_skip_marks_unverifiable() -> None:
+    rec = make_record(consumption=Consumption(tokens=5000))
+    res = replay(rec, skip=frozenset({(None, "tokens")}))
+    assert res.excesses == ()
+    assert res.unverifiable[(ROOT, "tokens")] == "ingestion issue"
+    res2 = replay(rec, skip=frozenset({(ROOT, "tokens")}))
+    assert (ROOT, "tokens") in res2.unverifiable
+    res3 = replay(rec, skip=frozenset({("other", "tokens")}))
+    assert [e.dimension for e in res3.excesses] == ["tokens"]
+
+
+def test_cost_epsilon() -> None:
+    g = grant_with(cost_usd=fin(1.0))
+    assert (
+        replay(make_record(grant=g, consumption=Consumption(cost_usd=1.0 + 5e-10))).excesses == ()
+    )
+    over = replay(make_record(grant=g, consumption=Consumption(cost_usd=1.0 + 2e-9)))
+    assert [e.dimension for e in over.excesses] == ["cost_usd"]
+    fl = frozenset({"cost_usd"})
+    under = replay(
+        make_record(grant=g, consumption=Consumption(cost_usd=1.0 + 5e-10, lower_bound=fl))
+    )
+    assert under.excesses == ()
+    assert (ROOT, "cost_usd") in under.unverifiable
+    fover = replay(
+        make_record(grant=g, consumption=Consumption(cost_usd=1.0 + 2e-9, lower_bound=fl))
+    )
+    assert [(e.dimension, e.floor) for e in fover.excesses] == [("cost_usd", True)]

@@ -20,24 +20,29 @@ from agent_contracts.certification.model import (
     as_count,
     is_count,
 )
+from agent_contracts.certification.replay import Check, Excess, ReplayResult, replay
 
 __all__ = [
     "COUNT_DIMENSIONS",
     "SCALAR_DIMENSIONS",
     "Bound",
+    "Check",
     "Consumption",
     "Coverage",
     "Derivation",
     "DerivedEvidence",
+    "Excess",
     "Grant",
     "IngestionError",
     "IngestionIssue",
     "IngestionResult",
     "Limit",
     "RecordKey",
+    "ReplayResult",
     "RunRecord",
     "Stop",
     "StopStatus",
     "as_count",
     "is_count",
+    "replay",
 ]
