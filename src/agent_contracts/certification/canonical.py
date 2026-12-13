@@ -1,0 +1,57 @@
+"""Canonical, order-independent form of records and their SHA-256 digest.
+
+Floats are rendered with ``repr`` (a string, so ``1`` and ``1.0`` differ),
+mappings are key-sorted, sets are sorted, tuples become lists, enums become
+their value and dataclasses (and named tuples such as ``RecordKey``) become a
+key-sorted mapping of their fields. An unknown type raises ``TypeError``
+rather than being dropped from the digest.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import hashlib
+import json
+from collections.abc import Iterable, Mapping
+from enum import Enum
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from agent_contracts.certification.model import RunRecord
+
+
+def _dumps(value: object) -> str:
+    return json.dumps(value, sort_keys=True, separators=(",", ":"))
+
+
+def canonical(value: object) -> object:
+    """A JSON-ready, order-independent form of ``value``."""
+    if isinstance(value, Enum):
+        return canonical(value.value)
+    if value is None or isinstance(value, (bool, int, str)):
+        return value
+    if isinstance(value, float):
+        return repr(value)
+    if dataclasses.is_dataclass(value) and not isinstance(value, type):
+        return {f.name: canonical(getattr(value, f.name)) for f in dataclasses.fields(value)}
+    if isinstance(value, tuple) and hasattr(value, "_fields"):
+        return {name: canonical(getattr(value, name)) for name in value._fields}
+    if isinstance(value, Mapping):
+        out: dict[str, object] = {}
+        for k, v in value.items():
+            if not isinstance(k, str):
+                raise TypeError(f"cannot canonicalise a mapping key of type {type(k).__name__}")
+            out[k] = canonical(v)
+        return dict(sorted(out.items()))
+    if isinstance(value, (set, frozenset)):
+        return sorted((canonical(v) for v in value), key=_dumps)
+    if isinstance(value, (list, tuple)):
+        return [canonical(v) for v in value]
+    raise TypeError(f"cannot canonicalise a value of type {type(value).__name__}")
+
+
+def records_digest(records: Iterable[RunRecord]) -> str:
+    """SHA-256 hex digest of the canonicalised records, sorted by key."""
+    ordered = sorted(records, key=lambda r: r.key)
+    payload = _dumps([canonical(r) for r in ordered])
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()

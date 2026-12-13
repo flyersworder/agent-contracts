@@ -1,5 +1,6 @@
 """Certify recorded agent runs against the resource grant their harness applied."""
 
+from agent_contracts.certification.canonical import canonical, records_digest
 from agent_contracts.certification.checks import (
     Finding,
     Label,
@@ -31,12 +32,24 @@ from agent_contracts.certification.model import (
     as_count,
     is_count,
 )
+from agent_contracts.certification.population import (
+    CertificationConfig,
+    CertificationReport,
+    Population,
+    certify_runs,
+    population,
+    rank,
+    select_attempts,
+    task_scores,
+)
 from agent_contracts.certification.replay import Check, Excess, ReplayResult, replay
 
 __all__ = [
     "COUNT_DIMENSIONS",
     "SCALAR_DIMENSIONS",
     "Bound",
+    "CertificationConfig",
+    "CertificationReport",
     "Check",
     "Consumption",
     "Coverage",
@@ -50,6 +63,7 @@ __all__ = [
     "IngestionResult",
     "Label",
     "Limit",
+    "Population",
     "RecordKey",
     "ReplayResult",
     "RunCertificate",
@@ -58,11 +72,18 @@ __all__ = [
     "StopStatus",
     "Verdict",
     "as_count",
+    "canonical",
     "certify_run",
+    "certify_runs",
     "describe_stop",
     "is_count",
     "label",
     "matching_stop",
+    "population",
+    "rank",
+    "records_digest",
     "replay",
     "run_label",
+    "select_attempts",
+    "task_scores",
 ]
