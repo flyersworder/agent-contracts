@@ -64,7 +64,11 @@ def replay(
     """Check tokens, cost, tool calls and iterations against the applied grant.
 
     ``skip`` holds ``(node, dimension)`` pairs made unverifiable by ingestion
-    issues; a node of ``None`` matches every node.
+    issues; a node of ``None`` matches every node. A skipped dimension is never
+    charged, but a floor on it that proves an excess is still reported
+    (``floor=True``): an issue never hides a proven violation. Otherwise it is
+    unverifiable with reason "ingestion issue". With no recorded aggregate, the
+    sum of the named counts is a proven lower bound on it.
     """
     root = DelegationGraph.ROOT
     cons = record.consumption
@@ -103,8 +107,8 @@ def replay(
         else:
             unverifiable[(root, dim)] = "lower bound within the limit"
 
-    def decide(dim: str) -> tuple[int | float, str | None] | None:
-        """Classify a limited dimension; return (limit, None) to proceed."""
+    def decide(dim: str) -> tuple[int | float, bool] | None:
+        """Return (limit, skipped) for a FINITE limit; None when nothing to compare."""
         lim = grant.limits.get(dim)
         if lim is None:
             return None
@@ -114,22 +118,46 @@ def replay(
         if lim.bound is not Bound.FINITE:
             return None
         assert lim.value is not None
-        if (None, dim) in skip or (root, dim) in skip:
+        return lim.value, ((None, dim) in skip or (root, dim) in skip)
+
+    def skipped_floor(dim: str, limit: int | float, floor: int | float | None) -> None:
+        """A skipped dimension still reports a floor that proves an excess."""
+        tol = _COST_EPSILON if dim == "cost_usd" else 0.0
+        if floor is not None and floor > limit + tol:
+            floor_excess(dim, limit, floor)
+        else:
             unverifiable[(root, dim)] = "ingestion issue"
-            return None
-        return lim.value, None
+
+    def incomplete(dim: str) -> bool:
+        ev = cons.derived.get(dim)
+        return ev is not None and not ev.complete()
+
+    # Tools whose count must not be charged by name (incomplete derived evidence).
+    uncharged: set[str] = set()
+    for dim in cons.derived:
+        if dim.startswith(_TOOL) and incomplete(dim):
+            uncharged.add(dim[len(_TOOL) :])
 
     for dim in _SCALARS:
         got = decide(dim)
         if got is None:
             continue
-        limit = got[0]
+        limit, skipped = got
         value = getattr(cons, dim)
-        ev = cons.derived.get(dim)
-        if ev is not None and not ev.complete():
+        floor_value: int | float | None = value if dim in lower else None
+        if dim == "tool_invocations" and value is None:
+            # Named counts are a proven lower bound on the aggregate.
+            implicit = sum(n for t, n in cons.per_tool.items() if t not in uncharged)
+            floor_value = implicit if implicit > 0 else None
+        if skipped:
+            skipped_floor(dim, limit, floor_value)
+        elif incomplete(dim):
             unverifiable[(root, dim)] = "derived without complete evidence"
         elif value is None:
-            unverifiable[(root, dim)] = "not recorded"
+            if floor_value is not None and floor_value > limit:
+                floor_excess(dim, limit, floor_value)
+            else:
+                unverifiable[(root, dim)] = "not recorded"
         elif dim in lower:
             floor_excess(dim, limit, value)
         else:
@@ -137,24 +165,27 @@ def replay(
             charge_scalar[dim] = value
             checked.add((root, dim))
 
-    named_exact: dict[str, int] = {}
     for dim in grant.limits:
         if not dim.startswith(_TOOL):
             continue
         got = decide(dim)
         if got is None:
             continue
-        limit = got[0]
+        limit, skipped = got
         tool = dim[len(_TOOL) :]
-        if tool in cons.per_tool:
-            n = cons.per_tool[tool]
+        n = cons.per_tool.get(tool)
+        if skipped:
+            uncharged.add(tool)
+            skipped_floor(dim, limit, n if dim in lower else None)
+            continue
+        if incomplete(dim):
+            unverifiable[(root, dim)] = "derived without complete evidence"
+            continue
+        if n is not None:
             if dim in lower:
                 floor_excess(dim, limit, n)
                 continue
-            named_exact[tool] = n
-        elif cons.per_tool_coverage is Coverage.EXHAUSTIVE:
-            named_exact[tool] = 0
-        else:
+        elif cons.per_tool_coverage is not Coverage.EXHAUSTIVE:
             unverifiable[(root, dim)] = "tool absent from a non-exhaustive per-tool record"
             continue
         assert isinstance(limit, int)
@@ -186,8 +217,8 @@ def replay(
     # Each named call is charged once, by name; only the remainder anonymously.
     charged_named = 0
     for tool, n in cons.per_tool.items():
-        if f"{_TOOL}{tool}" in lower:
-            continue  # a floor is never charged
+        if f"{_TOOL}{tool}" in lower or tool in uncharged:
+            continue  # floors and unproven counts are never charged by name
         if tool in tool_limits or "tool_invocations" in charge_scalar:
             for _ in range(n):
                 usage.add_tool_invocation(tool)

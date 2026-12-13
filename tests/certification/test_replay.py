@@ -216,3 +216,71 @@ def test_cost_epsilon() -> None:
         make_record(grant=g, consumption=Consumption(cost_usd=1.0 + 2e-9, lower_bound=fl))
     )
     assert [(e.dimension, e.floor) for e in fover.excesses] == [("cost_usd", True)]
+
+
+def test_derived_incomplete_on_tool_is_unverifiable_and_uncharged() -> None:
+    bad = DerivedEvidence(method="m", calibration="", population="", evidence="", checked=False)
+    cons = Consumption(
+        tool_invocations=5,
+        per_tool={"x": 5},
+        per_tool_coverage=Coverage.EXHAUSTIVE,
+        derived={"tool:x": bad},
+    )
+    rec = make_record(
+        grant=grant_with(tool_invocations=fin(5), **{"tool:x": fin(10)}), consumption=cons
+    )
+    res = replay(rec)
+    assert (ROOT, "tool:x") in res.unverifiable
+    assert (ROOT, "tool:x") not in res.checked
+    assert (ROOT, "tool_invocations") in res.checked
+    assert res.excesses == ()
+    # its calls remain in the aggregate (charged anonymously): cap 4 on 5 still fails
+    res2 = replay(make_record(grant=grant_with(tool_invocations=fin(4)), consumption=cons))
+    assert [(e.dimension, e.used) for e in res2.excesses] == [("tool_invocations", 5)]
+
+
+def test_skip_keeps_proven_floor() -> None:
+    rec = make_record(consumption=Consumption(tokens=5000, lower_bound=frozenset({"tokens"})))
+    res = replay(rec, skip=frozenset({(None, "tokens")}))
+    assert [(e.dimension, e.floor) for e in res.excesses] == [("tokens", True)]
+    low = make_record(consumption=Consumption(tokens=500, lower_bound=frozenset({"tokens"})))
+    res2 = replay(low, skip=frozenset({(None, "tokens")}))
+    assert res2.excesses == ()
+    assert res2.unverifiable[(ROOT, "tokens")] == "ingestion issue"
+
+
+def test_skip_on_tool_floor() -> None:
+    cons = Consumption(
+        per_tool={"w": 6}, per_tool_coverage=Coverage.PARTIAL, lower_bound=frozenset({"tool:w"})
+    )
+    rec = make_record(grant=grant_with(**{"tool:w": fin(5)}), consumption=cons)
+    res = replay(rec, skip=frozenset({(None, "tool:w")}))
+    assert [(e.dimension, e.floor) for e in res.excesses] == [("tool:w", True)]
+
+
+def test_implicit_aggregate_floor() -> None:
+    cons = Consumption(
+        tool_invocations=None, per_tool={"a": 30, "b": 11}, per_tool_coverage=Coverage.PARTIAL
+    )
+    res = replay(make_record(consumption=cons))
+    assert [(e.dimension, e.floor, e.used) for e in res.excesses] == [
+        ("tool_invocations", True, 41)
+    ]
+    ok = Consumption(tool_invocations=None, per_tool={"a": 3}, per_tool_coverage=Coverage.PARTIAL)
+    res2 = replay(make_record(consumption=ok))
+    assert res2.unverifiable[(ROOT, "tool_invocations")] == "not recorded"
+
+
+def test_iterations_cap() -> None:
+    g = grant_with(iterations=fin(5))
+    res = replay(make_record(grant=g, consumption=Consumption(iterations=6)))
+    assert [(e.dimension, e.limit, e.used) for e in res.excesses] == [("iterations", 5, 6)]
+    assert replay(make_record(grant=g, consumption=Consumption(iterations=5))).excesses == ()
+
+
+def test_not_applicable_dimension_ignored() -> None:
+    na = Limit(bound=Bound.NOT_APPLICABLE)
+    res = replay(make_record(grant=grant_with(tokens=na), consumption=Consumption(tokens=10**9)))
+    assert res.excesses == ()
+    assert all(d != "tokens" for _, d in res.checked)
+    assert all(d != "tokens" for _, d in res.unverifiable)
