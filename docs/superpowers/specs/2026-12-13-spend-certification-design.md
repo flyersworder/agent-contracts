@@ -564,6 +564,52 @@ Two kinds of acceptance, kept separate:
 
 The pilot scripts stay as the archived record.
 
+#### Reconciliation (recorded 2026-12-13)
+
+Opt-in runs on the real data, one subsection per adapter. "Historical" asks
+whether `legacy()` reproduces the pilot; "revised" lists the new verdicts and
+why they differ.
+
+**Harbor (Terminal-Bench 2.0, 14 arms)**
+
+- *Historical:* `legacy()` equals the pilot on all 14 arms.
+- *Revised:*
+  - MAYA: 445 of 445 UNVERIFIABLE. 418 trials carry naive (timezone-less)
+    timestamps, which the Ingestion rule makes time-unverifiable, and 27 have
+    no timing. Its 12 pilot overruns are therefore unverifiable, not
+    violations. This is a ruling: the naive-timestamp rule outranks the plan's
+    earlier "MAYA 12" expectation.
+  - Terminus-KIRA: 5 VIOLATED, of which 3 have no stop recorded and 2 stopped
+    late.
+  - pilot-real: R7 (applied grant differs from the standard grant) on 445 of
+    445. No time excess beyond tolerance on the applied grant. The legacy
+    beyond-standard count is 69.
+  - C5 "standard" re-scoring of pilot-real gives score 0.7011, rank 8. The
+    pilot said rank 7.
+
+**DABStep (four models x four arms)**
+
+- *Historical:* legacy reproduces the pilot. Every model is 100% certified.
+  DeepSeek v4 Flash vs `manual_prompt` worst-case contrast numerator is -10
+  over 279 tasks = -3.6 pp.
+- *Revised:*
+  - C3 vs `manual_prompt`: gap 0.0932, bound_gap -10/279.
+  - C4 vs `manual_prompt`: 22/27 (about 0.815) over the 283 tasks the pair
+    shares. The pilot's 21/26 (about 0.808) used the 279 tasks scored in all
+    four arms; this is a ruling that C4 is per pair. Both figures are pinned by
+    the opt-in test.
+  - 3 retried attempts share a trace file with a later attempt and are
+    tool-unverifiable.
+
+**Chamber (WT ladder, the 300-cell fan-in cohort)**
+
+- *Historical:* `legacy()` equals the recorded `conservation_certified` on all
+  300.
+- *Revised:* 107 VIOLATED, exactly the cells whose recorded tokens exceed their
+  grant; legacy also failed these 107. 193 UNVERIFIABLE, all of which legacy
+  certified only via the reconstructed per-scout tool split, because per-scout
+  tool use is not recorded.
+
 ## Testing
 
 **Required synthetic cases** (each states its expected verdicts, counts and

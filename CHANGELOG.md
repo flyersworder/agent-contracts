@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`agent_contracts.certification`: certify recorded runs against the grant their harness applied.** Reads per-run records from any harness, certifies each with the framework's own conservation check, and reports where the ceiling bound and how sensitive a headline gap is to it. Verdicts are `certified`, `violated` or `unverifiable`; a run with no checkable dimension is never certified. Includes the generic JSONL record format (`write_records`, `load_records`, `record_from_dict`, `records_digest`; see `docs/spend-certification-record-format.md`) as the adapter-free entry point, `certify_runs` / `compare_arms`, Markdown and JSON rendering (`to_markdown`, `to_json`), and static multi-node graph replay through `DelegationGraph`.
+- **`DelegationGraph.violations()` and `FlowViolation`.** An exhaustive listing of every flow-conservation excess, where `verify()` stops at the first. `verify()` behaves as before.
+- **Three evaluation adapters** in `evaluation/spend_certification/adapters/` (not shipped in the wheel): `harbor` (Terminal-Bench 2.0), `dabstep` and `chamber`. Each can also emit its pilot's legacy predicate, and the reconciliation against the pilots is recorded in the design spec.
+
+### Changed
+
+- **Integration modules are imported lazily.** `import agent_contracts` no longer imports the optional integrations (LangChain, LangGraph, Google ADK, Claude Agent SDK, Causal Chambers) or touches the network; each loads on first attribute access. The `*_AVAILABLE` flags resolve on access.
+
 ## [0.5.0] - 2026-08-22
 
 ### Changed

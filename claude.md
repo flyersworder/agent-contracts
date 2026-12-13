@@ -90,7 +90,7 @@ This document tracks development progress and key decisions for the Agent Contra
   - Sidecar: `runs/m4-pilot.jsonl` (450 lines, kept for audit).
 
 **Metrics**:
-- **Tests**: 1866 passing / 6 skipped, 91% coverage (chamber pillar ~250; delegation graphs ~150)
+- **Tests**: 2342 passing / 10 skipped (chamber pillar ~250; delegation graphs ~150; spend certification ~470)
 - **Coverage**: 81%+
 - **Integrations**: LiteLLM, LangChain, LangGraph, Google ADK, Claude Agent SDK, **Causal Chambers**
 
@@ -202,6 +202,44 @@ cancel) — meaning **no global lock and no central accountant**.
 - `core/resource_vector.py` — `ResourceVector` (`None` = unbounded, never zero)
 - `core/delegation.py` — **untouched**; equivalence verified by cross-validation test
 - Whitepaper §4.6 for the proof and its scope
+
+### Spend Certification (Dec 13, unreleased) ⭐
+**Value**: After the fact, from recorded data alone, checks that every run in a
+comparison stayed within the grant its harness applied, and whether that
+ceiling decided the result. Spec:
+`docs/superpowers/specs/2026-12-13-spend-certification-design.md`.
+
+- **Module**: `agent_contracts.certification` (`certify_runs`, `compare_arms`,
+  `to_markdown`/`to_json`, static graph `replay` through `DelegationGraph`).
+  Imports no integration and no network.
+- **Adapters** (`evaluation/spend_certification/adapters/`, not shipped):
+  `harbor`, `dabstep`, `chamber`. Each can emit its pilot's `legacy()` predicate;
+  reconciliation figures are in the spec's adapter section.
+- **Adapter-free entry point**: the generic JSONL record format,
+  `docs/spend-certification-record-format.md` (`write_records`, `load_records`).
+  A doc test loads its example, so the page cannot drift.
+- **Decided semantics** (all of them cost something to learn):
+  - **Late stops are violations**, labelled "stopped late". A certificate must
+    mean *within budget*, and a cancellation-cooperating harness would otherwise
+    earn a free pass.
+  - **None means NOT RECORDED, never zero.** An unrecorded dimension is
+    unverifiable; a run with no checkable dimension is never certified.
+    A proven violation stands even when other dimensions are unverifiable.
+  - **Naive (timezone-less) timestamps make time unverifiable**, not clean.
+    This outranked the plan's "MAYA 12 overruns" expectation: they are
+    unverifiable.
+  - **Per-tool checks need RECORDED per-scout purchases.** The overlap identity
+    does not identify the split, so chamber per-tool is unverifiable; the
+    reconstruction survives only in `legacy()`.
+  - C4 is computed **per pair** (intersection of the pair's tasks), not over
+    the all-arm common set. C5(b) ignores stops (observable only).
+- **Digest is an input identity, not a type check**: `9.0` and `"9.0"` hash the
+  same. Verify a report by re-computation.
+- Verdict wording says "exceeded the grant as derived by <adapter>", never
+  "overran", until a human confirms a cause.
+- Opt-in full-data tests read `DABSTEP_RESULTS`, `TBENCH_DATA`, `CHAMBER_ARCHIVE`.
+- Follow-up, not built: emitting records natively from `ResourceMonitor` /
+  `DelegationGraph`.
 
 ### Indeterminacy-Aware LLM-as-Judge (Dec 23) ⭐
 **Value**: Robust quality evaluation accounting for rating ambiguity
@@ -855,8 +893,8 @@ caveats in the results doc:
 ---
 
 *Last Updated: 2026-09-21 (System-One follow-up, $0: the Jev verdict re-scored under GES and JCI-PC — resolved below the rule in four of five estimator x cap cells, widest under GES (-0.105); the fifth, GES@300, resolves nothing for anyone. Jev-vs-loop re-measured BACKEND-MATCHED, replacing a cross-BLAS figure in retraction 2: -0.039 / -0.060 against the DeepSeek loop, -0.047 / -0.076 against the GLM loop at `high`. Nine arms fit one coverage line at +0.0121 F1/variable, r = +0.82. Retraction 1's overlap caveat extended to `jev_fanout_F1` and `jev_in_rule_F2`.)*
-*Status: Production-ready, v0.5.0, 1866 tests passing (6 skipped), 91% coverage*
+*Status: Production-ready, v0.5.0 + unreleased spend certification, 2342 tests passing (10 skipped)*
 *Integrations: LiteLLM, LangChain, LangGraph, Google ADK, Claude Agent SDK, Causal Chambers*
-*Features: SkillSpec, Per-Tool Limits, Indeterminacy Evaluator, Evaluation Pipelines, JSONL Checkpoint Sidecar, Delegation Graphs*
+*Features: SkillSpec, Per-Tool Limits, Indeterminacy Evaluator, Evaluation Pipelines, JSONL Checkpoint Sidecar, Delegation Graphs, Spend Certification*
 *Chamber corpus: two chambers, three arm models, 19,284 orchestrator cells / $158.58 — see `docs/chamber-results.md`*
 *Next: the AAMAS 2027 draft. Abstract 1 Oct, paper 8 Oct 2026 (AoE); skeleton in `paper/aamas2027/`, untracked. All planned experiments are complete; the write-up is the remaining work.*
