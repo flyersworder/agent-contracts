@@ -187,3 +187,78 @@ def test_record_key_and_ingestion_types() -> None:
 def test_is_count() -> None:
     assert is_count("tokens") and is_count("tool:x") and is_count("iterations")
     assert not is_count("cost_usd") and not is_count("time_s")
+
+
+def test_exhaustive_rejected_with_any_floor() -> None:
+    with pytest.raises(ValueError, match="PARTIAL"):
+        Consumption(
+            tool_invocations=41,
+            per_tool={"search": 3},
+            lower_bound=frozenset({"tool_invocations"}),
+            per_tool_coverage=Coverage.EXHAUSTIVE,
+        )
+    Consumption(
+        tool_invocations=41,
+        per_tool={"search": 3},
+        lower_bound=frozenset({"tool_invocations"}),
+        per_tool_coverage=Coverage.PARTIAL,
+    )
+
+
+def test_plain_string_enums_coerced() -> None:
+    stop = Stop(dimension="time_s", phase="agent", source_event="e")
+    with pytest.raises(ValueError):
+        make_record(stop_status="not_reported", stops=(stop,))
+    assert make_record(stop_status="observed").stop_status is StopStatus.OBSERVED
+    with pytest.raises(ValueError):
+        Limit(bound="finite")  # type: ignore[arg-type]
+    with pytest.raises(ValueError):
+        Limit(bound="bogus")  # type: ignore[arg-type]
+    with pytest.raises(ValueError):
+        Consumption(per_tool_coverage="bogus")  # type: ignore[arg-type]
+    c = Consumption(tool_invocations=1, per_tool={"a": 1}, per_tool_coverage="exhaustive")  # type: ignore[arg-type]
+    assert c.per_tool_coverage is Coverage.EXHAUSTIVE
+
+
+@pytest.mark.parametrize("bad", ["", "tool:a"])
+def test_per_tool_keys_bare(bad: str) -> None:
+    with pytest.raises(ValueError):
+        Consumption(per_tool={bad: 1}, per_tool_coverage=Coverage.PARTIAL)
+
+
+def test_source_counts_validated() -> None:
+    for bad in (True, -1, 1.5):
+        with pytest.raises(ValueError):
+            IngestionResult(records=(), issues=(), source_counts={"f": bad}, adapters={})  # type: ignore[dict-item]
+
+
+def test_floor_needs_a_value() -> None:
+    with pytest.raises(ValueError):
+        Consumption(lower_bound=frozenset({"tokens"}))
+    with pytest.raises(ValueError):
+        Consumption(lower_bound=frozenset({"time_s"}))
+    with pytest.raises(ValueError):
+        Consumption(
+            per_tool={"b": 1},
+            per_tool_coverage=Coverage.PARTIAL,
+            lower_bound=frozenset({"tool:a"}),
+        )
+    Consumption(tokens=5, lower_bound=frozenset({"tokens"}))
+
+
+def test_absent_coverage_forbids_per_tool() -> None:
+    with pytest.raises(ValueError):
+        Consumption(per_tool={"a": 1}, per_tool_coverage=Coverage.ABSENT)
+
+
+def test_score_nonnegative_and_numeric() -> None:
+    with pytest.raises(ValueError):
+        make_record(score=-0.1)
+    with pytest.raises(ValueError):
+        make_record(score="1.0")
+    assert make_record(score=0.0).score == 0.0
+
+
+def test_limit_overflow_is_value_error() -> None:
+    with pytest.raises(ValueError):
+        Limit(bound=Bound.FINITE, value=10**400)

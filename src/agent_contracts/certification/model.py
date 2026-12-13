@@ -67,12 +67,13 @@ def _check_count(value: object, name: str) -> None:
 
 
 def _check_float(value: object, name: str) -> None:
-    if (
-        isinstance(value, bool)
-        or not isinstance(value, (int, float))
-        or not math.isfinite(value)
-        or value < 0
-    ):
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(f"{name} must be a finite non-negative number, got {value!r}")
+    try:
+        ok = math.isfinite(value) and value >= 0
+    except OverflowError:
+        ok = False
+    if not ok:
         raise ValueError(f"{name} must be a finite non-negative number, got {value!r}")
 
 
@@ -119,6 +120,7 @@ class Limit:
     value: int | float | None = None  # set iff FINITE; finite and >= 0
 
     def __post_init__(self) -> None:
+        _set(self, "bound", Bound(self.bound))
         if self.bound is Bound.FINITE:
             if self.value is None:
                 raise ValueError("a FINITE limit needs a value")
@@ -204,12 +206,22 @@ class Consumption:
             _check_float(self.cost_usd, "cost_usd")
         if self.elapsed_s is not None:
             _check_float(self.elapsed_s, "elapsed_s")
+        coverage = Coverage(self.per_tool_coverage)
         for tool, n in self.per_tool.items():
+            if not tool or tool.startswith(_TOOL_PREFIX):
+                raise ValueError(f"per_tool keys are bare tool names, got {tool!r}")
             _check_count(n, f"per_tool[{tool!r}]")
+        if coverage is Coverage.ABSENT and self.per_tool:
+            raise ValueError("ABSENT coverage cannot carry per_tool counts")
         lower = frozenset(self.lower_bound)
         for dim in lower:
             if not is_dimension(dim):
                 raise ValueError(f"lower_bound names unknown dimension {dim!r}")
+            if dim.startswith(_TOOL_PREFIX):
+                if dim[len(_TOOL_PREFIX) :] not in self.per_tool:
+                    raise ValueError(f"floor {dim!r} has no per_tool value behind it")
+            elif getattr(self, "elapsed_s" if dim == "time_s" else dim) is None:
+                raise ValueError(f"floor {dim!r} has no recorded value behind it")
         for dim in self.derived:
             if not is_dimension(dim):
                 raise ValueError(f"derived names unknown dimension {dim!r}")
@@ -219,13 +231,14 @@ class Consumption:
             raise ValueError(
                 f"per_tool sums to {total}, above the exact aggregate {self.tool_invocations}"
             )
-        if self.per_tool_coverage is Coverage.EXHAUSTIVE:
-            if any(d.startswith(_TOOL_PREFIX) for d in lower):
-                raise ValueError("EXHAUSTIVE coverage is incompatible with a named floor")
+        if coverage is Coverage.EXHAUSTIVE:
+            if lower:
+                raise ValueError("with any floor present, coverage is at most PARTIAL")
             if aggregate_exact and total != self.tool_invocations:
                 raise ValueError(
                     f"EXHAUSTIVE per_tool sums to {total}, not {self.tool_invocations}"
                 )
+        _set(self, "per_tool_coverage", coverage)
         _set(self, "lower_bound", lower)
         _set(self, "per_tool", _freeze(self.per_tool))
         _set(self, "derived", _freeze(self.derived))
@@ -276,10 +289,9 @@ class RunRecord:
             raise ValueError(f"repeat must be a str, got {self.repeat!r}")
         if not _is_int(self.attempt) or self.attempt < 1:
             raise ValueError(f"attempt must be an int >= 1, got {self.attempt!r}")
-        if self.score is not None and (
-            isinstance(self.score, bool) or not math.isfinite(self.score)
-        ):
-            raise ValueError(f"score must be finite, got {self.score!r}")
+        if self.score is not None:
+            _check_float(self.score, "score")
+        _set(self, "stop_status", StopStatus(self.stop_status))
         stops = tuple(self.stops)
         if self.stop_status is StopStatus.NOT_REPORTED and stops:
             raise ValueError("stops must be empty when stop_status is NOT_REPORTED")
@@ -315,6 +327,8 @@ class IngestionResult:
 
     def __post_init__(self) -> None:
         _check_float(self.recommended_time_tolerance_s, "recommended_time_tolerance_s")
+        for name, n in self.source_counts.items():
+            _check_count(n, f"source_counts[{name!r}]")
         _set(self, "records", tuple(self.records))
         _set(self, "issues", tuple(self.issues))
         _set(self, "notes", tuple(self.notes))
