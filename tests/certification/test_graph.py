@@ -837,3 +837,19 @@ def test_root_declared_tool_stays_applicable_under_na_aggregate() -> None:
     cert = certify_run(anonymous)
     assert ("a", "tool:*") in cert.unverifiable
     assert cert.verdict is Verdict.UNVERIFIABLE
+
+
+def test_undeclared_tool_judged_when_root_declares_any_tool() -> None:
+    """Any root tool:<name> activates the per-tool regime everywhere (spec line 310)."""
+    grant = grant_with(tool_invocations=NA, **{"tool:w": Limit(bound=Bound.FINITE, value=5)})
+    rec = graph_record(
+        grant=grant,
+        edges=((ROOT, "a", alloc(tool_invocations=None, **{"tool:w": 3})),),
+        consumption={ROOT: spent(), "a": spent(tool_invocations=2, per_tool={"x": 2})},
+    )
+    cert = certify_run(rec)
+    [ex] = cert.excesses
+    assert (ex.node, ex.dimension, ex.used) == ("a", "tool:x", 2)
+    assert ex.limit is None
+    assert cert.verdict is Verdict.VIOLATED
+    assert not any(d == "tool_invocations" for _, d in set(cert.checked) | set(cert.unverifiable))

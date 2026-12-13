@@ -304,13 +304,16 @@ def _bound(grant: Grant, dim: str) -> Bound | None:
 def _allocated(grant: Grant, dim: str) -> bool:
     """Edges carry a dimension unless the root marks it NOT_APPLICABLE or UNKNOWN.
 
-    A named tool with no key at the root follows the aggregate: when
-    ``tool_invocations`` is NOT_APPLICABLE, only tools the root declares are
-    applicable, so the rest are neither allocated nor judged at any node.
+    A named tool with no key at the root is applicable whenever tool use is
+    judged at all (:func:`_tools_applicable`): the aggregate applies, or the
+    root declares any ``tool:<name>``, which makes the per-tool regime active
+    everywhere, so an undeclared tool at a non-root node is an excess. Only
+    with a NOT_APPLICABLE aggregate and no root tool key are named tools
+    neither allocated nor judged at any node.
     """
     bound = _bound(grant, dim)
     if bound is None and dim.startswith(_TOOL):
-        return _bound(grant, "tool_invocations") is not Bound.NOT_APPLICABLE
+        return _tools_applicable(grant)
     return bound not in (Bound.NOT_APPLICABLE, Bound.UNKNOWN)
 
 
