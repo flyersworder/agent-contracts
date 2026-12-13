@@ -38,3 +38,10 @@ def test_unknown_type_raises() -> None:
         canonical(object())
     with pytest.raises(TypeError):
         records_digest([make_record(graph=object())])
+
+
+def test_digest_order_independent_with_repeated_keys() -> None:
+    a = make_record(score=1.0)
+    b = make_record(score=0.0)
+    assert a.key == b.key
+    assert records_digest([a, b]) == records_digest([b, a])

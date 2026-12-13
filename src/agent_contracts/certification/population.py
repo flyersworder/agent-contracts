@@ -74,6 +74,7 @@ class Population:
     absent: int | None
     scored: int
     unscored: int
+    unexpected: int = 0  # selected cells outside the manifest (still scored)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -87,7 +88,7 @@ class CertificationReport:
     config: CertificationConfig
     effective_time_tolerance_s: float
     digest: str
-    population: Mapping[str, Population]  # per arm
+    population: Mapping[str, Mapping[str, Population]]  # comparison -> arm
     notes: tuple[str, ...] = field(default=())
 
     def __post_init__(self) -> None:
@@ -111,6 +112,12 @@ def select_attempts(
     return selected, len(records) - len(selected)
 
 
+def _single_comparison(records: Sequence[RunRecord]) -> None:
+    found = sorted({r.comparison for r in records})
+    if len(found) > 1:
+        raise ValueError(f"records span several comparisons: {found}")
+
+
 def _solved(record: RunRecord, config: CertificationConfig) -> bool:
     assert record.score is not None
     return Fraction(str(record.score)) >= Fraction(str(config.solved_threshold))
@@ -124,10 +131,15 @@ def task_scores(
     ``records`` are the selected attempts. Cells are ``(task, repeat)``; manifest
     cells with no record are absent.
     """
+    _single_comparison(records)
     wanted = set(arms)
     cells: dict[str, dict[tuple[str, str], bool | str | None]] = {a: {} for a in arms}
     for r in records:
         if r.arm in wanted:
+            if (r.task_id, r.repeat) in cells[r.arm]:
+                raise ValueError(
+                    f"repeated cell ({r.arm!r}, {r.task_id!r}, {r.repeat!r}): pass selected attempts"
+                )
             cells[r.arm][(r.task_id, r.repeat)] = None if r.score is None else _solved(r, config)
     if config.manifest is not None:
         for arm, task, repeat in config.manifest:
@@ -169,6 +181,7 @@ def population(
     records: Sequence[RunRecord], config: CertificationConfig, arms: Sequence[str]
 ) -> dict[str, Population]:
     """Per-arm counts. ``records`` are all attempts; selection follows ``config.attempt``."""
+    _single_comparison(records)
     selected, _ = select_attempts(records, config.attempt)
     out: dict[str, Population] = {}
     for arm in arms:
@@ -177,7 +190,9 @@ def population(
         scored = sum(1 for r in mine if r.score is not None)
         expected: int | None = None
         absent: int | None = None
+        unexpected = 0
         if config.manifest is not None:
+            unexpected = sum(1 for r in mine if (arm, r.task_id, r.repeat) not in config.manifest)
             want = {(t, rep) for a, t, rep in config.manifest if a == arm}
             expected = len(want)
             absent = len(want - {(r.task_id, r.repeat) for r in mine})
@@ -189,6 +204,7 @@ def population(
             absent=absent,
             scored=scored,
             unscored=len(mine) - scored,
+            unexpected=unexpected,
         )
     return out
 
@@ -211,6 +227,11 @@ def certify_runs(data: IngestionResult, config: CertificationConfig) -> Certific
         else:
             by_key[issue.key].append(issue)
 
+    comparisons = sorted({r.comparison for r in data.records})
+    if config.manifest is not None and len(comparisons) > 1:
+        raise ValueError(
+            f"a manifest names no comparison but records span {comparisons}: certify one at a time"
+        )
     tolerance = config.time_tolerance_s
     certificates = tuple(
         certify_run(r, time_tolerance_s=tolerance, issues=by_key.get(r.key, ()))
@@ -218,7 +239,11 @@ def certify_runs(data: IngestionResult, config: CertificationConfig) -> Certific
     )
     selected, _ = select_attempts(data.records, config.attempt)
 
-    arms = sorted({r.arm for r in data.records} | {a for a, _, _ in (config.manifest or ())})
+    pops: dict[str, dict[str, Population]] = {}
+    for cmp in comparisons or [""]:
+        mine = [r for r in data.records if r.comparison == cmp]
+        arms = sorted({r.arm for r in mine} | {a for a, _, _ in (config.manifest or ())})
+        pops[cmp] = population(mine, config, arms)
     notes = list(data.notes)
     if tolerance != data.recommended_time_tolerance_s:
         notes.append(
@@ -227,8 +252,10 @@ def certify_runs(data: IngestionResult, config: CertificationConfig) -> Certific
         )
     if config.manifest is None:
         notes.append("no manifest: absent cells cannot be counted and coverage is not established")
-    if len({r.comparison for r in data.records}) > 1:
-        notes.append("records span several comparisons: per-arm populations pool by arm name")
+    for cmp, by_arm in pops.items():
+        n = sum(p.unexpected for p in by_arm.values())
+        if n:
+            notes.append(f"comparison {cmp!r}: {n} selected cell(s) are outside the manifest")
 
     return CertificationReport(
         certificates=certificates,
@@ -240,6 +267,6 @@ def certify_runs(data: IngestionResult, config: CertificationConfig) -> Certific
         config=config,
         effective_time_tolerance_s=tolerance,
         digest=records_digest(data.records),
-        population=population(data.records, config, arms),
+        population=pops,
         notes=tuple(notes),
     )

@@ -52,6 +52,6 @@ def canonical(value: object) -> object:
 
 def records_digest(records: Iterable[RunRecord]) -> str:
     """SHA-256 hex digest of the canonicalised records, sorted by key."""
-    ordered = sorted(records, key=lambda r: r.key)
-    payload = _dumps([canonical(r) for r in ordered])
+    forms = sorted((r.key, _dumps(canonical(r))) for r in records)
+    payload = "[" + ",".join(f for _, f in forms) + "]"
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()

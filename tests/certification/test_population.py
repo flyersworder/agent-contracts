@@ -93,7 +93,7 @@ def test_retry_selection() -> None:
     report = certify_runs(ing(r1, r2), cfg(attempt="last"))
     assert len(report.certificates) == 2
     assert report.selected == frozenset({r2.key})
-    pop = report.population["a"]
+    pop = report.population["cmp"]["a"]
     assert (pop.raw, pop.selected, pop.discarded_attempts) == (2, 1, 1)
 
 
@@ -147,12 +147,12 @@ def test_manifest_only_arm() -> None:
     assert pop["A"].absent == 3 and pop["A"].expected == 3 and pop["A"].selected == 0
     assert pop["B"].absent == 0
     report = certify_runs(ing(*recs), c)
-    assert report.population["A"].absent == 3
+    assert report.population["cmp"]["A"].absent == 3
 
 
 def test_no_manifest_disclosed() -> None:
     report = certify_runs(ing(rec("A", "t", "0", 1.0)), cfg())
-    assert report.population["A"].expected is None
+    assert report.population["cmp"]["A"].expected is None
     assert any("absent cells cannot be counted" in n for n in report.notes)
 
 
@@ -179,3 +179,46 @@ def test_tolerance_note() -> None:
     report = certify_runs(ing(rec("A", "t", "0", 1.0), rec_tol=60.0), cfg())
     assert report.effective_time_tolerance_s == 0.0
     assert any("60" in n and "0.0" in n for n in report.notes)
+
+
+def _cmp(comparison: str, arm: str, task: str, repeat: str, score: float | None):  # type: ignore[no-untyped-def]
+    return make_record(comparison=comparison, arm=arm, task_id=task, repeat=repeat, score=score)
+
+
+def test_task_scores_rejects_several_comparisons() -> None:
+    recs = [
+        _cmp("m1", "A", "t", "0", 1.0),
+        _cmp("m2", "A", "t", "0", 0.0),
+        _cmp("m1", "B", "t", "0", 0.0),
+        _cmp("m2", "B", "t", "0", 1.0),
+    ]
+    for order in (recs, recs[::-1]):
+        with pytest.raises(ValueError):
+            task_scores(order, cfg(), ["A", "B"])
+        with pytest.raises(ValueError):
+            population(order, cfg(), ["A", "B"])
+
+
+def test_task_scores_rejects_repeated_cell() -> None:
+    with pytest.raises(ValueError):
+        task_scores([rec("A", "t", "0", 1.0, 1), rec("A", "t", "0", 0.0, 2)], cfg(), ["A"])
+
+
+def test_population_per_comparison() -> None:
+    recs = [_cmp("m1", "A", "t", "0", 1.0), _cmp("m2", "A", "t", "1", 1.0)]
+    report = certify_runs(ing(*recs), cfg())
+    assert set(report.population) == {"m1", "m2"}
+    assert report.population["m1"]["A"].selected == 1
+    manifest = frozenset({("A", "t", "0"), ("A", "t", "1")})
+    assert population([recs[1]], cfg(manifest=manifest), ["A"])["A"].absent == 1
+    with pytest.raises(ValueError):
+        certify_runs(ing(*recs), cfg(manifest=manifest))
+
+
+def test_unexpected_cells_counted() -> None:
+    recs = [rec("A", "t", "0", 1.0), rec("A", "t", "9", 1.0)]
+    c = cfg(manifest=frozenset({("A", "t", "0")}))
+    report = certify_runs(ing(*recs), c)
+    assert report.population["cmp"]["A"].unexpected == 1
+    assert any("outside the manifest" in n for n in report.notes)
+    assert task_scores(recs, c, ["A"])["A"]["t"] == 1
