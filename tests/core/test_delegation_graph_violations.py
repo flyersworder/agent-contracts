@@ -337,3 +337,25 @@ def test_violations_exact_oracle(seed):
         got = {v.dimension: v.deficit for v in g.violations() if v.node_id == n}
         assert "unknown" not in got
         assert got == _oracle(g, n)
+
+
+# ---------------------------------------------------------------- large integer counts
+
+
+def test_large_integer_token_excess_is_attributed_exactly():
+    """Spend-certification fix wave, item 1: no float rounding of int counts."""
+    big = 2**53
+    g = _graph(tokens=big + 3)
+    g.seal()
+    g.monitor_for("root").usage.add_tokens(big + 4)
+    [v] = g.violations()
+    assert (v.node_id, v.dimension, v.deficit) == ("root", "tokens", 1)
+
+
+def test_large_integer_token_spend_at_the_grant_is_within():
+    big = 2**53
+    g = _graph(tokens=big + 1)
+    g.seal()
+    g.monitor_for("root").usage.add_tokens(big + 1)
+    assert g.violations() == []
+    g.verify()

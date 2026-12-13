@@ -373,3 +373,47 @@ def test_skipped_named_tool_leaves_exact_aggregate_authoritative() -> None:
     assert [(e.dimension, e.used, e.floor) for e in bad.excesses] == [
         ("tool_invocations", 12, False)
     ]
+
+
+# ---------------------------------------------------------------- fix wave, item 1
+# Large integer counts are compared int against int: `b + 0.0` rounds 2**53 + 3 up.
+
+BIG = 2**53
+
+
+def test_large_count_one_over_is_violated() -> None:
+    rec = make_record(
+        grant=make_grant(tokens=BIG + 3),
+        consumption=Consumption(tokens=BIG + 4, elapsed_s=1.0),
+    )
+    res = replay(rec)
+    assert [(e.dimension, e.excess, e.floor) for e in res.excesses] == [("tokens", 1, False)]
+
+
+def test_large_count_at_the_grant_is_within() -> None:
+    rec = make_record(
+        grant=make_grant(tokens=BIG + 1),
+        consumption=Consumption(tokens=BIG + 1, elapsed_s=1.0),
+    )
+    res = replay(rec)
+    assert res.excesses == ()
+    assert (ROOT, "tokens") in res.checked
+
+
+def test_large_count_floor_one_over_is_violated() -> None:
+    rec = make_record(
+        grant=make_grant(tokens=BIG + 3),
+        consumption=Consumption(tokens=BIG + 4, lower_bound=frozenset({"tokens"}), elapsed_s=1.0),
+    )
+    res = replay(rec)
+    assert [(e.dimension, e.excess, e.floor) for e in res.excesses] == [("tokens", 1, True)]
+
+
+def test_large_count_floor_at_the_grant_is_unverifiable_not_violated() -> None:
+    rec = make_record(
+        grant=make_grant(tokens=BIG + 1),
+        consumption=Consumption(tokens=BIG + 1, lower_bound=frozenset({"tokens"}), elapsed_s=1.0),
+    )
+    res = replay(rec)
+    assert res.excesses == ()
+    assert res.unverifiable[(ROOT, "tokens")] == "lower bound within the limit"

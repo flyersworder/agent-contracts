@@ -464,6 +464,34 @@ def test_retried_attempts_share_one_trace_only_the_last_is_verified(fx: Fixture)
     assert by_attempt[1] == "unverifiable" and by_attempt[2] == "certified"
 
 
+def test_slug_collision_across_tasks_is_unverifiable_for_every_claimant(fx: Fixture) -> None:
+    """Fix wave item 3: tasks ``a/b`` and ``a-b`` slug to one trace path.
+
+    The second task's 10-call trace overwrites the first task's 41-call trace;
+    neither run may be certified on the other's executed count.
+    """
+    fx.row("a/b", "contract", returns=41)
+    fx.row("a-b", "contract", returns=10)  # same trace name: overwrites the 41-call trace
+    data = fx.load()
+    assert {r.task_id for r in data.records} == {"a/b", "a-b"}
+    keyed = [i for i in data.issues if i.key is not None]
+    assert sorted(i.key.task_id for i in keyed) == ["a-b", "a/b"]
+    assert all(i.dimensions == frozenset({"tool_invocations"}) for i in keyed)
+    assert all(r.consumption.tool_invocations is None for r in data.records)
+    assert sum("different run" in n for n in data.notes) == 1
+    verdicts = {c.record.task_id: c.verdict.value for c in certify_runs(data, CFG).certificates}
+    assert verdicts == {"a/b": "unverifiable", "a-b": "unverifiable"}
+
+
+def test_slug_collision_and_retry_both_apply(fx: Fixture) -> None:
+    fx.row("a/b", "contract", returns=3)
+    fx.row("a/b", "contract", returns=3)  # a retry of the same identity
+    fx.row("a-b", "contract", returns=3)
+    data = fx.load()
+    assert len([i for i in data.issues if i.key is not None]) == 3
+    assert all(r.consumption.tool_invocations is None for r in data.records)
+
+
 def test_forced_stop_on_a_shared_trace_is_unknown(fx: Fixture) -> None:
     fx.row("t1", "contract", returns=40, forced_answer=True)
     fx.row("t1", "contract", returns=40, forced_answer=True)

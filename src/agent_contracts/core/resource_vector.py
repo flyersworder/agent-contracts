@@ -53,12 +53,16 @@ def _le(a: Any, b: Any, tolerance: float = 0.0) -> bool:
 
     ``tolerance`` absorbs IEEE-754 representation error on the cost axis
     (e.g. 0.1 + 0.1 + 0.1 != 0.3). The integer-valued axes must keep exact
-    comparison and pass the default of 0.0.
+    comparison and pass the default of 0.0. A zero tolerance is never added:
+    ``b + 0.0`` turns an int into a float, which rounds above 2**53 (so
+    ``2**53 + 4 <= 2**53 + 3`` would hold), so int counts compare int to int.
     """
     if b is None:
         return True
     if a is None:
         return False
+    if not tolerance:
+        return bool(a <= b)
     return bool(a <= b + tolerance)
 
 

@@ -152,3 +152,24 @@ def test_per_tool_defensive_copy_not_aliased_to_caller_dict():
     v = ResourceVector(per_tool=source)
     source["exp"] = 99
     assert v.per_tool["exp"] == 3
+
+
+# --------------------------------------------------------------- large integer counts
+# Spend-certification fix wave, item 1: an int count compared through `b + 0.0`
+# is rounded to a float, so 2**53 + 4 <= 2**53 + 3 came out True.
+
+
+def test_le_large_integer_counts_compare_exactly():
+    big = 2**53
+    assert not (ResourceVector(tokens=big + 4) <= ResourceVector(tokens=big + 3))
+    assert not (
+        ResourceVector(tool_invocations=big + 4) <= ResourceVector(tool_invocations=big + 3)
+    )
+    assert not (ResourceVector(iterations=big + 4) <= ResourceVector(iterations=big + 3))
+
+
+def test_le_large_integer_counts_equal_is_within():
+    big = 2**53
+    # 2**53 + 1 rounds DOWN to 2**53 as a float: an exact equal must still hold.
+    assert ResourceVector(tokens=big + 1) <= ResourceVector(tokens=big + 1)
+    assert ResourceVector(iterations=big + 1) <= ResourceVector(iterations=big + 1)

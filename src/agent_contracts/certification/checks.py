@@ -2,7 +2,9 @@
 
 Report wording states what the record shows ("exceeded the grant as derived"),
 never a cause. ``certify_run`` never raises on a bad record; it lowers the
-verdict to ``unverifiable`` instead.
+verdict to ``unverifiable`` instead. It raises ``IngestionError`` only for an
+issue that names a node the record does not have: such an issue is mis-scoped,
+and skipping a check nothing reads would leave the corrupt value judged.
 """
 
 from __future__ import annotations
@@ -17,6 +19,7 @@ from agent_contracts.certification.model import (
     NOTHING_TO_CERTIFY,
     Bound,
     Grant,
+    IngestionError,
     IngestionIssue,
     Limit,
     RunRecord,
@@ -273,7 +276,8 @@ def _time_check(
     beyond = raw - tolerance
     # The verdict uses the spec's predicate on the sum, not on the difference:
     # the two round differently at the boundary.
-    if elapsed > lim.value + tolerance:
+    # A zero tolerance is never added, so an int time compares exactly.
+    if elapsed > lim.value + tolerance if tolerance else elapsed > lim.value:
         excesses.append(
             Excess(
                 node=_ROOT,
@@ -311,9 +315,15 @@ def certify_run(
     tolerance = float(time_tolerance_s)
 
     given = [i for i in issues if i.key == record.key]
+    nodes = nodes_of(record)
+    for iss in given:
+        if iss.node is not None and iss.node not in nodes:
+            raise IngestionError(
+                f"issue from {iss.source!r} names node {iss.node!r}, which record "
+                f"{record.run_id!r} does not have (nodes: {list(nodes)})"
+            )
     # The graph's own consistency issues, so a direct call and certify_runs agree.
     mine = tuple(given + [i for i in graph_issues(record) if i not in given])
-    nodes = nodes_of(record)
     every = {node: node_dimensions(record, node) for node in nodes}
 
     def targets(iss: IngestionIssue) -> list[tuple[str, str]]:
@@ -333,7 +343,8 @@ def certify_run(
     checked = set(rep.checked)
     unverifiable: dict[Check, str] = dict(rep.unverifiable)
 
-    time_skipped = (None, _TIME) in skip or (_ROOT, _TIME) in skip
+    # Time is per run: a time issue at ANY node marks the one run clock corrupt.
+    time_skipped = any(dim == _TIME for _node, dim in skip)
     _time_check(record, tolerance, time_skipped, excesses, checked, unverifiable)
 
     r7 = _r7(record)

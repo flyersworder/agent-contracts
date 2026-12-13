@@ -631,8 +631,15 @@ class DelegationGraph:
             # gating `_violates()` call already applied it, so an attribution
             # walk that compares cost exactly could disagree with that
             # verdict and fall through to the "unknown dimension" catch-all.
-            tolerance = _COST_EPSILON if dimension == "cost_usd" else 0.0
-            if limit is not None and used + allocated > limit + tolerance:
+            # Counts take no tolerance and are compared int against int: adding
+            # 0.0 would round an int above 2**53 (see resource_vector._le).
+            if limit is None:
+                continue
+            if dimension == "cost_usd":
+                over = used + allocated > limit + _COST_EPSILON
+            else:
+                over = used + allocated > limit
+            if over:
                 found.append(
                     FlowViolation(name, dimension, limit, used, allocated, used + allocated - limit)
                 )

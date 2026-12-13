@@ -364,7 +364,10 @@ def test_missing_node_consumption_is_issue() -> None:
     rec = graph_record(consumption={ROOT: spent()})
     [issue] = graph_issues(rec)
     assert issue.node == "a"
-    assert issue.dimensions == frozenset()
+    # Scoped to the conserved dimensions (fix wave item 5): never time.
+    assert issue.dimensions == frozenset(
+        {"tokens", "cost_usd", "tool_invocations", "iterations", "tool:*"}
+    )
     cert = certify_run(rec)
     assert cert.unverifiable[("a", "tokens")] == "ingestion issue"
     assert cert.verdict is Verdict.UNVERIFIABLE
@@ -409,7 +412,8 @@ def test_over_allocation_is_a_per_run_issue() -> None:
         edges=((ROOT, "a", alloc(tokens=100)),),
     )
     [issue] = graph_issues(rec)
-    assert issue.node is None and issue.dimensions == frozenset()
+    assert issue.node is None and "time_s" not in issue.dimensions
+    assert issue.dimensions >= {"tokens", "cost_usd", "tool_invocations", "iterations", "tool:*"}
     assert "malformed" in issue.message
     cert = certify_run(rec)
     assert cert.verdict is Verdict.UNVERIFIABLE
@@ -853,3 +857,201 @@ def test_undeclared_tool_judged_when_root_declares_any_tool() -> None:
     assert ex.limit is None
     assert cert.verdict is Verdict.VIOLATED
     assert not any(d == "tool_invocations" for _, d in set(cert.checked) | set(cert.unverifiable))
+
+
+# ---------------------------------------------------------------- fix wave (items 1-7)
+
+
+def test_large_count_node_excess_is_exact() -> None:
+    """Item 1: a child's int count is compared int against int."""
+    big = 2**53
+    rec = graph_record(
+        grant=grant_with(tokens=Limit(bound=Bound.FINITE, value=big + 10)),
+        edges=((ROOT, "a", alloc(tokens=big + 3)),),
+        consumption={ROOT: spent(), "a": spent(tokens=big + 4)},
+    )
+    cert = certify_run(rec)
+    assert [(e.node, e.dimension, e.excess) for e in cert.excesses] == [("a", "tokens", 1)]
+    at = graph_record(
+        grant=grant_with(tokens=Limit(bound=Bound.FINITE, value=big + 10)),
+        edges=((ROOT, "a", alloc(tokens=big + 1)),),
+        consumption={ROOT: spent(), "a": spent(tokens=big + 1)},
+    )
+    assert certify_run(at).excesses == ()
+
+
+def _cx2(total_cost: float | None = 3e-9, **child: Any) -> Any:
+    """Root grant $1e-9, $2e-9 delegated to a child that spends $3e-9."""
+    grant = grant_with(cost_usd=Limit(bound=Bound.FINITE, value=1e-9))
+    return graph_record(
+        grant=grant,
+        edges=((ROOT, "a", alloc(cost_usd=2e-9)),),
+        consumption={ROOT: spent(cost_usd=0.0), "a": spent(cost_usd=3e-9, **child)},
+        total=Consumption(cost_usd=total_cost, elapsed_s=100.0),
+    )
+
+
+def test_cost_epsilon_is_applied_once_at_the_run_boundary() -> None:
+    """Item 2: per-node epsilons must not accumulate past the run's grant."""
+    rec = _cx2()
+    assert graph_issues(rec) == ()
+    cert = certify_run(rec)
+    assert cert.verdict is Verdict.VIOLATED
+    [ex] = [e for e in cert.excesses if e.dimension == "cost_usd"]
+    assert (ex.node, ex.used, ex.out_flow, ex.limit, ex.floor) == (ROOT, 3e-9, 0, 1e-9, False)
+
+
+def test_run_boundary_cost_uses_the_node_sum_when_the_total_is_missing() -> None:
+    rec = _cx2(total_cost=None)
+    cert = certify_run(rec)
+    assert cert.verdict is Verdict.VIOLATED
+    [ex] = [e for e in cert.excesses if e.dimension == "cost_usd"]
+    assert (ex.node, ex.used, ex.out_flow) == (ROOT, 3e-9, 0)
+
+
+def test_run_boundary_cost_not_reported_twice() -> None:
+    """A node-level cost excess already proves the run: no second root excess."""
+    grant = grant_with(cost_usd=Limit(bound=Bound.FINITE, value=1.0))
+    rec = graph_record(
+        grant=grant,
+        edges=((ROOT, "a", alloc(cost_usd=0.4)),),
+        consumption={ROOT: spent(), "a": spent(cost_usd=2.0)},
+        total=Consumption(cost_usd=2.0, elapsed_s=100.0),
+    )
+    cert = certify_run(rec)
+    assert [(e.node, e.dimension) for e in cert.excesses if e.dimension == "cost_usd"] == [
+        ("a", "cost_usd")
+    ]
+
+
+def test_run_boundary_cost_within_epsilon_certifies() -> None:
+    grant = grant_with(cost_usd=Limit(bound=Bound.FINITE, value=0.3))
+    rec = graph_record(
+        grant=grant,
+        edges=((ROOT, "a", alloc(cost_usd=0.2)),),
+        consumption={ROOT: spent(cost_usd=0.1), "a": spent(cost_usd=0.1 + 0.1)},
+        total=Consumption(cost_usd=0.1 + 0.1 + 0.1, elapsed_s=100.0),
+    )
+    cert = certify_run(rec)
+    assert cert.verdict is Verdict.CERTIFIED
+
+
+def test_missing_inbound_allocation_never_proves_a_floor_excess() -> None:
+    """Item 4: an edge omitting tokens leaves the child's token cap unknown."""
+    grant = grant_with(tokens=Limit(bound=Bound.FINITE, value=100))
+    rec = graph_record(
+        grant=grant,
+        edges=((ROOT, "a", alloc(tokens=None)),),
+        consumption={
+            ROOT: spent(),
+            "a": spent(
+                tokens=1, lower_bound=frozenset({"tokens"}), per_tool_coverage=Coverage.PARTIAL
+            ),
+        },
+        total=Consumption(elapsed_s=100.0),
+    )
+    cert = certify_run(rec)
+    assert cert.verdict is Verdict.UNVERIFIABLE
+    assert not any(e.node == "a" and e.dimension == "tokens" for e in cert.excesses)
+    assert cert.unverifiable[("a", "tokens")] == "ingestion issue"
+
+
+def test_missing_inbound_allocation_on_one_of_two_in_edges_is_unknown() -> None:
+    """One in-edge states 5 tokens, the other omits tokens: a floor of 6 proves nothing."""
+    floor6 = spent(tokens=6, lower_bound=frozenset({"tokens"}), per_tool_coverage=Coverage.PARTIAL)
+    rec = graph_record(
+        nodes=("a", "b", "c"),
+        edges=(
+            (ROOT, "a", alloc(tokens=10)),
+            (ROOT, "b", alloc(tokens=10)),
+            ("a", "c", alloc(tokens=5, cost_usd=0.1, tool_invocations=1, iterations=1)),
+            ("b", "c", alloc(tokens=None, cost_usd=0.1, tool_invocations=1, iterations=1)),
+        ),
+        consumption={ROOT: spent(), "a": spent(), "b": spent(), "c": floor6},
+    )
+    cert = certify_run(rec)
+    assert not any(e.node == "c" and e.dimension == "tokens" for e in cert.excesses)
+    assert cert.unverifiable[("c", "tokens")] == "ingestion issue"
+
+
+def test_malformed_graph_does_not_hide_a_time_excess() -> None:
+    """Item 5: graph issues are scoped to the conserved dimensions, never time."""
+    grant = grant_with(
+        tokens=Limit(bound=Bound.FINITE, value=5), time_s=Limit(bound=Bound.FINITE, value=10.0)
+    )
+    rec = graph_record(
+        grant=grant,
+        edges=((ROOT, "a", alloc(tokens=6)),),
+        total=Consumption(elapsed_s=20.0),
+    )
+    [issue] = graph_issues(rec)
+    assert "malformed" in issue.message
+    assert "time_s" not in issue.dimensions and "tokens" in issue.dimensions
+    cert = certify_run(rec)
+    assert cert.verdict is Verdict.VIOLATED
+    assert [(e.node, e.dimension, e.excess) for e in cert.excesses] == [(ROOT, "time_s", 10.0)]
+    assert cert.unverifiable[(ROOT, "tokens")] == "malformed delegation graph"
+
+
+def test_missing_consumption_entry_does_not_hide_a_time_excess() -> None:
+    grant = grant_with(time_s=Limit(bound=Bound.FINITE, value=10.0))
+    rec = graph_record(
+        grant=grant,
+        consumption={"a": spent()},
+        total=Consumption(elapsed_s=20.0),
+    )
+    issues = graph_issues(rec)
+    assert any("no consumption entry" in i.message for i in issues)
+    assert all("time_s" not in i.dimensions and i.dimensions for i in issues)
+    cert = certify_run(rec)
+    assert cert.verdict is Verdict.VIOLATED
+    assert any(e.dimension == "time_s" for e in cert.excesses)
+
+
+def test_issue_naming_an_unknown_node_is_fatal() -> None:
+    """Item 6, part 1."""
+    from agent_contracts.certification import IngestionError
+
+    rec = graph_record()
+    bad = IngestionIssue(source="s", message="m", key=rec.key, dimensions={"tokens"}, node="zz")
+    with pytest.raises(IngestionError, match="node"):
+        certify_run(rec, issues=[bad])
+    data = IngestionResult(records=(rec,), issues=(bad,), source_counts={}, adapters={})
+    with pytest.raises(IngestionError, match="node"):
+        certify_runs(data, CertificationConfig(attempt="last", missing="exclude"))
+    single = make_record()
+    worker = IngestionIssue(source="s", message="m", key=single.key, node="worker")
+    with pytest.raises(IngestionError, match="node"):
+        certify_run(single, issues=[worker])
+
+
+def test_node_scoped_time_issue_skips_the_run_time_check() -> None:
+    """Item 6, part 2: a time issue at any node marks the run clock corrupt."""
+    grant = grant_with(time_s=Limit(bound=Bound.FINITE, value=10.0))
+    rec = graph_record(grant=grant, total=Consumption(elapsed_s=50.0))
+    iss = IngestionIssue(
+        source="s", message="clock corrupt", key=rec.key, dimensions={"time_s"}, node="a"
+    )
+    cert = certify_run(rec, issues=[iss])
+    assert not any(e.dimension == "time_s" for e in cert.excesses)
+    assert cert.unverifiable[(ROOT, "time_s")] == "ingestion issue"
+    assert cert.verdict is Verdict.UNVERIFIABLE
+    single = make_record(consumption=Consumption(tokens=5, elapsed_s=5000.0))
+    at_root = IngestionIssue(
+        source="s", message="clock corrupt", key=single.key, dimensions={"time_s"}, node=ROOT
+    )
+    assert certify_run(single, issues=[at_root]).verdict is Verdict.UNVERIFIABLE
+
+
+def test_unattributed_flow_violation_is_unverifiable(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Item 7: an "unknown" FlowViolation is never dropped."""
+    from agent_contracts.core.delegation_graph import DelegationGraph, FlowViolation
+
+    def fake(self: DelegationGraph) -> list[FlowViolation]:
+        return [FlowViolation("a", "unknown", None, 0, 0, 0)]
+
+    monkeypatch.setattr(DelegationGraph, "violations", fake)
+    rec = graph_record()
+    res = replay(rec)
+    assert res.unverifiable[("a", "unknown")] == "unattributed flow violation"
+    assert certify_run(rec).verdict is Verdict.UNVERIFIABLE

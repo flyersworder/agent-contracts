@@ -237,15 +237,21 @@ def load(
                 continue
             parsed.append((model, fname, lineno, r, ident[0], ident[1]))
 
-    last_by_trace: dict[tuple[str, str, str, str], int] = {}
+    # Claims are grouped by RESOLVED trace path, not by raw task id: the harness
+    # slugs task, arm and model into the file name, so distinct tasks (``a/b``
+    # and ``a-b``) can name one file, and the later run overwrites the earlier.
+    claimants: dict[Path, set[tuple[str, str, str]]] = defaultdict(set)
+    last_by_trace: dict[tuple[str, str, str, Path], int] = {}
     for idx, (model, _f, _n, row, task, arm) in enumerate(parsed):
         tp = row.get("trace_path")
         if isinstance(tp, str) and tp:
-            last_by_trace[(model, task, arm, tp)] = idx
+            resolved = (traces_dir / tp).resolve()
+            claimants[resolved].add((model, task, arm))
+            last_by_trace[(model, task, arm, resolved)] = idx
 
     attempts: Counter[tuple[str, str, str]] = Counter()
     records: list[RunRecord] = []
-    n_floor = n_trace_issues = n_shared = 0
+    n_floor = n_trace_issues = n_shared = n_collided = 0
     for idx, (model, fname, lineno, r, task, arm) in enumerate(parsed):
         where = f"dabstep:{fname}:{lineno}"
         attempts[(model, task, arm)] += 1
@@ -271,7 +277,13 @@ def load(
             full = (traces_dir / trace_path).resolve()
             if not full.is_relative_to(traces_dir):
                 raise IngestionError(f"{where}: trace path leaves the traces directory")
-            if last_by_trace[(model, task, arm, trace_path)] != idx:
+            if len(claimants[full]) > 1:
+                n_collided += 1
+                problem = (
+                    "trace path is also claimed by a different run (another task, arm or "
+                    "model resolves to the same file), so it may hold that run's trace"
+                )
+            elif last_by_trace[(model, task, arm, full)] != idx:
                 n_shared += 1
                 problem = "trace is shared with a later attempt of the same run and was overwritten"
             else:
@@ -340,6 +352,12 @@ def load(
         notes.append(
             "a results row's model is not recorded: its trace path is checked for "
             "results stem, task and arm only"
+        )
+    if n_collided:
+        notes.append(
+            f"{n_collided} run(s) resolve to a trace path that a different run (another task, "
+            "arm or model) also resolves to; the later write overwrote the file, so the "
+            "executed count of every claimant is unverifiable"
         )
     if n_shared:
         notes.append(

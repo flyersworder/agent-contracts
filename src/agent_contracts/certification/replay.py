@@ -41,8 +41,12 @@ _TOOL = "tool:"
 ANY_TOOL = "tool:*"  # pseudo-dimension: undeclared tool use at a non-root node
 HISTORY_REASON = "dynamic graph history not supported in v1"
 MALFORMED_REASON = "malformed delegation graph"
+UNATTRIBUTED_REASON = "unattributed flow violation"
 _WITHIN = "lower bound within the limit"
 OUT_FLOW_FLOOR_REASON = "an out-edge omits this dimension: out-flow is only a lower bound"
+# The target of an edge omitting a dimension: its in-flow is unknown, and the
+# edge is an ingestion issue there (see graph_issues), so this is its reason.
+MISSING_ALLOCATION_REASON = "ingestion issue"
 _ROOT = DelegationGraph.ROOT
 _ALLOC_ERRORS = (KeyError, ValueError, TypeError, CycleError, GraphLintError)
 
@@ -95,6 +99,9 @@ class _Budget:
     is_root: bool
     tools_applicable: bool  # False when no tool is applicable at the root (see _tools_applicable)
     floor_out: frozenset[str] = frozenset()  # out-flow only a floor: an out-edge omits the dim
+    # An in-edge omits the dim: the in-flow is unknown, so no comparison of any
+    # kind (exact or floor) may use the placeholder 0 the replay stated for it.
+    unknown_in: frozenset[str] = frozenset()
 
 
 @dataclass
@@ -151,6 +158,9 @@ def _plan_node(
         if dim in budget.unknown:
             plan.unverifiable[dim] = "limit unknown"
             return None
+        if dim in budget.unknown_in:
+            plan.unverifiable[dim] = MISSING_ALLOCATION_REASON
+            return None
         if dim not in budget.limits:
             return None
         return (budget.limits[dim],)
@@ -159,7 +169,8 @@ def _plan_node(
         tol = _COST_EPSILON if dim == "cost_usd" else 0.0
         out = budget.out_flow.get(dim, 0)
         cap = 0 if limit is None else limit
-        if floor is not None and floor + out > cap + tol:
+        # A zero tolerance is never added: int + 0.0 rounds above 2**53.
+        if floor is not None and (floor + out > cap + tol if tol else floor + out > cap):
             plan.floor_excesses.append(
                 Excess(
                     node=node,
@@ -401,6 +412,15 @@ def _build(record: RunRecord) -> _Built:
     return _Built(graph=graph, error=None, missing=missing)
 
 
+def _unknown_in(built: _Built, node: str) -> frozenset[str]:
+    """Dimensions an in-edge of ``node`` omits: its cap there is unknown.
+
+    The replay states an explicit 0 for the omitted value, a placeholder and
+    never a grant, so neither an exact value nor a floor is compared with it.
+    """
+    return frozenset(dim for _, target, dim in built.missing if target == node)
+
+
 def _floor_out(built: _Built, node: str) -> frozenset[str]:
     """Dimensions on which ``node``'s out-flow is only a lower bound.
 
@@ -430,6 +450,7 @@ def _budget(
     cons: Consumption,
     graph: DelegationGraph | None,
     floor_out: frozenset[str] = frozenset(),
+    unknown_in: frozenset[str] = frozenset(),
 ) -> _Budget:
     grant = record.grant
     is_root = node == _ROOT
@@ -479,6 +500,7 @@ def _budget(
         is_root=False,
         tools_applicable=tools_applicable,
         floor_out=floor_out,
+        unknown_in=unknown_in,
     )
 
 
@@ -504,6 +526,20 @@ def node_dimensions(record: RunRecord, node: str) -> frozenset[str]:
                 dims |= {k for k in allocation if k.startswith(_TOOL)}
         if node != _ROOT:
             dims.discard("time_s")
+    return frozenset(dims)
+
+
+def conserved_dimensions(record: RunRecord, node: str | None = None) -> frozenset[str]:
+    """The conserved dimensions a graph-structure issue invalidates (never time).
+
+    The scalars, every named tool the record mentions at ``node`` (every node
+    when None), and the ``tool:*`` pseudo-dimension. A malformed graph, a
+    missing allocation, a run-total mismatch or a node-limit disagreement says
+    nothing about the run's clock, so it never covers ``time_s``.
+    """
+    dims: set[str] = {*_SCALARS, ANY_TOOL}
+    for n in nodes_of(record) if node is None else (node,):
+        dims |= {d for d in node_dimensions(record, n) if d.startswith(_TOOL)}
     return frozenset(dims)
 
 
@@ -560,7 +596,9 @@ def replay(
         def skipped(dim: str, node: str = node) -> bool:
             return (None, dim) in skip or (node, dim) in skip
 
-        budget = _budget(record, node, cons, graph, _floor_out(built, node))
+        budget = _budget(
+            record, node, cons, graph, _floor_out(built, node), _unknown_in(built, node)
+        )
         plan = _plan_node(node, cons, budget, skipped, phase_of)
         plans[node] = plan
         excesses.extend(plan.floor_excesses)
@@ -571,6 +609,11 @@ def replay(
 
     for v in graph.violations():
         judged = plans.get(v.node_id)
+        if v.dimension == "unknown":
+            # The graph says the node violates but cannot say on what: never
+            # dropped, and never a proven excess either.
+            unverifiable[(v.node_id, "unknown")] = UNATTRIBUTED_REASON
+            continue
         if judged is None or v.dimension not in judged.exact:
             continue  # not judged exactly here: unverifiable, a floor, or not applicable
         excesses.append(
@@ -587,12 +630,86 @@ def replay(
                 floor=False,
             )
         )
+    if record.graph is not None:
+        for ex in _run_boundary(record, skip, excesses, phase_of):
+            excesses.append(ex)
+            checked.add((ex.node, ex.dimension))
 
     return ReplayResult(
         excesses=tuple(excesses),
         checked=frozenset(checked),
         unverifiable=unverifiable,
     )
+
+
+# Float dimensions the graph conserves, with the tolerance each node already gets.
+_EPSILON_DIMENSIONS: tuple[tuple[str, float], ...] = (("cost_usd", _COST_EPSILON),)
+
+
+def _usable(cons: Consumption, dim: str, skipped: bool) -> tuple[int | float, bool] | None:
+    """(value, is_floor) when the value may be used: as everywhere, a skipped
+    exact value is not, a skipped floor still is, and incomplete-derived never."""
+    value, floor = _part(cons, dim)
+    if value is None or (skipped and not floor):
+        return None
+    return value, floor
+
+
+def _run_boundary(
+    record: RunRecord,
+    skip: frozenset[tuple[str | None, str]],
+    excesses: list[Excess],
+    phase_of: Callable[[str], str],
+) -> list[Excess]:
+    """Apply each float dimension's epsilon ONCE, to the whole run.
+
+    Every node is judged with its own epsilon, so a chain of nodes can each
+    pass while together they exceed the root grant by more than one epsilon.
+    The run's usable spend (the recorded total if usable, else the usable sum
+    of the nodes, a lower bound when any node is unusable) must not exceed the
+    root grant plus one epsilon. Reported only when no node-level excess on the
+    dimension already proves the run, as ``Excess`` at the root with out-flow 0.
+    """
+    assert record.graph is not None
+    out: list[Excess] = []
+    for dim, epsilon in _EPSILON_DIMENSIONS:
+        lim = record.grant.limits.get(dim)
+        if lim is None or lim.bound is not Bound.FINITE or lim.value is None:
+            continue
+        if any(e.dimension == dim for e in excesses):
+            continue
+        used = _usable(record.consumption, dim, (None, dim) in skip or (_ROOT, dim) in skip)
+        if used is None:
+            parts = [
+                _usable(
+                    record.graph.consumption.get(n, Consumption()),
+                    dim,
+                    (None, dim) in skip or (n, dim) in skip,
+                )
+                for n in record.graph.all_nodes
+            ]
+            known = [p for p in parts if p is not None]
+            if not known:
+                continue
+            floor = len(known) < len(parts) or any(f for _, f in known)
+            used = (sum(v for v, _ in known), floor)
+        total, floor = used
+        if total > lim.value + epsilon:
+            out.append(
+                Excess(
+                    node=_ROOT,
+                    dimension=dim,
+                    phase=phase_of(dim),
+                    limit=lim.value,
+                    used=total,
+                    out_flow=0,
+                    excess=total - lim.value,
+                    tolerance=0.0,
+                    beyond_tolerance=total - lim.value,
+                    floor=floor,
+                )
+            )
+    return out
 
 
 def _all_unverifiable(record: RunRecord, nodes: tuple[str, ...], reason: str) -> ReplayResult:
@@ -692,11 +809,15 @@ def graph_issues(record: RunRecord) -> tuple[IngestionIssue, ...]:
 
     for node in spec.all_nodes:
         if node not in spec.consumption:
-            issue(f"graph node {node!r} has no consumption entry", node=node)
+            issue(
+                f"graph node {node!r} has no consumption entry",
+                node=node,
+                dims=conserved_dimensions(record, node),
+            )
 
     built = _build(record)
     if built.error is not None:
-        issue(f"{MALFORMED_REASON}: {built.error}")
+        issue(f"{MALFORMED_REASON}: {built.error}", dims=conserved_dimensions(record))
     for source, target, dim in built.missing:
         msg = f"edge {source}->{target} does not state applicable dimension {dim}"
         issue(msg, node=target, dims=frozenset({dim}))
