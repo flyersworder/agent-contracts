@@ -3,6 +3,10 @@
 Nothing here reads real trial data: ``write_trial`` builds Harbor-shaped
 ``result.json`` / ``config.json`` files in ``tmp_path``, and every fixture
 carries a fake secret in ``agent.env`` so the whitelist can be checked.
+
+Never run the opt-in tests with -l/--showlocals: ``test_full_tbench`` binds the
+loaded data, whose repr would contain any leaked value. Secret-bearing objects
+live only inside helpers that return (path, key) pairs, never inside a test.
 """
 
 from __future__ import annotations
@@ -347,9 +351,15 @@ def test_agent_timeout_late(tmp_path: Path) -> None:
 # ---------------------------------------------------------------- secrets
 
 
-def test_no_secret_reaches_any_output(tmp_path: Path) -> None:
+def _synthetic_leaks(root: Path, *, plant: bool = False) -> list[tuple[str, str]]:
+    """Build the secret-bearing fixture, load and certify it, return only leak pairs.
+
+    ``plant`` forces the secret into the inspected text (used to prove that a
+    failing run does not echo it). No assert here: a frame that raises is
+    rendered by ``pytest -l``, a frame that returns is not.
+    """
     write_trial(
-        tmp_path,
+        root,
         exception="AgentTimeoutError",
         agent_sec=990.0,
         sibling={"agent": {}},
@@ -358,16 +368,67 @@ def test_no_secret_reaches_any_output(tmp_path: Path) -> None:
         extra={"unexpected_field": SECRET, "agent_info": {"key": SECRET}},
     )
     write_trial(
-        tmp_path,
+        root,
         trial="t2",
         started=f"{SECRET}-not-a-timestamp",
         agent_span={"started_at": f"{SECRET}-x", "finished_at": f"{SECRET}-y"},
     )
-    data = load(tmp_path)
+    data = load(root)
     report = certify_runs(data, cfg())
-    assert len(data.records) == 2
-    leaks = _leaks({("fixture", "SECRET"): SECRET}, repr(data) + repr(report))
+    text = repr(data) + repr(report) + (SECRET if plant else "")
+    found = _leaks({("fixture", "SECRET"): SECRET}, text)
+    if len(data.records) != 2:
+        found.append(("records", "expected 2"))
+    return found
+
+
+def test_no_secret_reaches_any_output(tmp_path: Path) -> None:
+    leaks = _synthetic_leaks(tmp_path)
     assert not leaks, f"secret leaked: {leaks}"
+
+
+def test_failing_leak_check_does_not_echo_the_value(tmp_path: Path) -> None:
+    """Run a failing leak test under ``pytest -l -vv`` and inspect its output."""
+    import subprocess
+    import sys
+
+    repo = Path(__file__).resolve().parents[2]
+    probe = tmp_path / "probe"
+    probe.mkdir()
+    (probe / "test_probe.py").write_text(
+        "import sys\n"
+        f"sys.path.insert(0, {str(repo)!r})\n"
+        "from tests.evaluation.test_spend_cert_harbor import _synthetic_leaks\n"
+        "def test_probe(tmp_path):\n"
+        "    leaks = _synthetic_leaks(tmp_path, plant=True)\n"
+        "    assert not leaks, f'agent.env leaked: {leaks}'\n"
+    )
+    try:
+        done = subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "pytest",
+                "-l",
+                "-vv",
+                "--no-cov",
+                "-p",
+                "no:cacheprovider",
+                "-q",
+            ],
+            cwd=probe,
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+    except OSError:
+        pytest.skip("subprocess pytest unavailable")
+    out = done.stdout + done.stderr
+    if "test_probe" not in out:
+        pytest.skip("subprocess pytest produced no usable output")
+    assert done.returncode != 0, "the probe was meant to fail"
+    assert SECRET not in out
+    assert "SECRET" in out
 
 
 # ---------------------------------------------------------------- legacy
@@ -437,7 +498,6 @@ def test_full_tbench() -> None:
     data_dir = Path(os.environ["TBENCH_DATA"])
     tmo = json.loads(Path(os.environ["TBENCH_TIMEOUTS"]).read_text())
     data = harbor.load(data_dir, tmo, model="claude-opus-4.6")
-    forbidden = _env_secrets(data_dir)  # values stay in this dict; never asserted on directly
     df = tbench_report.load_trials(data_dir, tmo["tasks"])
     table = tbench_report.scaffold_table(df).set_index("scaffold")
     got = harbor.legacy(data)
@@ -454,9 +514,6 @@ def test_full_tbench() -> None:
         assert row["beyond_standard"] == int(sub["beyond_standard"].sum())
     assert len(data.records) == len(df)
     report = certify_runs(data, harbor.config(attempt="last", missing="exclude"))
-    text = repr(data) + repr(report)
-    leaks = _leaks(forbidden, text)
-    assert not leaks, f"agent.env leaked into the output: {leaks}"
     by_arm: dict[str, list[Any]] = {}
     for cert in report.certificates:
         by_arm.setdefault(cert.record.arm, []).append(cert)
@@ -502,6 +559,26 @@ def _leaks(forbidden: dict[tuple[str, str], str], text: str) -> list[tuple[str, 
     """(path, key) pairs whose value occurs in ``text``. Never asserts on a value,
     so a failure cannot echo one through pytest's assertion introspection."""
     return [(p, k) for (p, k), v in forbidden.items() if v in text]
+
+
+def _leaked_env_keys(data_dir: Path, timeouts_path: Path) -> list[tuple[str, str]]:
+    """Load, certify and check real data; return only (path, key) leak pairs.
+
+    No assert and no raise on a leak: a returning frame is not rendered by -l.
+    """
+    tmo = json.loads(timeouts_path.read_text())
+    data = harbor.load(data_dir, tmo, model="claude-opus-4.6")
+    report = certify_runs(data, harbor.config(attempt="last", missing="exclude"))
+    return _leaks(_env_secrets(data_dir), repr(data) + repr(report))
+
+
+@pytest.mark.skipif(
+    not (os.environ.get("TBENCH_DATA") and os.environ.get("TBENCH_TIMEOUTS")),
+    reason="opt-in: set TBENCH_DATA and TBENCH_TIMEOUTS (real trials, never in CI)",
+)
+def test_full_tbench_no_secrets() -> None:
+    leaks = _leaked_env_keys(Path(os.environ["TBENCH_DATA"]), Path(os.environ["TBENCH_TIMEOUTS"]))
+    assert not leaks, f"agent.env leaked: {leaks}"
 
 
 def _env_secrets(data_dir: Path) -> dict[tuple[str, str], str]:
