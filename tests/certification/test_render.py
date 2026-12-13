@@ -140,6 +140,15 @@ def test_json_roundtrip_and_reverify() -> None:
     assert payload["config"]["reference"] == "a"
 
     certs = payload["certificates"]
+    rebuilt_config = CertificationConfig(
+        time_tolerance_s=float(payload["config"]["time_tolerance_s"]),
+        solved_threshold=float(payload["config"]["solved_threshold"]),
+        attempt=payload["config"]["attempt"],
+        missing=payload["config"]["missing"],
+        reference=payload["config"]["reference"],
+        provenance_fields=tuple(payload["config"]["provenance_fields"]),
+    )
+    assert rebuilt_config == config
     records = [record_from_dict(c["record"]) for c in certs]
     issues = [issue_from_dict(i) for c in certs for i in c["issues"]]
     issues += [issue_from_dict(i) for i in payload["ingestion"]["unattributable"]]
@@ -153,7 +162,7 @@ def test_json_roundtrip_and_reverify() -> None:
         source_counts=payload["ingestion"]["source_counts"],
         adapters=payload["adapters"],
     )
-    again = certify_runs(rebuilt, config)
+    again = certify_runs(rebuilt, rebuilt_config)
     assert again.digest == payload["digest"] == records_digest(data.records)
     expected = {c["record"]["run_id"]: c["verdict"] for c in certs}
     assert {c.record.run_id: c.verdict.value for c in again.certificates} == expected
@@ -367,7 +376,7 @@ def test_markdown_escapes() -> None:
 
 def test_backtick_value_cannot_break_out_of_a_code_span() -> None:
     text = md(certify_runs(ing(violating()), cfg()))
-    assert '`` note = "x`y\\|z" ``' in text
+    assert '`` note = "x`y|z" ``' in text
     # no stray single-backtick span opened by the value
     for ln in text.splitlines():
         assert ln.count("```") == 0
@@ -388,3 +397,90 @@ def test_banned_words_absent_everywhere(which: str) -> None:
     payload = to_json(report).lower()
     for word in BANNED:
         assert word not in payload
+
+
+def test_code_span_escapes_pipe_only_in_a_table() -> None:
+    from agent_contracts.certification.render import code
+
+    assert code("a|b") == "`a|b`"
+    assert code("a|b", in_table=True) == "`a\\|b`"
+    assert code("a`b") == "`` a`b ``"
+
+
+def test_cell_escapes_html_before_newlines() -> None:
+    from agent_contracts.certification.render import cell
+
+    assert cell("<br>&x") == "&lt;br&gt;&amp;x"
+    assert cell("x\ny") == "x<br>y"
+    text = md(certify_runs(ing(make_record(task_id="<br>")), cfg()))
+    assert "&lt;br&gt;" in text and "| <br> |" not in text
+
+
+def test_coverage_not_complete_when_manifest_cells_are_absent() -> None:
+    manifest = frozenset({("a", "t1", "0"), ("a", "t2", "0"), ("a", "t3", "0")})
+    text = md(certify_runs(ing(make_record()), cfg(manifest=manifest)))
+    assert "Coverage complete" not in text
+    assert "2 of 3 expected cells absent" in text
+
+
+def test_table_headers_are_escaped() -> None:
+    recs = [
+        make_record(arm="A", provenance={"m": "m|1\nx"}),
+        make_record(arm="B", run_id="b", provenance={"m": "m|1\nx"}),
+    ]
+    text = md(compare_arms(ing(*recs), cfg(provenance_fields=("m",))))
+    assert "m\\|1<br>x" in text
+    rows = [ln for ln in text.splitlines() if ln.startswith("| arm | m")]
+    assert rows and all(len(re.findall(r"(?<!\\)\|", r)) == 3 for r in rows)
+
+
+def test_value_comparison_rules_and_caveats_printed() -> None:
+    from agent_contracts.certification.checks import fmt
+    from agent_contracts.core.resource_vector import _COST_EPSILON
+
+    text = md(compare_arms(two_arm(), cfg(reference="a", provenance_fields=("m",))))
+    assert (
+        "Checks: counts are compared exactly; cost with an epsilon of "
+        f"{fmt(_COST_EPSILON)}; time against the limit plus the tolerance above." in text
+    )
+    assert "A re-scoring of recorded outcomes, not a prediction of performance if re-run." in text
+    assert "Identical marginals do not establish comparability." in text
+
+
+def test_recommended_tolerance_is_a_field() -> None:
+    def build(rec: float, tol: float) -> Any:
+        data = IngestionResult(
+            records=(make_record(),),
+            issues=(),
+            source_counts={"f": 1},
+            adapters={"test": "1"},
+            recommended_time_tolerance_s=rec,
+        )
+        return certify_runs(data, cfg(time_tolerance_s=tol))
+
+    differ = build(5.0, 2.0)
+    assert differ.recommended_time_tolerance_s == 5.0
+    assert json.loads(to_json(differ))["ingestion"]["recommended_time_tolerance_s"] == repr(5.0)
+    text = md(differ)
+    assert "adapter recommends 5 s" in text and "differs from the recommendation" in text
+    same = md(build(2.0, 2.0))
+    assert "adapter recommends 2 s" in same and "differs" not in same
+
+
+def test_top_level_notes_are_certification_notes_for_both_kinds() -> None:
+    data = two_arm()
+    cmp_report = compare_arms(data, cfg())
+    payload = json.loads(to_json(cmp_report))
+    assert payload["notes"] == list(cmp_report.certification.notes)
+    assert payload["comparison"]["notes"] == list(cmp_report.notes)
+    assert json.loads(to_json(cmp_report.certification))["notes"] == payload["notes"]
+
+
+def test_violation_line_prints_used_limit_and_tolerance() -> None:
+    text = md(certify_runs(ing(violating()), cfg()))
+    assert "used 500, limit 100, raw excess 400, tolerance 0, beyond tolerance 400" in text
+
+
+def test_verdict_table_says_it_counts_every_attempt() -> None:
+    text = md(certify_runs(ing(make_record()), cfg()))
+    assert "## Verdicts by arm (every attempt, selected or not)" in text

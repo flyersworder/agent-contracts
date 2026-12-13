@@ -104,3 +104,13 @@ def _no_keyed(value: object) -> bool:
             _no_keyed(v) for v in value
         )
     return True
+
+
+def test_colliding_canonical_keys_raise() -> None:
+    from enum import Enum
+
+    class E(Enum):
+        X = "k"
+
+    with pytest.raises(TypeError, match="same canonical form"):
+        canonical({E.X: 1, "k": 2})

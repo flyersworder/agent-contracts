@@ -46,6 +46,9 @@ def canonical(value: object) -> object:
     if isinstance(value, Mapping):
         if not all(isinstance(k, str) for k in value):
             entries = [{"key": canonical(k), "value": canonical(v)} for k, v in value.items()]
+            forms = [_dumps(e["key"]) for e in entries]
+            if len(set(forms)) != len(forms):
+                raise TypeError("two mapping keys have the same canonical form")
             return sorted(entries, key=lambda e: _dumps(e["key"]))
         return dict(sorted((k, canonical(v)) for k, v in value.items()))
     if isinstance(value, (set, frozenset)):

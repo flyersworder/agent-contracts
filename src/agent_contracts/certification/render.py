@@ -29,6 +29,7 @@ from agent_contracts.certification.model import (
     IngestionIssue,
 )
 from agent_contracts.certification.records_io import issue_to_dict, record_to_dict
+from agent_contracts.core.resource_vector import _COST_EPSILON
 
 if TYPE_CHECKING:
     from agent_contracts.certification.compare import ComparisonReport
@@ -36,7 +37,6 @@ if TYPE_CHECKING:
 
 SCHEMA_VERSION = "1"
 _CAUSES = ("grant mis-derived", "stop failed or late", "record wrong")
-_TOLERANCE_NOTE = "time_tolerance_s is "
 
 
 # ---------------------------------------------------------------- JSON
@@ -69,6 +69,7 @@ def _certification_payload(report: CertificationReport) -> dict[str, object]:
             "source_counts": canonical(report.source_counts),
             "unattributable": [issue_to_dict(i) for i in report.unattributable],
             "coverage_complete": report.coverage_complete,
+            "recommended_time_tolerance_s": canonical(report.recommended_time_tolerance_s),
             "notes": list(report.notes),
         },
         "digest": report.digest,
@@ -87,8 +88,8 @@ def _payload(report: CertificationReport | ComparisonReport) -> dict[str, object
         return _certification_payload(report)
     out = _certification_payload(report.certification)
     out["kind"] = "comparison"
-    out["notes"] = list(report.notes)
     out["comparison"] = {
+        "notes": list(report.notes),
         "name": report.comparison,
         "arms": list(report.arms),
         "population": canonical(report.population),
@@ -114,13 +115,17 @@ def to_json(report: CertificationReport | ComparisonReport) -> str:
 
 def cell(value: object) -> str:
     """Plain text safe inside one table cell: ``\\``, ``|`` and backticks escaped, no newline."""
-    text = str(value).replace("\\", "\\\\").replace("|", "\\|").replace("`", "\\`")
+    text = str(value).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    text = text.replace("\\", "\\\\").replace("|", "\\|").replace("`", "\\`")
     return text.replace("\r\n", "<br>").replace("\n", "<br>").replace("\r", "<br>")
 
 
-def code(value: object) -> str:
-    """An inline code span that no content can break out of; ``|`` and newlines escaped."""
-    text = str(value).replace("|", "\\|")
+def code(value: object, *, in_table: bool = False) -> str:
+    """An inline code span that no content can break out of; newlines become spaces.
+
+    ``|`` is escaped only with ``in_table``: in a bullet the value renders exactly.
+    """
+    text = str(value).replace("|", "\\|") if in_table else str(value)
     text = text.replace("\r\n", " ").replace("\n", " ").replace("\r", " ")
     longest = run = 0
     for ch in text:
@@ -134,7 +139,7 @@ def code(value: object) -> str:
 
 def table(headers: Sequence[str], rows: Sequence[Sequence[object]]) -> list[str]:
     out = [
-        "| " + " | ".join(headers) + " |",
+        "| " + " | ".join(cell(h) for h in headers) + " |",
         "|" + "|".join("---" for _ in headers) + "|",
     ]
     out += ["| " + " | ".join(cell(c) for c in row) + " |" for row in rows]
@@ -195,8 +200,8 @@ def _finding_lines(cert: RunCertificate, finding: Finding) -> list[str]:
     if finding.excess is not None:
         ex = finding.excess
         lines.append(
-            f"  - raw excess {fmt(ex.excess)}, beyond tolerance {fmt(ex.beyond_tolerance)}"
-            f" (tolerance {fmt(ex.tolerance)})"
+            f"  - used {fmt(ex.used)}, limit {fmt(ex.limit)}, raw excess {fmt(ex.excess)}, "
+            f"tolerance {fmt(ex.tolerance)}, beyond tolerance {fmt(ex.beyond_tolerance)}"
             + ("; proven from a lower bound" if ex.floor else "")
         )
     if finding.label is Label.NO_STOP:
@@ -225,14 +230,16 @@ def _issue_line(issue: IngestionIssue) -> str:
     return f"- {code(issue.source)}{where}: {cell(issue.message)}"
 
 
-def _tolerance_source(report: CertificationReport) -> str:
-    for note in report.notes:
-        if note.startswith(_TOLERANCE_NOTE):
-            return note
-    return "equal to the adapter's recommended tolerance, or none was recommended"
+def _tolerance_line(report: CertificationReport) -> str:
+    eff = report.effective_time_tolerance_s
+    rec = report.recommended_time_tolerance_s
+    line = f"- time tolerance: {fmt(eff)} s; adapter recommends {fmt(rec)} s"
+    if eff != rec:
+        line += " (the tolerance used differs from the recommendation)"
+    return line
 
 
-def _rules(config: object, report: CertificationReport) -> list[str]:
+def _rules(report: CertificationReport) -> list[str]:
     cfg = report.config
     which = "latest" if cfg.attempt == "last" else "first"
     policy = {
@@ -244,6 +251,9 @@ def _rules(config: object, report: CertificationReport) -> list[str]:
         f"Comparison rules: the {which} attempt of each (arm, task, repeat) cell is used; "
         f"a cell is solved when its score is at least {fmt(cfg.solved_threshold)}; "
         f"missing-cell policy `{cfg.missing}`: {policy}.",
+        "",
+        "Checks: counts are compared exactly; cost with an epsilon of "
+        f"{fmt(_COST_EPSILON)}; time against the limit plus the tolerance above.",
         "",
     ]
     for cmp, by_arm in sorted(report.population.items()):
@@ -291,8 +301,7 @@ def _certification_markdown(report: CertificationReport) -> list[str]:
         "- adapters: "
         + (", ".join(code(f"{k}@{v}") for k, v in sorted(report.adapters.items())) or "none"),
         f"- input digest (SHA-256): {code(report.digest)}",
-        f"- time tolerance: {fmt(report.effective_time_tolerance_s)} s"
-        f" (source: {cell(_tolerance_source(report))})",
+        _tolerance_line(report),
         f"- attempt {code(cfg.attempt)}, missing {code(cfg.missing)}, "
         f"solved threshold {fmt(cfg.solved_threshold)}, "
         f"reference {code(cfg.reference) if cfg.reference else 'none'}",
@@ -313,16 +322,23 @@ def _certification_markdown(report: CertificationReport) -> list[str]:
             "(no manifest: absent cells cannot be counted)"
         )
     else:
-        lines.append("- Coverage complete: yes (no unattributable issues; manifest supplied)")
+        expected = sum(p.expected or 0 for by in report.population.values() for p in by.values())
+        absent = sum(p.absent or 0 for by in report.population.values() for p in by.values())
+        if absent:
+            lines.append(
+                f"- no unattributable issues; {absent} of {expected} expected cells absent"
+            )
+        else:
+            lines.append("- Coverage complete: yes (no unattributable issues; manifest supplied)")
     lines.append("")
     if report.unattributable:
         lines += ["Unattributable issues:", ""]
         lines += [_issue_line(i) for i in report.unattributable]
         lines.append("")
     lines += ["## Rules and population", ""]
-    lines += _rules(cfg, report)
+    lines += _rules(report)
 
-    lines += ["## Verdicts by arm", ""]
+    lines += ["## Verdicts by arm (every attempt, selected or not)", ""]
     counts: dict[str, dict[str, int]] = {}
     for c in report.certificates:
         row = counts.setdefault(c.record.arm, {"certified": 0, "unverifiable": 0, "violated": 0})
@@ -479,6 +495,7 @@ def _comparison_markdown(report: ComparisonReport) -> list[str]:
             ],
         )
     lines += ["### C5 re-scoring against the applied and the standard grant", ""]
+    lines += ["A re-scoring of recorded outcomes, not a prediction of performance if re-run.", ""]
     rows = []
     for variant, rs in report.c5.items():
         for arm in sorted(rs.scores):
@@ -511,6 +528,7 @@ def _comparison_markdown(report: ComparisonReport) -> list[str]:
     lines.append("")
     for fld, prov in sorted(report.c6.items()):
         lines += [f"### C6 provenance {code(fld)}", ""]
+        lines += ["Identical marginals do not establish comparability.", ""]
         values = sorted({v for row in prov.marginal.values() for v in row})
         lines += table(
             ["arm", *values],

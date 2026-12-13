@@ -90,6 +90,7 @@ class CertificationReport:
     digest: str
     population: Mapping[str, Mapping[str, Population]]  # comparison -> arm
     notes: tuple[str, ...] = field(default=())
+    recommended_time_tolerance_s: float = 0.0
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "source_counts", _freeze(self.source_counts))
@@ -279,4 +280,5 @@ def certify_runs(data: IngestionResult, config: CertificationConfig) -> Certific
         digest=records_digest(data.records),
         population=pops,
         notes=tuple(notes),
+        recommended_time_tolerance_s=data.recommended_time_tolerance_s,
     )
