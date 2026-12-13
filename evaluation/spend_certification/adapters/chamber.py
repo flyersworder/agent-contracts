@@ -24,16 +24,18 @@ Three entry points:
   does not charge that reconstruction, so per-tool checks are UNVERIFIABLE.
 
 Root-local consumption: every LLM call of a fan-in cell is booked to a scout or to the
-aggregator (``agents.py`` ``fan_in_agents`` wraps each in ``as_node(name)`` at line 1656
-and ``as_node("aggregator")`` at line 1676; the ``team`` negotiation at lines 2215 and
-2233), and ``orchestrator._ladder_nodes`` (line 1483) registers monitors for the scouts
-and the aggregator only. The root therefore makes no LLM call: root-local ``tokens`` is
+aggregator (``agents.fan_in_agents`` wraps each in ``as_node(scout)`` and
+``as_node("aggregator")``; ``agents.team_agents`` does the same for its negotiate, revise,
+select and reconcile calls), and ``orchestrator._ladder_nodes`` registers monitors for
+the scouts and the aggregator only. The root therefore makes no LLM call: root-local ``tokens`` is
 recorded as 0 and the run total is the sum of the three nodes.
 
 Tested range: chambers ``lt`` and ``wt``; the two-scout fan-in arms ``get_spec`` knows
 (``recertify._graph`` rebuilds exactly two scouts, and the archive records exactly
-``scout_a``/``scout_b`` tokens). Anything else is an ``IngestionError`` unless
-``allow_untested=True``, which adds a note.
+``scout_a``/``scout_b`` tokens). A chamber outside ``TESTED_CHAMBERS`` is an
+``IngestionError`` unless ``allow_untested=True``, which adds a note; but it cannot yield
+records for a chamber ``recertify`` has no calibration for (that is an ``IngestionError``
+too). An arm that is unknown, not a fan-in arm, or not two-scout is always an error.
 
 Network: ``load``, ``corrected`` and ``legacy`` import ``recertify`` inside the function.
 That import chain (``recertify`` -> ``orchestrator`` -> ``integrations.causalchamber`` ->
@@ -89,8 +91,8 @@ _NODE_COLUMNS = (
 _ROOT = "root"
 _ROOT_LOCAL = (
     "no root LLM call: every fan-in LLM call runs under as_node(scout|aggregator) "
-    "(agents.py:1656, 1676; team negotiation 2215, 2233) and orchestrator._ladder_nodes "
-    "(orchestrator.py:1483) registers monitors for scouts and aggregator only; "
+    "(agents.fan_in_agents; agents.team_agents negotiate/revise/select/reconcile) and "
+    "orchestrator._ladder_nodes registers monitors for scouts and aggregator only; "
     "root-local tokens = 0"
 )
 _FORMULA = (
@@ -110,14 +112,21 @@ def _recertify() -> Any:
     return recertify
 
 
-def _is_two_scout_arm(arm: str) -> bool:
+def _check_arm(arm: str) -> None:
     from evaluation.chamber_pipeline.orchestrator import get_spec
 
     try:
         roles = get_spec(arm).scout_roles
-    except (KeyError, ValueError):
-        return False
-    return roles is not None and len(roles) == 2
+    except KeyError as exc:
+        raise IngestionError(f"unknown arm {arm!r}: not in the orchestrator registry") from exc
+    if roles is None:
+        raise IngestionError(f"arm {arm!r} is not a fan-in arm (no scouts): nothing to rebuild")
+    if len(roles) != 2:
+        raise IngestionError(
+            f"arm {arm!r} has {len(roles)} scout roles; allow_untested does not apply: "
+            "recertify rebuilds exactly two scouts and the archive records only the "
+            "scout_a and scout_b token columns"
+        )
 
 
 def _cell(value: object, *, field: str) -> int | None:
@@ -152,11 +161,19 @@ def _check_frame(frame: pd.DataFrame, chamber: str, *, allow_untested: bool) -> 
             )
         notes.append(f"chamber {chamber} is outside the tested population (allowed)")
     for arm in sorted({str(a) for a in frame["agent_name"]}):
-        if not _is_two_scout_arm(arm):
-            raise IngestionError(
-                f"arm {arm!r} is not a two-scout fan-in arm the adapter can rebuild a graph for"
-            )
+        _check_arm(arm)
     return notes
+
+
+def _require_recorded_tokens(frame: pd.DataFrame) -> None:
+    """Fatal where a token cell is NaN: replay needs the value, load() alone tolerates it."""
+    for idx, row in frame.iterrows():
+        for _node, column in _NODE_COLUMNS:
+            if _cell(row[column], field=column) is None:
+                raise IngestionError(
+                    f"row {idx}: {column} is not recorded; this entry point needs every "
+                    "node's tokens (only load() treats a missing component as not recorded)"
+                )
 
 
 def _grant(graph: Any, budget_k: int, inputs: Mapping[str, object], formula: str) -> Grant:
@@ -305,6 +322,7 @@ def corrected(
 ) -> IngestionResult:
     """Replay recorded spend against a corrected constant (never merged with ``load``)."""
     notes = _check_frame(frame, chamber, allow_untested=False)
+    _require_recorded_tokens(frame)
     _recertify()._no_clipping(frame, chamber=chamber, c95_negotiate=original_c95_negotiate)
     notes.append(
         f"corrected grant: negotiate constant {original_c95_negotiate} -> "
@@ -330,6 +348,7 @@ def legacy(frame: pd.DataFrame, *, chamber: str, c95_negotiate: int) -> pd.Serie
     True where the historical replay certified the cell. Indexed like ``frame``.
     """
     _check_frame(frame, chamber, allow_untested=False)
+    _require_recorded_tokens(frame)
     rec = _recertify()
     verdicts = [
         bool(

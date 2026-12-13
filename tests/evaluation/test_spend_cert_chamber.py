@@ -20,7 +20,7 @@ from typing import Any
 import pandas as pd
 import pytest
 
-from agent_contracts.certification import IngestionError
+from agent_contracts.certification import Bound, IngestionError
 from agent_contracts.certification.checks import Verdict, certify_run
 from agent_contracts.core.delegation_graph import DelegationGraph
 from evaluation.spend_certification.adapters import chamber
@@ -75,10 +75,13 @@ def test_over_tokens_violated() -> None:
 
 def test_within_tokens_unverifiable() -> None:
     data = load_one(frame([{}]))
-    cert = certify_run(data.records[0])
+    rec = data.records[0]
+    cert = certify_run(rec)
     assert cert.verdict is Verdict.UNVERIFIABLE
     assert not cert.excesses
-    assert any(dim.startswith("tool:") for _node, dim in cert.unverifiable)
+    assert ("scout_a", "tool:intervene") in cert.unverifiable
+    assert ("scout_a", "tool:*") in cert.unverifiable
+    assert rec.grant.limits["tool_invocations"].bound is Bound.UNBOUNDED
 
 
 def test_asymmetric_scouts() -> None:
@@ -188,13 +191,60 @@ def test_identity() -> None:
 
 
 def test_untested_chamber() -> None:
-    with pytest.raises(IngestionError):
+    with pytest.raises(IngestionError, match="tested population"):
         load_one(frame([{}]), chamber="xx")
 
 
-def test_untested_arm() -> None:
-    with pytest.raises(IngestionError):
+def test_allow_untested_cannot_serve_a_chamber_recertify_does_not_know() -> None:
+    with pytest.raises(IngestionError, match="cannot rebuild"):
+        load_one(frame([{}]), chamber="xx", allow_untested=True)
+
+
+def test_unknown_arm() -> None:
+    with pytest.raises(IngestionError, match="unknown arm"):
+        load_one(frame([{"agent_name": "no_such_arm"}]))
+
+
+def test_non_fan_in_arm() -> None:
+    with pytest.raises(IngestionError, match="not a fan-in arm"):
         load_one(frame([{"agent_name": "random"}]))
+
+
+def test_three_scout_arm_is_not_rescued_by_allow_untested() -> None:
+    with pytest.raises(IngestionError, match="allow_untested does not apply") as err:
+        load_one(frame([{"agent_name": "fan_in_homog3"}]), allow_untested=True)
+    assert "scout_a" in str(err.value)
+
+
+def test_nan_token_is_not_recorded_in_load() -> None:
+    df = frame([{"scout_b_tokens": float("nan")}])
+    rec = load_one(df).records[0]
+    assert rec.graph is not None
+    assert rec.graph.consumption["scout_b"].tokens is None
+    assert rec.consumption.tokens is None
+
+
+def test_nan_token_is_fatal_in_corrected_and_legacy() -> None:
+    df = frame([{}, {"seed": 1, "scout_b_tokens": float("nan")}])
+    df.index = pd.Index([4, 8])
+    with pytest.raises(IngestionError, match=r"row 8.*scout_b_tokens"):
+        chamber.corrected(
+            df,
+            chamber="lt",
+            original_c95_negotiate=LT_NEGOTIATE,
+            corrected_c95_negotiate=WT_NEGOTIATE,
+        )
+    with pytest.raises(IngestionError, match=r"row 8.*scout_b_tokens"):
+        chamber.legacy(df, chamber="lt", c95_negotiate=LT_NEGOTIATE)
+
+
+def test_legacy_forwards_c95_negotiate() -> None:
+    old = ceiling("wt", "team", 14, LT_NEGOTIATE, "scout_a")
+    new = ceiling("wt", "team", 14, WT_NEGOTIATE, "scout_a")
+    assert old + 500 < new
+    df = frame([{"agent_name": "team", "budget_k": 14, "scout_a_tokens": old + 500}])
+    assert chamber.legacy(df, chamber="wt", c95_negotiate=LT_NEGOTIATE).tolist() == [False]
+    assert chamber.legacy(df, chamber="wt", c95_negotiate=WT_NEGOTIATE).tolist() == [True]
 
 
 def test_legacy_matches_replay_and_indexes_like_frame() -> None:
@@ -234,16 +284,19 @@ def test_full_chamber() -> None:
     assert (verdicts == Verdict.VIOLATED).equals(over)
     assert (verdicts[~over] == Verdict.UNVERIFIABLE).all()
 
-    differ = (verdicts == Verdict.VIOLATED) != (~old.astype(bool))
+    # the legacy-certified cells are exactly the revised UNVERIFIABLE ones: they were
+    # certified only through the reconstructed per-scout tool split
+    certified_old = old.astype(bool)
+    assert certified_old.equals(verdicts == Verdict.UNVERIFIABLE)
+    assert (~certified_old).equals(verdicts == Verdict.VIOLATED)
+    n_differ = int((certified_old & (verdicts == Verdict.UNVERIFIABLE)).sum())
+    n_agree_violated = int((~certified_old & (verdicts == Verdict.VIOLATED)).sum())
     print(
         "cells:",
         len(known),
-        "violated:",
-        int((verdicts == Verdict.VIOLATED).sum()),
-        "unverifiable:",
-        int((verdicts == Verdict.UNVERIFIABLE).sum()),
-        "legacy certified:",
-        int(old.sum()),
-        "revised/legacy differ:",
-        int(differ.sum()),
+        "legacy certified -> revised UNVERIFIABLE (differ):",
+        n_differ,
+        "agree on VIOLATED:",
+        n_agree_violated,
     )
+    assert (n_differ, n_agree_violated) == (193, 107)
