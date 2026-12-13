@@ -5,8 +5,9 @@ Nothing here reads real trial data: ``write_trial`` builds Harbor-shaped
 carries a fake secret in ``agent.env`` so the whitelist can be checked.
 
 Never run the opt-in tests with -l/--showlocals: ``test_full_tbench`` binds the
-loaded data, whose repr would contain any leaked value. Secret-bearing objects
-live only inside helpers that return (path, key) pairs, never inside a test.
+loaded data and report, and on a failing run -l prints every local, so any value
+the adapter had leaked would be printed. The leak check itself lives in helpers
+that return (path, key) pairs, so no test frame holds a secret on purpose.
 """
 
 from __future__ import annotations
@@ -428,7 +429,7 @@ def test_failing_leak_check_does_not_echo_the_value(tmp_path: Path) -> None:
         pytest.skip("subprocess pytest produced no usable output")
     assert done.returncode != 0, "the probe was meant to fail"
     assert SECRET not in out
-    assert "SECRET" in out
+    assert "('fixture', 'SECRET')" in out
 
 
 # ---------------------------------------------------------------- legacy
@@ -532,7 +533,7 @@ def test_full_tbench() -> None:
         assert len(matches) == 1, (needle, matches)
         return by_arm[matches[0]]
 
-    pilot = one_arm("pilot")
+    pilot = one_arm("pilot-real")
     assert len(pilot) == 445
     assert all(any(f.check == "R7" for f in c.findings) for c in pilot)
     pilot_excesses = [e for c in pilot for e in c.excesses if e.dimension == "time_s"]
@@ -541,15 +542,44 @@ def test_full_tbench() -> None:
         sum(e.beyond_tolerance <= 0 for e in pilot_excesses),
     )
     assert not any(e.beyond_tolerance > 0 for e in pilot_excesses)
-    for needle, n in (("maya", 12), ("terminus-kira", 3)):
-        got_n = sum(
+
+    def no_stop_time(certs: list[Any]) -> int:
+        return sum(
             1
-            for c in one_arm(needle)
+            for c in certs
             if c.label is not None
             and c.label.value == "no stop recorded"
             and any(e.dimension == "time_s" for e in c.excesses)
         )
-        assert got_n == n, f"{needle}: {got_n} NO_STOP time excesses, expected {n}"
+
+    # MAYA: naive timestamps make time unverifiable per the spec's Ingestion table,
+    # so the pilot's legacy overruns carry no measured excess.
+    maya = one_arm("maya")
+    assert no_stop_time(maya) == 0
+    legacy_overruns = [
+        c
+        for c in maya
+        if "Timeout" not in c.record.provenance.get("exception_type", "")
+        and float(c.record.provenance.get("legacy_elapsed_s", "nan"))
+        > c.record.grant.limits["time_s"].value + harbor.TIME_TOLERANCE_S
+    ]
+    maya_arm = next(a for a in by_arm if "maya" in a.lower())
+    assert len(legacy_overruns) == got[maya_arm]["overran_unstopped"]
+    for c in legacy_overruns:
+        assert c.verdict.value == "unverifiable"
+        assert c.unverifiable[("root", "time_s")] == "ingestion issue"
+
+    kira = one_arm("terminus-kira")
+    assert no_stop_time(kira) == 3
+    late = sum(
+        1
+        for c in kira
+        if c.label is not None
+        and c.label.value == "stopped late"
+        and any(e.dimension == "time_s" for e in c.excesses)
+    )
+    assert late == 2
+    assert sum(c.verdict.value == "violated" for c in kira) == 5
 
 
 _SECRET_KEY = re.compile(r"key|token|secret|password|auth", re.IGNORECASE)
