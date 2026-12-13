@@ -90,7 +90,7 @@ This document tracks development progress and key decisions for the Agent Contra
   - Sidecar: `runs/m4-pilot.jsonl` (450 lines, kept for audit).
 
 **Metrics**:
-- **Tests**: 1235 passing / 1 skipped (chamber pillar ~250; delegation graphs ~150)
+- **Tests**: 1866 passing / 6 skipped, 91% coverage (chamber pillar ~250; delegation graphs ~150)
 - **Coverage**: 81%+
 - **Integrations**: LiteLLM, LangChain, LangGraph, Google ADK, Claude Agent SDK, **Causal Chambers**
 
@@ -403,9 +403,11 @@ both at once.
   clean. Crucially, **passing tests are not sufficient evidence here** — every
   integration wraps its SDK import in `try/except ImportError` that stubs the
   symbols to `Any`, so the suite stays green with an SDK completely broken.
-  All six `*_AVAILABLE` flags were confirmed `True` at runtime; that is what
-  actually validates `claude-agent-sdk` 0.1.50 → 0.2.143 across the mcp 1→2
-  boundary.
+  All six `*_AVAILABLE` flags were confirmed `True` at runtime, **but that
+  proved less than recorded**: the package-level `LANGGRAPH_AVAILABLE` /
+  `LANGCHAIN_AVAILABLE` are `True` whenever the *wrapper* imports, not when the
+  SDK does. The defining-module flags plus the exact symbols each `try:` block
+  imports (see the Dec 13 refresh below) are what actually validate an SDK.
 
 ### Dependency floors raised to tested versions (Aug 21, 2026, PR #86)
 
@@ -440,6 +442,8 @@ because every stringification in those modules goes through an explicit
 
 ### claude-agent-sdk 0.2.144 dropped its Windows wheel (Aug 22, 2026, v0.5.0)
 
+**Superseded as of 2026-12-13:** 0.2.193 ships `win_amd64` again (it was already back at 0.2.144 in the later lock), so the pin advice below no longer applies. Kept as history.
+
 0.2.143 shipped five wheels (macOS arm64/x86_64, manylinux aarch64/x86_64,
 **win_amd64**); 0.2.144 ships four — the Windows one is gone, and 0.2.144 is
 the latest release, so nothing upstream has restored it yet. Windows installs
@@ -455,6 +459,55 @@ unnoticed; here a *platform wheel silently disappeared* at the same version
 floor. Neither shows up as a requirement-string change, so only inspecting the
 resolved artifacts catches them. Re-check on the next SDK bump; pin
 `claude-agent-sdk==0.2.143` if a Windows contributor needs the bundled CLI.
+
+### Dependency + pre-commit refresh (Dec 13, 2026)
+
+A full `uv lock --upgrade` (189 → 198 packages in the lock) plus
+`pre-commit autoupdate`. 1866 passed / 6 skipped / 91% cov; `mypy 2.4.1
+--strict` clean. All five defining-module flags `True`, every symbol each
+wrapper imports resolves, and every wrapper constructs offline.
+
+- **Headline moves**: `litellm` 1.100 → 1.113, `langchain` 1.3 → 1.6,
+  `langchain-core` 1.6 → 1.9, `langgraph` 1.2 → 1.3, `google-adk` 2.14 → 2.16,
+  `claude-agent-sdk` 0.2.144 → 0.2.193, `mcp` 2.2 → 2.3, `pandas` 3.0 → 3.1,
+  `ruff` 0.16.4 → 0.17.7, `mypy` 2.3 → 2.4.
+- **Major bumps**: `openai` 2 → 3 (litellm now permits it, so the
+  httpx/httpx2 duplication from PR #86 narrows on that side), `causalchamber`
+  0.2.8 → **1.0.0**, `cryptography` 50 → 51, `google-genai` 2 → 3,
+  `huggingface-hub` 1 → 2, `multidict` 6 → 7, `pyarrow` 25 → 26, `watchdog`
+  6 → 7, `python-utils` 4 → 5. Only `causalchamber` is on a tested code path
+  (`integrations/causalchamber.py`); its Dataset / `ground_truth.graph` imports
+  and the chamber tests are unchanged.
+- **Added**: `cloudpickle`, `formulaic`, `h2`, `hpack`, `hyperframe`,
+  `interface-meta`, `markdown-it-py`, `mdurl`, `meteorjson`, `rich`, `wrapt`.
+  **Removed**: `orjson`, `termcolor`.
+- **No platform wheel was lost.** The mirror-image check of the Aug 22 entry:
+  `claude-agent-sdk` carries `win_amd64` again (it was already back at 0.2.144
+  in the previous lock, so the "dropped" note above is historical). The other
+  "lost tag" lines in a naive diff (jiter, pydantic-core, ruff, uuid-utils,
+  ormsgpack, zstandard, statsmodels, charset-normalizer) are the same wheels
+  re-tagged with the compound platform tag in a different order, not removals.
+- **ruff 0.17 formats fenced code in Markdown.** `ruff-format` reflowed 8 docs
+  (whitepaper 250 lines, testing-strategy 205, ...) under `--all-files`.
+  Declined: the hook is now `types_or: [python, pyi]`. Python output is
+  unchanged (`ruff check` clean, zero new diagnostics against the baseline).
+- **`causalchamber.datasets` makes an HTTP request at import time**
+  (`requests.get(directory.yaml)` plus a `print`), in 0.2.8 as in 1.0.0. Because
+  `import agent_contracts` pulls in `integrations/causalchamber.py`, and a
+  `requests` failure is not an `ImportError`, **`import agent_contracts` fails
+  with no network whenever the `chambers` extra is installed.** Pre-existing,
+  not caused by this refresh; to verify offline construction, import first,
+  then block sockets.
+- **pytest-asyncio 1.5 warns when `asyncio_default_fixture_loop_scope` is
+  unset**; set to `"function"` in `pyproject.toml`.
+- **`igsp` tests skip** on a Mac without libomp (xgboost dlopen fails): the 6
+  skips. The ADK `BaseAgentConfig` deprecation did not surface in this run, at
+  import, construction or in the suite.
+- **Floors raised to the tested `major.minor`** (litellm, langchain,
+  langchain-core, langchain-google-genai, langgraph, google-adk, causalchamber,
+  pandas, ruff, mypy, pytest, pytest-asyncio, pre-commit). Still no ceilings.
+- Hooks: uv-pre-commit 0.12.5 → 0.13.15, ruff-pre-commit v0.17.7 (matches the
+  resolved ruff), markdownlint v0.49.1 → v0.50.1.
 
 ## File Structure
 
@@ -802,7 +855,7 @@ caveats in the results doc:
 ---
 
 *Last Updated: 2026-09-21 (System-One follow-up, $0: the Jev verdict re-scored under GES and JCI-PC — resolved below the rule in four of five estimator x cap cells, widest under GES (-0.105); the fifth, GES@300, resolves nothing for anyone. Jev-vs-loop re-measured BACKEND-MATCHED, replacing a cross-BLAS figure in retraction 2: -0.039 / -0.060 against the DeepSeek loop, -0.047 / -0.076 against the GLM loop at `high`. Nine arms fit one coverage line at +0.0121 F1/variable, r = +0.82. Retraction 1's overlap caveat extended to `jev_fanout_F1` and `jev_in_rule_F2`.)*
-*Status: Production-ready, v0.5.0, 1718 tests passing (1 skipped), 91% coverage*
+*Status: Production-ready, v0.5.0, 1866 tests passing (6 skipped), 91% coverage*
 *Integrations: LiteLLM, LangChain, LangGraph, Google ADK, Claude Agent SDK, Causal Chambers*
 *Features: SkillSpec, Per-Tool Limits, Indeterminacy Evaluator, Evaluation Pipelines, JSONL Checkpoint Sidecar, Delegation Graphs*
 *Chamber corpus: two chambers, three arm models, 19,284 orchestrator cells / $158.58 — see `docs/chamber-results.md`*
