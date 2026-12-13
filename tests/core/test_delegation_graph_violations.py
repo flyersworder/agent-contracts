@@ -103,6 +103,19 @@ def test_abandoned_node_reported():
     assert (v.node_id, v.dimension, v.in_flow, v.consumed, v.deficit) == ("a", "tokens", 10, 11, 1)
 
 
+def test_iterations_reported_with_tokens():
+    g = _graph(tokens=100)
+    g.add_node("c")
+    g.allocate("root", "c", tokens=10)  # iterations defaults to 0
+    g.seal()
+    usage = g.monitor_for("c").usage
+    usage.add_tokens(11)
+    usage.add_iteration()
+    first, second = g.violations()
+    assert (first.dimension, second.dimension) == ("tokens", "iterations")
+    assert (second.in_flow, second.consumed, second.deficit) == (0, 1, 1)
+
+
 def test_cost_epsilon():
     g = _graph(cost_usd=1.0)
     g.seal()
@@ -158,6 +171,15 @@ def _verify_per_tool():
     g.verify()
 
 
+def _verify_iterations():
+    g = _graph(tokens=100)
+    g.add_node("c")
+    g.allocate("root", "c", tokens=10)
+    g.seal()
+    g.monitor_for("c").usage.add_iteration()
+    g.verify()
+
+
 def _allocate_overfund():
     g = _graph(tokens=100)
     g.add_node("c")
@@ -207,6 +229,18 @@ def test_error_messages_unchanged():
         1,
         ["root->c"],
     )
+    # Captured from the unchanged base code (c389213), not the refactor.
+    assert _capture(_verify_iterations) == (
+        "node 'c' violates flow conservation on iterations: consumption 1 + out-flow 0 "
+        "exceeds in-flow 0",
+        "c",
+        "iterations",
+        0,
+        1,
+        0,
+        1,
+        ["root->c"],
+    )
     assert _capture(_allocate_overfund) == (
         "node 'root' would over-allocate tokens: consumption 0 + out-flow 101 exceeds in-flow 100",
         "root",
@@ -235,6 +269,8 @@ def _perturbed(seed: int) -> DelegationGraph:
     graph, names = _random_dag(rng)
     graph.seal()
     _saturate(graph, names)
+    if seed % 4 == 3:
+        return graph  # clean: exercises the "no raise => no violations" direction
     for name in names:
         usage = graph.monitor_for(name).usage
         roll = rng.random()
@@ -244,6 +280,8 @@ def _perturbed(seed: int) -> DelegationGraph:
             usage.add_cost(rng.choice([5e-10, 2e-9, 0.5]))
         elif roll < 0.7:
             usage.add_tool_invocation(rng.choice(["unfunded", "exp"]))
+        elif roll < 0.8:
+            usage.add_iteration()
     non_root = [n for n in names if n != DelegationGraph.ROOT]
     if rng.random() < 0.5:
         graph.abandon(rng.choice(non_root))
