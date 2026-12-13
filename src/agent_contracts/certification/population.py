@@ -96,6 +96,16 @@ class CertificationReport:
         object.__setattr__(self, "adapters", _freeze(self.adapters))
         object.__setattr__(self, "population", _freeze(self.population))
 
+    def to_markdown(self) -> str:
+        from agent_contracts.certification.render import to_markdown
+
+        return to_markdown(self)
+
+    def to_json(self) -> str:
+        from agent_contracts.certification.render import to_json
+
+        return to_json(self)
+
 
 def select_attempts(
     records: Sequence[RunRecord], policy: Literal["last", "first"]

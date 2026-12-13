@@ -45,3 +45,62 @@ def test_digest_order_independent_with_repeated_keys() -> None:
     b = make_record(score=0.0)
     assert a.key == b.key
     assert records_digest([a, b]) == records_digest([b, a])
+
+
+def test_string_keyed_mapping_stays_a_dict() -> None:
+    assert canonical({"b": 1, "a": 2}) == {"a": 2, "b": 1}
+
+
+def test_non_string_keys_encode_as_a_sorted_entry_list() -> None:
+    from agent_contracts.certification.canonical import decode_keyed
+
+    value = {("b", "x"): 1.5, ("a", "tokens"): [1, 2]}
+    enc = canonical(value)
+    assert enc == [
+        {"key": ["a", "tokens"], "value": [1, 2]},
+        {"key": ["b", "x"], "value": "1.5"},
+    ]
+    assert decode_keyed(enc) == {("a", "tokens"): [1, 2], ("b", "x"): "1.5"}
+    # a mixed mapping is non-string-keyed too, and the order does not depend on insertion
+    assert canonical({2: "b", 1: "a"}) == canonical({1: "a", 2: "b"})
+    assert decode_keyed(canonical({2: "b", 1: "a"})) == {1: "a", 2: "b"}
+
+
+def test_decode_keyed_is_recursive_and_leaves_other_shapes() -> None:
+    from agent_contracts.certification.canonical import decode_keyed
+
+    nested = canonical({"outer": {("a", "b"): {("c", "d"): 1}}})
+    assert decode_keyed(nested) == {"outer": {("a", "b"): {("c", "d"): 1}}}
+    assert decode_keyed([1, 2]) == [1, 2]
+    assert decode_keyed({"key": 1, "value": 2}) == {"key": 1, "value": 2}
+
+
+def test_fraction_is_rendered_exactly() -> None:
+    from fractions import Fraction
+
+    assert canonical(Fraction(1, 3)) == "1/3"
+    assert canonical(Fraction(2)) == "2/1"
+
+
+def test_record_digests_unchanged_by_the_keyed_form() -> None:
+    """The list form appears only where canonical() used to raise, so digests are stable."""
+    records = [
+        make_record(task_id="t1", provenance={"x": "1"}),
+        make_record(task_id="t2", score=None, consumption=Consumption(tokens=7, elapsed_s=1.5)),
+    ]
+    for r in records:
+        assert _no_keyed(canonical(r))
+    # pinned from the code before the keyed form existed
+    assert records_digest(records) == (
+        "2a298b239e1ba0723ff8df703cfd5f8e51bee0db3973e5f13723d8707a2c4856"
+    )
+
+
+def _no_keyed(value: object) -> bool:
+    if isinstance(value, dict):
+        return all(_no_keyed(v) for v in value.values())
+    if isinstance(value, list):
+        return not any(isinstance(v, dict) and set(v) == {"key", "value"} for v in value) and all(
+            _no_keyed(v) for v in value
+        )
+    return True

@@ -22,6 +22,8 @@ SCALAR_DIMENSIONS: tuple[str, ...] = (
     "time_s",
 )
 COUNT_DIMENSIONS: frozenset[str] = frozenset({"tokens", "tool_invocations", "iterations"})
+NOTHING_TO_CERTIFY = "nothing to certify"  # reason a run (or a standard grant) bounds nothing
+NOTHING_DIMENSION = "*"  # pseudo-dimension keying that reason in ``unverifiable``
 PHASES: frozenset[str] = frozenset({"agent", "setup", "verifier"})
 _TOOL_PREFIX = "tool:"
 

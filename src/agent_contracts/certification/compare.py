@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Literal
 from agent_contracts.certification.canonical import canonical
 from agent_contracts.certification.checks import Label, RunCertificate, Verdict, certify_run
 from agent_contracts.certification.model import (
+    NOTHING_TO_CERTIFY,
     SCALAR_DIMENSIONS,
     Bound,
     Coverage,
@@ -54,7 +55,6 @@ _C1_KEYS = (
     Label.UNKNOWN.value,
 )
 _UNKNOWN_LIMIT = "limit unknown"
-_NOTHING = "nothing to certify"  # a standard grant that bounds nothing
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -171,6 +171,16 @@ class ComparisonReport:
         if self.c4 is not None:
             object.__setattr__(self, "c4", tuple(self.c4))
         object.__setattr__(self, "notes", tuple(self.notes))
+
+    def to_markdown(self) -> str:
+        from agent_contracts.certification.render import to_markdown
+
+        return to_markdown(self)
+
+    def to_json(self) -> str:
+        from agent_contracts.certification.render import to_json
+
+        return to_json(self)
 
 
 # ---------------------------------------------------------------- helpers
@@ -360,7 +370,7 @@ def _standard_status(cert: RunCertificate, config: CertificationConfig) -> str:
     )
     if again.verdict is Verdict.VIOLATED:
         return "violated"
-    reasons = set(again.unverifiable.values()) - {_NOTHING}
+    reasons = set(again.unverifiable.values()) - {NOTHING_TO_CERTIFY}
     if _UNKNOWN_LIMIT in reasons:
         return "unknown"
     return "missing" if reasons else "ok"

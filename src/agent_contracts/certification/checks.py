@@ -13,6 +13,8 @@ from enum import StrEnum
 from typing import TYPE_CHECKING, Literal
 
 from agent_contracts.certification.model import (
+    NOTHING_DIMENSION,
+    NOTHING_TO_CERTIFY,
     Bound,
     Grant,
     IngestionIssue,
@@ -396,12 +398,12 @@ def certify_run(
 
     violated = bool(excesses)
     if not violated and not checked:
-        unverifiable[(_ROOT, "*")] = "nothing to certify"
+        unverifiable[(_ROOT, NOTHING_DIMENSION)] = NOTHING_TO_CERTIFY
         findings.append(
             Finding(
                 check="R5",
                 severity="unverifiable",
-                evidence="nothing to certify: no dimension was checked",
+                evidence=f"{NOTHING_TO_CERTIFY}: no dimension was checked",
             )
         )
     if violated:
