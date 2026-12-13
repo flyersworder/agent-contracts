@@ -205,8 +205,8 @@ cancel) — meaning **no global lock and no central accountant**.
 
 ### Spend Certification (Dec 13, v0.6.0) ⭐
 **Value**: After the fact, from recorded data alone, checks that every run in a
-comparison stayed within the grant its harness applied, and whether that
-ceiling decided the result. Spec:
+comparison stayed within the grant its harness applied, and how sensitive the
+headline gap is to it. Spec:
 `docs/spend-certification.md`.
 
 - **Module**: `agent_contracts.certification` (`certify_runs`, `compare_arms`,
@@ -226,18 +226,20 @@ ceiling decided the result. Spec:
     unverifiable; a run with no checkable dimension is never certified.
     A proven violation stands even when other dimensions are unverifiable.
   - **Naive (timezone-less) timestamps make time unverifiable**, not clean.
-    This outranked the plan's "MAYA 12 overruns" expectation: they are
-    unverifiable.
+    This outranked the plan's "MAYA 12" expectation: the 12 trials the pilot
+    flagged are unverifiable.
   - **Per-tool checks need RECORDED per-scout purchases.** The overlap identity
     does not identify the split, so chamber per-tool is unverifiable; the
     reconstruction survives only in `legacy()`.
   - C4 is computed **per pair** (intersection of the pair's tasks), not over
     the all-arm common set. C5(b) ignores stops (observable only).
 - **Digest is an input identity, not a type check**: `9.0` and `"9.0"` hash the
-  same. Verify a report by re-computation.
+  same. The report digest (`inputs_digest`) covers records AND issues;
+  `records_digest` covers records only. Verify a report by re-computation.
 - Verdict wording says "exceeded the grant as derived by <adapter>", never
   "overran", until a human confirms a cause.
-- Opt-in full-data tests read `DABSTEP_RESULTS`, `TBENCH_DATA`, `CHAMBER_ARCHIVE`.
+- Opt-in full-data tests read `DABSTEP_RESULTS`, `TBENCH_DATA` with
+  `TBENCH_TIMEOUTS`, and `CHAMBER_ARCHIVE`.
 - Follow-up, not built: emitting records natively from `ResourceMonitor` /
   `DelegationGraph`.
 

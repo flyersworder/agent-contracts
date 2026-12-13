@@ -353,7 +353,9 @@ def load(
         "executed tool calls are the tool-return parts of each run's trace; the results row's "
         "tool_calls list is recorded as requested_tool_calls only"
     )
-    if any(isinstance(r.get("model"), str) is False for _m, _f, _n, r, _t, _a in parsed):
+    if any(
+        not isinstance(r.get("model"), str) or not r["model"] for _m, _f, _n, r, _t, _a in parsed
+    ):
         notes.append(
             "a results row's model is not recorded: its trace path is checked for "
             "results stem, task and arm only"

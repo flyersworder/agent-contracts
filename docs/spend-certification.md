@@ -63,13 +63,27 @@ status unknown > stopped late. The label informs; it never excuses.
   Timestamps must be present, timezone-aware and ordered; naive (timezone-less)
   timestamps make time unverifiable. `time_tolerance_s` is the only tolerance
   (default 0; the Harbor adapter recommends 60 s). Counts are compared exactly,
-  cost with a fixed 1e-9 epsilon.
+  int against int, cost with a fixed 1e-9 epsilon. In a graph the epsilon is
+  also applied once to the whole run, so per-node epsilons cannot add up past
+  the root grant.
 - **Per-tool limits** are checked exactly where the tool is recorded;
   unverifiable where per-tool coverage is partial or absent. At a non-root
-  node, positive tool use without exhaustive coverage is unverifiable. An
-  omitted per-tool key means no limit, not zero.
+  node, positive tool use without exhaustive coverage is unverifiable. Two
+  rules decide what an omitted key means:
+  - In the ROOT grant, an omitted per-tool key means no limit, not zero.
+  - At a non-root node, a tool its in-flow does not declare is an excess
+    (reported with limit "undeclared"), and any root `tool:<name>` key
+    activates this per-tool regime at every node, even under a
+    NOT_APPLICABLE aggregate.
+  - Only a NOT_APPLICABLE `tool_invocations` with no root `tool:<name>` key
+    leaves tool use unjudged.
 - **Static sealed graphs only.** Releases, abandonment and refunds make a run
   unverifiable with that reason.
+- **Late stops are grouped by harness configuration**, and the configuration
+  key is the adapter, the harness version and every derivation input. Where
+  the inputs vary per task (a per-task timeout base, for example), each task
+  is therefore its own group: the grouping is per task wherever the inputs
+  are.
 - **Comparison**: one `comparison` per `compare_arms`; records unique on
   `(comparison, arm, task_id, repeat, attempt)`; attempt selection (`last` or
   `first`) required; scoring is task-weighted; `as_failure`, `exclude` and
@@ -98,8 +112,24 @@ status unknown > stopped late. The label informs; it never excuses.
 
 The adapters live in `evaluation/spend_certification/adapters/` and are not
 shipped in the wheel. Each can also emit its pilot's legacy predicate
-(`legacy()`), which must reproduce the pilot exactly. Each refuses data outside
-its tested range unless `allow_untested=True`.
+(`legacy()`), which must reproduce the pilot exactly. Each `load()` refuses
+data outside its tested range unless `allow_untested=True`. The chamber
+adapter's `corrected()` and `legacy()` take no such flag and always refuse an
+untested chamber, and a chamber arm that is unknown, not a fan-in arm or not
+two-scout is always an error, flag or not.
+
+The three `legacy()` functions have different shapes, deliberately left as the
+pilots defined them:
+
+- `harbor.legacy(data)` takes the loaded `IngestionResult` and returns, per
+  arm, the pilot's counts (`trials`, `solved`, `overran_unstopped`,
+  `beyond_standard`).
+- `dabstep.legacy(data)` takes the loaded `IngestionResult` and returns, per
+  model, the pilot's summary (certified share, tool overruns, refusals,
+  per-arm counts and the worst-case contrast bounds).
+- `chamber.legacy(frame, *, chamber, c95_negotiate)` takes the raw frame, not
+  an `IngestionResult`, and returns a boolean `pandas.Series` indexed like the
+  frame.
 
 | Adapter | Reads | Tested range |
 |---|---|---|
@@ -119,8 +149,8 @@ why they differ.
 - *Revised:*
   - MAYA: 445 of 445 UNVERIFIABLE. 418 trials carry naive (timezone-less)
     timestamps, which the Ingestion rule makes time-unverifiable, and 27 have
-    no timing. Its 12 pilot overruns are therefore unverifiable, not
-    violations. This is a ruling: the naive-timestamp rule outranks the plan's
+    no timing. The 12 trials the pilot flagged are therefore unverifiable,
+    not violations. This is a ruling: the naive-timestamp rule outranks the plan's
     earlier "MAYA 12" expectation.
   - Terminus-KIRA: 5 VIOLATED, of which 3 have no stop recorded and 2 stopped
     late.

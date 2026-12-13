@@ -34,6 +34,11 @@ REQUIRED = {
     "record_from_dict",
     "to_json",
     "to_markdown",
+    # fix wave item 18
+    "ANY_TOOL",
+    "is_dimension",
+    "PHASES",
+    "inputs_digest",
 }
 
 

@@ -814,3 +814,13 @@ def test_planted_credential_in_provenance_never_reaches_any_output(
     assert by_arm["contract"].provenance[field] == "<unrecognised>"
     assert by_arm["schema_only"].provenance[field] != "<unrecognised>"
     assert any(field in n and "<unrecognised>" in n for n in data.notes)
+
+
+def test_model_empty_string_takes_the_note_path(fx: Fixture) -> None:
+    """Fix wave item 21: ``model == ""`` records no model, exactly as an absent one."""
+    row = fx.row("t1", "contract", trace_name="glm-full/t1__contract__anything.json.gz")
+    row["model"] = ""
+    fx.lines[FNAME][-1] = json.dumps(row)
+    data = fx.load()
+    assert only(data).consumption.tool_invocations == 5
+    assert any("model" in n and "not recorded" in n for n in data.notes)

@@ -11,13 +11,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **`agent_contracts.certification`: certify recorded runs against the grant their harness applied.** Reads per-run records from any harness, certifies each with the framework's own conservation check, and reports where the ceiling bound and how sensitive a headline gap is to it. Verdicts are `certified`, `violated` or `unverifiable`; a run with no checkable dimension is never certified. Includes the generic JSONL record format (`write_records`, `load_records`, `record_from_dict`, `records_digest`; see `docs/spend-certification-record-format.md`) as the adapter-free entry point, `certify_runs` / `compare_arms`, Markdown and JSON rendering (`to_markdown`, `to_json`), and static multi-node graph replay through `DelegationGraph`.
+- **`agent_contracts.certification`: certify recorded runs against the grant their harness applied.** Reads per-run records from any harness, certifies each with the framework's own conservation check, and reports where the ceiling bound and how sensitive a headline gap is to it. Verdicts are `certified`, `violated` or `unverifiable`; a run with no checkable dimension is never certified. Includes the generic JSONL record format (`write_records`, `load_records`, `record_from_dict`, `records_digest`; see `docs/spend-certification-record-format.md`) as the adapter-free entry point, a report digest over records and issues (`inputs_digest`), `certify_runs` / `compare_arms`, Markdown and JSON rendering (`to_markdown`, `to_json`), and static multi-node graph replay through `DelegationGraph`.
 - **`DelegationGraph.violations()` and `FlowViolation`.** An exhaustive listing of every flow-conservation excess, where `verify()` stops at the first. `verify()` behaves as before.
 - **Three evaluation adapters** in `evaluation/spend_certification/adapters/` (not shipped in the wheel): `harbor` (Terminal-Bench 2.0), `dabstep` and `chamber`. Each can also emit its pilot's legacy predicate, and the reconciliation against the pilots is recorded in `docs/spend-certification.md`.
+- **An `igsp` extra** (`graphical-model-learning>=0.1a8`, `conditional-independence>=0.1a6`, `graphical-models>=0.1a21`): UT-IGSP, the chamber authors' interventional estimator. Its imports need an OpenMP runtime (libomp on macOS); the tests that use it skip without one.
 
 ### Changed
 
+- **Dependency floors raised to the tested `major.minor`** (no ceilings added): `litellm` 1.97 → 1.113; `langchain` 1.3 → 1.6, `langchain-core` 1.6 → 1.9 and `langchain-google-genai` 4.3 → 4.6 (`langchain` and `langgraph` extras); `langgraph` 1.2 → 1.3; `google-adk` 2.7 → 2.16; `causalchamber` 0.2 → 1.0 and `pandas` 3.0 → 3.1 (`chambers` extra). Dev group: `pre-commit` 4.6 → 4.7, `ruff` 0.16 → 0.17, `mypy` 2.3 → 2.4, `pytest` 9.1 → 9.2, `pytest-asyncio` 1.4 → 1.5. `asyncio_default_fixture_loop_scope` is now set to `"function"`.
+- **The sdist ships `docs/spend-certification-record-format.md`**, which the test suite reads; the rest of `docs/` stays out.
 - **Integration modules are imported lazily.** `import agent_contracts` no longer imports the optional integrations (LangChain, LangGraph, Google ADK, Claude Agent SDK, Causal Chambers) or touches the network; each loads on first attribute access. The `*_AVAILABLE` flags resolve on access.
+
+### Fixed
+
+- **Integer counts are compared exactly in `ResourceVector` and `DelegationGraph`.** A zero tolerance is no longer added to an integer limit, which turned it into a float and rounded counts above `2**53` (so a spend of `2**53 + 4` fitted a grant of `2**53 + 3`). Cost comparisons are unchanged.
 
 ## [0.5.0] - 2026-08-22
 
@@ -179,7 +186,8 @@ explicit resource constraints and temporal boundaries.
 - License changed from CC-BY-4.0 (paper) to Apache-2.0 (software)
 - PyPI package name: `ai-agent-contracts` (the name `agent-contracts` was already taken)
 
-[Unreleased]: https://github.com/flyersworder/agent-contracts/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/flyersworder/agent-contracts/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/flyersworder/agent-contracts/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/flyersworder/agent-contracts/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/flyersworder/agent-contracts/compare/v0.3.2...v0.4.0
 [0.3.2]: https://github.com/flyersworder/agent-contracts/compare/v0.3.1...v0.3.2

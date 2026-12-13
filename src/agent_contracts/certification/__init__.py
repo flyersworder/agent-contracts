@@ -32,6 +32,7 @@ from agent_contracts.certification.model import (
     COUNT_DIMENSIONS,
     NOTHING_DIMENSION,
     NOTHING_TO_CERTIFY,
+    PHASES,
     SCALAR_DIMENSIONS,
     Bound,
     Consumption,
@@ -50,6 +51,7 @@ from agent_contracts.certification.model import (
     StopStatus,
     as_count,
     is_count,
+    is_dimension,
 )
 from agent_contracts.certification.population import (
     CertificationConfig,
@@ -73,6 +75,7 @@ from agent_contracts.certification.records_io import (
 )
 from agent_contracts.certification.render import to_json, to_markdown
 from agent_contracts.certification.replay import (
+    ANY_TOOL,
     Check,
     Excess,
     ReplayResult,
@@ -81,9 +84,11 @@ from agent_contracts.certification.replay import (
 )
 
 __all__ = [
+    "ANY_TOOL",
     "COUNT_DIMENSIONS",
     "NOTHING_DIMENSION",
     "NOTHING_TO_CERTIFY",
+    "PHASES",
     "RECORD_FORMAT",
     "RECORD_FORMAT_VERSION",
     "SCALAR_DIMENSIONS",
@@ -130,6 +135,7 @@ __all__ = [
     "graph_issues",
     "inputs_digest",
     "is_count",
+    "is_dimension",
     "issue_from_dict",
     "issue_to_dict",
     "label",

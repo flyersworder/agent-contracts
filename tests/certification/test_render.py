@@ -516,3 +516,19 @@ def test_cell_backslash_escapes_markdown_punctuation() -> None:
     assert cell("a\\b|c`d*e_f~g") == "a\\\\b\\|c\\`d\\*e\\_f\\~g"
     assert cell("<b>&") == "&lt;b&gt;&amp;"  # entities stay; < and > never reach Markdown
     assert cell("x\ny") == "x<br>y"
+
+
+# ---------------------------------------------------------------- fix wave item 16
+
+
+def test_json_ingestion_block_carries_manifest_totals() -> None:
+    manifest = frozenset({("a", "t1", "0"), ("a", "t2", "0"), ("a", "t3", "0")})
+    with_manifest = json.loads(to_json(certify_runs(ing(make_record()), cfg(manifest=manifest))))
+    block = with_manifest["ingestion"]
+    assert (block["manifest_supplied"], block["expected"], block["absent"]) == (True, 3, 2)
+    without = json.loads(to_json(certify_runs(ing(make_record()), cfg())))["ingestion"]
+    assert (without["manifest_supplied"], without["expected"], without["absent"]) == (
+        False,
+        None,
+        None,
+    )

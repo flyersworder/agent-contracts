@@ -55,9 +55,18 @@ def _certificate(cert: RunCertificate, selected: bool) -> dict[str, object]:
     }
 
 
+def _manifest_totals(report: CertificationReport) -> tuple[int | None, int | None]:
+    """(expected, absent) cells over every comparison; None without a manifest."""
+    if report.config.manifest is None:
+        return None, None
+    pops = [p for by in report.population.values() for p in by.values()]
+    return sum(p.expected or 0 for p in pops), sum(p.absent or 0 for p in pops)
+
+
 def _certification_payload(report: CertificationReport) -> dict[str, object]:
     from agent_contracts import __version__
 
+    expected, absent = _manifest_totals(report)
     return {
         "schema_version": SCHEMA_VERSION,
         "library_version": __version__,
@@ -69,6 +78,9 @@ def _certification_payload(report: CertificationReport) -> dict[str, object]:
             "source_counts": canonical(report.source_counts),
             "unattributable": [issue_to_dict(i) for i in report.unattributable],
             "coverage_complete": report.coverage_complete,
+            "manifest_supplied": report.config.manifest is not None,
+            "expected": expected,
+            "absent": absent,
             "recommended_time_tolerance_s": canonical(report.recommended_time_tolerance_s),
             "notes": list(report.notes),
         },
@@ -336,8 +348,7 @@ def _certification_markdown(report: CertificationReport) -> list[str]:
             "(no manifest: absent cells cannot be counted)"
         )
     else:
-        expected = sum(p.expected or 0 for by in report.population.values() for p in by.values())
-        absent = sum(p.absent or 0 for by in report.population.values() for p in by.values())
+        expected, absent = _manifest_totals(report)
         if absent:
             lines.append(
                 f"- no unattributable issues; {absent} of {expected} expected cells absent"

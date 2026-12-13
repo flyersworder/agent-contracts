@@ -24,6 +24,7 @@ pip install ai-agent-contracts
 - [Integrations](#integrations)
 - [Key concepts](#key-concepts)
 - [Feature guide](#feature-guide)
+- [Spend certification](#spend-certification)
 - [Research: the causal-chamber pillar](#research-the-causal-chamber-pillar)
 - [Documentation](#documentation)
 - [Installation](#installation)
@@ -354,6 +355,18 @@ backward compatibility with plain string skills.
 
 </details>
 
+## Spend certification
+
+`agent_contracts.certification` checks, after the fact and from recorded data
+alone, whether every run in a comparison stayed within the budget its harness
+applied, and how sensitive the headline gap is to that ceiling. Each run is
+`certified`, `violated` or `unverifiable` (a run with no checkable dimension is
+never certified), and the conservation check is the framework's own
+`DelegationGraph`. Any harness can be certified without an adapter by writing
+the JSONL record format. See
+[`docs/spend-certification.md`](./docs/spend-certification.md) and the
+[record format](./docs/spend-certification-record-format.md).
+
 ## Research: the causal-chamber pillar
 
 Beyond the library, this repository hosts an empirical research pillar that
@@ -390,6 +403,7 @@ and needs the `chambers` extra.
 | [Whitepaper](./docs/whitepaper.md) | Formal framework, the conservation proof, use cases |
 | [Pre-execution hooks](./docs/pre-execution-hooks.md) | Custom governance hooks and monitor design |
 | [Testing strategy](./docs/testing-strategy.md) | Test plan and validation approach |
+| [Spend certification](./docs/spend-certification.md) | Certifying recorded runs against their applied grant |
 | [Chamber results](./docs/chamber-results.md) | Empirical results of record |
 | [Validity register](./docs/chamber-harness-validity-register.md) | Every harness defect found, and its effect |
 | [Quality measurement](./docs/quality_measurement_research.md) | LLM-as-judge under rating indeterminacy |
@@ -488,7 +502,7 @@ agent-contracts/
 
 ## Status
 
-**v0.5.0 — production ready.** 1,507 tests, 1 skipped, **91% coverage**,
+**v0.6.0 — production ready.** 1,507 tests, 1 skipped, **91% coverage**,
 `mypy --strict` clean, CI green on Python 3.12 and 3.13.
 
 | Area | State |
@@ -543,4 +557,4 @@ Qing Ye (with assistance from Claude, Anthropic).
 
 ---
 
-**v0.5.0** · Last updated 30 August 2026
+**v0.6.0** · Last updated 13 December 2026

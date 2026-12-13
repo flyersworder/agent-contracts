@@ -109,7 +109,7 @@ NOT RECORDED, never zero.
 | `message` | string | yes | What is wrong. |
 | `key` | `{"comparison","arm","task_id","repeat","attempt"}` or null | no | The run it concerns. Absent or null makes the issue unattributable. |
 | `dimensions` | list of dimension names | no | Which dimensions are unverifiable. Empty with a key means every dimension. |
-| `node` | string or null | no | Restricts the issue to one graph node. Null means every node. |
+| `node` | string or null | no | Restricts the issue to one graph node (or `"root"`). Null means every node. A node the record does not have is an `IngestionError` when certifying. Time is per run, so a `time_s` issue at any node makes the run's time unverifiable. |
 
 ## Constraints the loader enforces
 
@@ -192,8 +192,11 @@ Graphs:
   plain JSON numbers, so a hand-written file can use plain numbers.
 - **`derivation.inputs` keeps JSON-native types.** Unlike the rest of the
   record, `inputs` is free-form: an int stays an int, a float stays a float
-  and a string stays a string. R7 compares applied and standard inputs, so
-  `1` versus `1.0` is a real difference.
+  and a string stays a string. They round-trip exactly because R7's evidence
+  text and the Harbor adapter's `legacy()` arithmetic read them. R7 itself
+  fires only on an effective limit change between the applied and the
+  standard grant; the inputs that differ are then listed for diagnosis,
+  compared with Python equality, so `1` and `1.0` count as equal there.
 - **The digest cannot tell `9.0` from `"9.0"`.** `records_digest` (records
   only) and `inputs_digest` (records plus issues, the report's digest) use the
   canonical form, which renders both the same way, so the digest is an input
