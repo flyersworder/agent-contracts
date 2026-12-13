@@ -52,6 +52,7 @@
 | `.../certification/canonical.py` | Canonical JSON serialiser and `records_digest` (Task 6) |
 | `.../certification/population.py` | `CertificationConfig`, attempt selection, manifest, scoring table, `certify_runs` (Task 6) |
 | `.../certification/compare.py` | `compare_arms`, C1–C7 result types, `ComparisonReport` (Task 8) |
+| `.../certification/records_io.py` | Generic JSONL record format: encode/decode records and issues, `write_records`, `load_records` (Task 9b; graphs in Task 11) |
 | `.../certification/render.py` | Markdown and JSON (Task 10) |
 | `evaluation/spend_certification/adapters/{__init__,harbor,dabstep,chamber}.py` | Adapters, each with `load()` and `legacy()` (Tasks 7, 9, 12) |
 | `tests/certification/` | Module tests (`conftest.py` holds the `make_record(**overrides)` builder); `tests/core/test_delegation_graph_violations.py`; `tests/evaluation/test_spend_cert_{harbor,dabstep,chamber}.py`; `tests/test_import_isolation.py` |
@@ -343,7 +344,7 @@ class CertificationReport:
     config: CertificationConfig
     effective_time_tolerance_s: float
     digest: str                                  # records_digest of all input records
-    population: Mapping[str, Population]         # per arm
+    population: Mapping[str, Mapping[str, Population]]   # comparison -> arm (Task 6 fix-round ruling)
     notes: tuple[str, ...]
 def select_attempts(records: Sequence[RunRecord], policy: Literal["last", "first"]) -> tuple[list[RunRecord], int]
 def task_scores(records: Sequence[RunRecord], config: CertificationConfig, arms: Sequence[str]) -> dict[str, dict[str, Fraction]]   # arm -> task -> score, after the scoring table
@@ -477,6 +478,35 @@ A results line that is not valid JSON is unattributable (`key=None`), counted in
 - [ ] **Opt-in** `test_full_dabstep` (`DABSTEP_RESULTS`): **historical** — `legacy(load(...))` equals the archived `dabstep_pilot` functions on the same identified rows (100% certified; DeepSeek's worst-case contrast against `manual_prompt`, compared at its integer counts and at the published −3.6 pp after rounding); **revised** — `compare_arms(data_deepseek, CertificationConfig(attempt="last", missing="complete_case", reference="contract"))`, where `data_deepseek` is the `IngestionResult` filtered to the DeepSeek comparison: C4 ratio `== approx(21/26)` (≈ 0.81) and the C3 `PairBound` against `manual_prompt` has `bound_gap < 0`. Print and record the reconciliation.
 - [ ] **Steps 2-4:** FAIL → implement → PASS. **Step 5:** Commit `feat(spend-cert): DABStep adapter`.
 
+### Task 9b: Generic record format (JSONL)
+
+Added 2026-12-13 at the user's request: an adapter-free path for any harness that records its own grant, consumption and stops. Spec: "Generic record format".
+
+**Files:** Create `certification/records_io.py`, `tests/certification/test_records_io.py`.
+
+**Interfaces:**
+```python
+RECORD_FORMAT = "agent-contracts/run-records"
+RECORD_FORMAT_VERSION = "1"
+def record_to_dict(record: RunRecord) -> dict[str, object]       # canonical(record); a non-None graph raises TypeError until Task 11
+def record_from_dict(data: Mapping[str, object]) -> RunRecord    # strict: unknown or missing fields -> IngestionError; values validated by the model constructors
+def issue_to_dict(issue: IngestionIssue) -> dict[str, object]
+def issue_from_dict(data: Mapping[str, object]) -> IngestionIssue
+def write_records(path: str | os.PathLike[str], records: Iterable[RunRecord], *, adapter: str, adapter_version: str,
+                  issues: Iterable[IngestionIssue] = (), recommended_time_tolerance_s: float = 0.0, notes: Sequence[str] = ()) -> None
+def load_records(path: str | os.PathLike[str]) -> IngestionResult
+```
+Layout: UTF-8, one JSON object per line, written with `sort_keys=True` and `allow_nan=False`. Line 1 is `{"kind": "header", "format": RECORD_FORMAT, "version": "1", "adapter": ..., "adapter_version": ..., "recommended_time_tolerance_s": ..., "notes": [...]}`; every later line is `{"kind": "record", "record": {...}}` or `{"kind": "issue", "issue": {...}}`. Encoding is `canonical()`, so floats travel as `repr` strings and the decoder, which knows each field's type, converts them back bit-exactly. Loading follows the spec's Ingestion table: a missing header or another format or version → `IngestionError`; a line that is not valid JSON (a truncated final line) → an unattributable issue with source `"<path>:<line>"`, loading continues; `NaN`/`Infinity` literals (`parse_constant`), unknown or missing fields and invalid numerics → `IngestionError` naming the line; a record whose `grant.derivation.adapter` differs from the header's `adapter` → `IngestionError`. `source_counts = {"lines", "records", "issues", "unparsed"}`; `adapters = {adapter: adapter_version}`. Shipped code: stdlib only.
+- [ ] **Step 1: Failing tests:**
+  - `test_roundtrip_digest`: `write_records` then `load_records` → equal `records_digest`, equal issues, and `certify_runs` gives the same verdicts (including a floor excess and a clean-looking run made unverifiable by an issue).
+  - `test_float_repr_exact`: `cost_usd=0.1`, `elapsed_s=1e-9` and a FINITE float limit survive bit-exactly.
+  - `test_header_required`: no header, another `format`, `version="2"` → `IngestionError`.
+  - `test_truncated_last_line`: the earlier records load; one unattributable issue; `certify_runs(...).coverage_complete is False`.
+  - `test_nan_literal_fatal`, `test_unknown_field_fatal`, `test_missing_field_fatal`, `test_negative_count_fatal`: each `IngestionError` names the line number.
+  - `test_adapter_mismatch_fatal`.
+  - `test_hand_written_minimal`: a JSONL written by hand in the documented form (not by `write_records`; kept as a fixture string in the test) with one record and one issue loads and certifies. This is the documented example Task 13 copies.
+- [ ] **Steps 2-4.** **Step 5:** Commit `feat(certification): generic JSONL record format`.
+
 ### Task 10: Rendering
 
 **Files:** Create `certification/render.py`, `tests/certification/test_render.py`. Add `to_markdown()`/`to_json()` methods on `ComparisonReport` and `CertificationReport` delegating here.
@@ -484,9 +514,8 @@ A results line that is not valid JSON is unattributable (`key=None`), counted in
 **Interfaces:** `to_json(report) -> str` with payload keys `schema_version` (`"1"`), `library_version`, `adapters`, `config`, `effective_time_tolerance_s`, `ingestion` (source counts, unattributable issues, `coverage_complete`, notes), `digest`, `notes`, and per-certificate `record` (canonical), `issues` (its per-run issues), `verdict`, `label`, `findings`; plus the comparison fields for a `ComparisonReport`. All via `canonical()`, which encodes any mapping with non-string keys (tuple keys such as `Check` or arm pairs) reversibly as a list of `{"key": [...], "value": ...}` entries, sorted by key. `to_markdown(report) -> str` renders the same content, escaping `|`, backticks and newlines in every cell.
 - [ ] **Step 1: Failing tests:**
   - `test_clean_run_renders`: a report with one certified run and no findings renders its arm, task, adapter and version, grant, consumption and digest in both JSON and Markdown.
-  - `test_json_roundtrip_and_reverify`: `json.loads(to_json(r))` contains the config and tolerance; rebuilding records **and their issues** from the JSON and re-running `certify_runs` gives the same verdicts (including a clean-looking run made unverifiable by an issue) and the same digest.
+  - `test_json_roundtrip_and_reverify`: `json.loads(to_json(r))` contains the config and tolerance; rebuilding records **and their issues** from the JSON with `record_from_dict`/`issue_from_dict` (Task 9b) and re-running `certify_runs` gives the same verdicts (including a clean-looking run made unverifiable by an issue) and the same digest.
   - `test_tuple_keys_roundtrip`: a `ComparisonReport` with `paired_mismatch_share[("A","B")]` and a certificate's `unverifiable[("a","tokens")]` serialises and decodes back to the same keys.
-  - `test_graph_record_serialises`: a record with a `GraphSpec` serialises; mutating the nested allocation dict originally passed in changes neither the record nor its digest.
   - `test_certification_report_renders`: a `CertificationReport` from `certify_runs` alone (no comparison) renders to JSON and Markdown.
   - `test_markdown_content`: prints the tolerance and its source note, the comparison rules sentence, the missing policy with counts, the R3 candidate-cause checklist **once** (unranked: grant mis-derived; stop failed or late; record wrong) when any `NO_STOP` finding exists and not otherwise, R7 status and derivation inputs beside each no-stop finding, raw excess and excess beyond tolerance per violation, derived-evidence disclosures, `coverage_complete` when false, and never the words `overran` / `violated its budget`.
   - `test_markdown_escapes` (Review Focus 4): arm ``a|b`c`` and task `"x\ny"` render inside one table cell each.
@@ -495,7 +524,7 @@ A results line that is not valid JSON is unattributable (`key=None`), counted in
 
 ### Task 11: Multi-node `GraphSpec`
 
-**Files:** Modify `certification/model.py` (replace the placeholder type), `certification/replay.py`, `certification/population.py` (route graph consistency issues); create `tests/certification/test_graph.py`.
+**Files:** Modify `certification/model.py` (replace the placeholder type), `certification/replay.py`, `certification/population.py` (route graph consistency issues), `certification/records_io.py` (graph encoding); create `tests/certification/test_graph.py`.
 
 **Interfaces:**
 ```python
@@ -523,6 +552,8 @@ def graph_issues(record: RunRecord) -> tuple[IngestionIssue, ...]   # node-limit
   - `test_run_total_mismatch_is_issue`: run total ≠ root-local + nodes → per-run issue.
   - `test_history_unverifiable`: `history=("release",)` → `UNVERIFIABLE` with the v1 reason.
   - `test_two_nodes_both_over` → two excesses.
+  - `test_graph_record_serialises` (moved from Task 10, which runs before `GraphSpec` exists): a record with a `GraphSpec` serialises; mutating the nested allocation dict originally passed in changes neither the record nor its digest.
+  - `test_jsonl_graph_record`: extend `record_to_dict`/`record_from_dict` (Task 9b) to `GraphSpec`; a graph record round-trips through `write_records`/`load_records` with an equal digest and equal verdict.
 - [ ] **Steps 2-4.** **Step 5:** Commit `feat(certification): static multi-node graph replay`.
 
 ### Task 12: Chamber adapter
@@ -558,8 +589,8 @@ Extraction from `graph = recertify._graph(chamber, budget_k, arm, c95_negotiate)
 
 ### Task 13: Documentation and release notes
 
-**Files:** Modify `claude.md` (status line, a "Spend certification" section: module, adapters, the four decided semantics), `CHANGELOG.md` (unreleased: `DelegationGraph.violations()`, lazy integrations, `agent_contracts.certification`), the spec (record opt-in results and reconciliations in the adapter section).
-- [ ] **Step 1:** `test_public_api` in `tests/certification/test_public_api.py`: `from agent_contracts.certification import` every name in its `__all__` — the model types, `GraphSpec`, `CertificationConfig`, `CertificationReport`, `ComparisonReport`, `certify_runs`, `compare_arms`, `records_digest` — succeeds.
+**Files:** Modify `claude.md` (status line, a "Spend certification" section: module, adapters, the four decided semantics), `CHANGELOG.md` (unreleased: `DelegationGraph.violations()`, lazy integrations, `agent_contracts.certification`), the spec (record opt-in results and reconciliations in the adapter section); create `docs/spend-certification-record-format.md` (the JSONL header, one record and one issue, copied from Task 9b's `test_hand_written_minimal`, and the loading rules).
+- [ ] **Step 1:** `test_public_api` in `tests/certification/test_public_api.py`: `from agent_contracts.certification import` every name in its `__all__` — the model types, `GraphSpec`, `CertificationConfig`, `CertificationReport`, `ComparisonReport`, `certify_runs`, `compare_arms`, `records_digest`, `write_records`, `load_records`, `record_from_dict` — succeeds.
 - [ ] **Step 2:** `uv run pytest -q` → all pass; `uv run mypy --strict --ignore-missing-imports src` clean; `uv run pre-commit run --all-files` clean.
 - [ ] **Step 3:** Write the docs; commit `docs: spend certification`.
 - [ ] **Step 4:** Push and open the PR (body: summary, the opt-in reconciliation tables, test counts).

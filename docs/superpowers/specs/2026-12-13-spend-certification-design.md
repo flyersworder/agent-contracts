@@ -523,6 +523,22 @@ ingestion summary, and a SHA-256 digest of the canonicalised input records
 (key-sorted; floats as `repr`). The digest is an input identity check;
 a report is verified by deterministic re-computation.
 
+### Generic record format (added 2026-12-13)
+
+Adapters translate harnesses that do not record grants and stops in this
+module's terms. A harness that does can write records directly:
+`write_records(path, records, ...)` and `load_records(path) -> IngestionResult`
+use JSONL with a header line (format name, version `"1"`, the writing adapter
+or harness and its version, the recommended time tolerance, notes) and one
+`record` or `issue` object per line, each in the canonical form the digest
+uses. Loading follows the Ingestion table: an unparseable line is
+unattributable; non-finite literals, unknown or missing fields and invalid
+numerics are fatal; a record whose `grant.derivation.adapter` differs from the
+header's is fatal. The writer is responsible for the grant's derivation exactly
+as an adapter is: the format moves that responsibility, it does not remove it.
+Emitting records natively from `ResourceMonitor` and `DelegationGraph` is a
+follow-up.
+
 ### Adapters (in `evaluation/`, not shipped)
 
 Two kinds of acceptance, kept separate:
