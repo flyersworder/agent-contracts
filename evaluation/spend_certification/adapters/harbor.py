@@ -276,9 +276,9 @@ def load(
 
     ranks: dict[tuple[str, str], list[tuple[datetime, str]]] = defaultdict(list)
     bad_groups: set[tuple[str, str]] = set()
-    for arm, rel, task, ts, _p, r in raw:
+    for arm, rel, task, ts, _p, _r in raw:
         ranks[(arm, task)].append((ts, rel))
-        if _parse_ts(r.get("started_at")) is None:
+        if ts == _UNUSABLE_TS:
             bad_groups.add((arm, task))
     unranked = sum(len(ranks[g]) for g in bad_groups)
     for lst in ranks.values():
@@ -365,7 +365,8 @@ def load(
     if unranked:
         notes.append(
             f"{unranked} trial(s) in groups with a trial lacking a usable started_at: "
-            "repeat numbers for those groups follow relative-path order"
+            "missing or unparseable stamps rank first, naive stamps are taken as UTC, "
+            "ties break by relative path"
         )
     return IngestionResult(
         records=tuple(records),
@@ -391,12 +392,14 @@ def _provenance(exc_type: str | None, span: Any) -> dict[str, str]:
     return out
 
 
+_UNUSABLE_TS = datetime.min.replace(tzinfo=UTC)
+
+
 def _order_ts(r: dict[str, Any]) -> datetime:
     """Sort key for repeat ranking.
 
-    A missing or unparseable ``started_at`` sorts first; a naive one is taken as
-    UTC. Ties (and those unusable stamps) fall back to the relative path, since
-    the caller sorts ``(ts, relative_path)`` tuples.
+    Missing or unparseable stamps rank first, naive stamps are taken as UTC, and
+    ties break by relative path (the caller sorts ``(ts, relative_path)`` tuples).
     """
     ts = _parse_ts(r.get("started_at"))
     if ts is None:
@@ -406,7 +409,7 @@ def _order_ts(r: dict[str, Any]) -> datetime:
                 ts = datetime.fromisoformat(raw.replace("Z", "+00:00")).replace(tzinfo=UTC)
             except ValueError:
                 ts = None
-    return ts or datetime.min.replace(tzinfo=UTC)
+    return ts or _UNUSABLE_TS
 
 
 def _sibling_differs(path: Path, embedded: dict[str, Any]) -> str | None:
@@ -434,6 +437,12 @@ def legacy(data: IngestionResult) -> dict[str, dict[str, int]]:
     ``load`` raises (and ``legacy`` is never reached) for a negative, boolean or
     string reward, a fractional or negative token count, a negative or boolean
     config number, and an ``agent_timeout_multiplier`` of 0 (non-positive grant).
+
+    The reverse direction: the pilot raises (or fails) where ``legacy`` returns
+    counts, namely mixed naive/aware stamps, malformed or non-string stamps, a
+    non-dict ``agent_execution`` span, and a null ``timeout_multiplier`` (the
+    adapter defaults it to 1.0). On such trials ``legacy`` treats the elapsed
+    time as missing or computes it, where the pilot would not have run.
     """
     out: dict[str, dict[str, int]] = {}
     for rec in data.records:

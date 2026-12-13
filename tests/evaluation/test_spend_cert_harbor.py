@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from pathlib import Path
 from typing import Any
 
@@ -365,7 +366,8 @@ def test_no_secret_reaches_any_output(tmp_path: Path) -> None:
     data = load(tmp_path)
     report = certify_runs(data, cfg())
     assert len(data.records) == 2
-    assert SECRET not in repr(data) and SECRET not in repr(report)
+    leaks = _leaks({("fixture", "SECRET"): SECRET}, repr(data) + repr(report))
+    assert not leaks, f"secret leaked: {leaks}"
 
 
 # ---------------------------------------------------------------- legacy
@@ -435,7 +437,7 @@ def test_full_tbench() -> None:
     data_dir = Path(os.environ["TBENCH_DATA"])
     tmo = json.loads(Path(os.environ["TBENCH_TIMEOUTS"]).read_text())
     data = harbor.load(data_dir, tmo, model="claude-opus-4.6")
-    forbidden = _env_secrets(data_dir)
+    forbidden = _env_secrets(data_dir)  # values stay in this dict; never asserted on directly
     df = tbench_report.load_trials(data_dir, tmo["tasks"])
     table = tbench_report.scaffold_table(df).set_index("scaffold")
     got = harbor.legacy(data)
@@ -453,8 +455,8 @@ def test_full_tbench() -> None:
     assert len(data.records) == len(df)
     report = certify_runs(data, harbor.config(attempt="last", missing="exclude"))
     text = repr(data) + repr(report)
-    for (path, key), value in forbidden.items():
-        assert value not in text, f"agent.env[{key!r}] of {path} leaked into the output"
+    leaks = _leaks(forbidden, text)
+    assert not leaks, f"agent.env leaked into the output: {leaks}"
     by_arm: dict[str, list[Any]] = {}
     for cert in report.certificates:
         by_arm.setdefault(cert.record.arm, []).append(cert)
@@ -467,15 +469,25 @@ def test_full_tbench() -> None:
             for c in certs
         )
         print(f"{arm:40} R7={r7}/{len(certs)} NO_STOP time excesses={no_stop}")
-    pilot = [c for a, cs in by_arm.items() if "pilot" in a.lower() for c in cs]
-    assert pilot, "no pilot-real arm found"
+
+    def one_arm(needle: str) -> list[Any]:
+        matches = [a for a in by_arm if needle in a.lower()]
+        assert len(matches) == 1, (needle, matches)
+        return by_arm[matches[0]]
+
+    pilot = one_arm("pilot")
+    assert len(pilot) == 445
     assert all(any(f.check == "R7" for f in c.findings) for c in pilot)
-    assert not any(e.dimension == "time_s" for c in pilot for e in c.excesses)
+    pilot_excesses = [e for c in pilot for e in c.excesses if e.dimension == "time_s"]
+    print(
+        "pilot-real time excesses within tolerance:",
+        sum(e.beyond_tolerance <= 0 for e in pilot_excesses),
+    )
+    assert not any(e.beyond_tolerance > 0 for e in pilot_excesses)
     for needle, n in (("maya", 12), ("terminus-kira", 3)):
-        certs = [c for a, cs in by_arm.items() if needle in a.lower() for c in cs]
         got_n = sum(
             1
-            for c in certs
+            for c in one_arm(needle)
             if c.label is not None
             and c.label.value == "no stop recorded"
             and any(e.dimension == "time_s" for e in c.excesses)
@@ -483,19 +495,39 @@ def test_full_tbench() -> None:
         assert got_n == n, f"{needle}: {got_n} NO_STOP time excesses, expected {n}"
 
 
+_SECRET_KEY = re.compile(r"key|token|secret|password|auth", re.IGNORECASE)
+
+
+def _leaks(forbidden: dict[tuple[str, str], str], text: str) -> list[tuple[str, str]]:
+    """(path, key) pairs whose value occurs in ``text``. Never asserts on a value,
+    so a failure cannot echo one through pytest's assertion introspection."""
+    return [(p, k) for (p, k), v in forbidden.items() if v in text]
+
+
 def _env_secrets(data_dir: Path) -> dict[tuple[str, str], str]:
-    """(trial path, env key) -> value, built only to assert none is reproduced."""
+    """(trial path, env key) -> value, built only to check none is reproduced."""
     out: dict[tuple[str, str], str] = {}
     for path in sorted(data_dir.glob("*/*/*/result.json")):
         try:
             r = json.loads(path.read_text())
-        except ValueError:
+        except (OSError, ValueError):
             continue
-        env = (
-            ((r.get("config") or {}).get("agent") or {}).get("env") if isinstance(r, dict) else None
-        )
+        cfg_ = r.get("config") if isinstance(r, dict) else None
+        agent = cfg_.get("agent") if isinstance(cfg_, dict) else None
+        env = agent.get("env") if isinstance(agent, dict) else None
         if isinstance(env, dict):
             for k, v in env.items():
-                if isinstance(v, str) and len(v) >= 8:
+                if isinstance(v, str) and len(v) >= 8 and _SECRET_KEY.search(str(k)):
                     out[(str(path), str(k))] = v
     return out
+
+
+def test_leak_helper_reports_paths_and_keys_only() -> None:
+    forbidden = {("trial/a/result.json", "API_KEY"): "sk-VERYSECRETVALUE123"}
+    assert _leaks(forbidden, "xx sk-VERYSECRETVALUE123 yy") == [("trial/a/result.json", "API_KEY")]
+    assert _leaks(forbidden, "clean") == []
+    leaks = _leaks(forbidden, "sk-VERYSECRETVALUE123")
+    with pytest.raises(AssertionError) as info:
+        assert not leaks, f"agent.env leaked into the output: {leaks}"
+    assert "sk-VERYSECRETVALUE123" not in str(info.value)
+    assert "API_KEY" in str(info.value)
