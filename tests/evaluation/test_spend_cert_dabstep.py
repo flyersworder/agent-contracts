@@ -1,0 +1,600 @@
+"""The DABStep adapter, on synthetic results JSONL and gzipped traces.
+
+Nothing here reads real run data: ``Fixture`` builds ``results/<file>.jsonl`` and
+``traces/<name>.json.gz`` in ``tmp_path`` (the layout ``dabstep_pilot.load_run``
+expects, traces beside ``results``).
+
+Never run the opt-in test with -l/--showlocals. It deliberately binds no loaded
+rows, messages or tool arguments to locals beyond the ingestion result, and it
+never prints a trace or a tool argument, only counts and ratios.
+"""
+
+from __future__ import annotations
+
+import gzip
+import json
+import os
+from fractions import Fraction
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from agent_contracts.certification import (
+    Bound,
+    CertificationConfig,
+    IngestionError,
+    IngestionResult,
+    StopStatus,
+    certify_runs,
+    compare_arms,
+)
+from evaluation.spend_certification import dabstep_pilot
+from evaluation.spend_certification.adapters import dabstep
+
+MODEL = "glm-5.3-flash"
+FNAME = "glm-full.jsonl"
+DS_MODEL = "deepseek-v4-flash"
+DS_FNAME = "dsflash-full.jsonl"
+ARMS = dabstep_pilot.ARMS
+CFG = CertificationConfig(attempt="last", missing="exclude")
+
+
+def trace_messages(returns: int, *, trailing_request: bool = False) -> list[dict[str, Any]]:
+    msgs: list[dict[str, Any]] = [{"parts": [{"part_kind": "user-prompt"}]}]
+    for _ in range(returns):
+        msgs.append({"parts": [{"part_kind": "tool-call"}]})
+        msgs.append({"parts": [{"part_kind": "tool-return"}]})
+    msgs.append({"parts": [{"part_kind": "text"}]})
+    if trailing_request:
+        msgs.append({"parts": [{"part_kind": "tool-call"}]})
+    return msgs
+
+
+class Fixture:
+    def __init__(self, root: Path) -> None:
+        self.results = root / "results"
+        self.traces = root / "traces"
+        self.results.mkdir()
+        self.traces.mkdir()
+        self.lines: dict[str, list[str]] = {}
+
+    def trace(self, name: str, payload: Any) -> None:
+        with gzip.open(self.traces / name, "wt") as fh:
+            json.dump(payload, fh)
+
+    def row(
+        self,
+        task: str,
+        arm: str,
+        *,
+        fname: str = FNAME,
+        returns: int | None = 5,
+        requested: int | None = None,
+        trace_payload: Any = None,
+        write_trace: bool = True,
+        trace_name: str | None = None,
+        **over: Any,
+    ) -> dict[str, Any]:
+        n = len(self.lines.get(fname, []))
+        name = trace_name or f"{fname[:3]}-{task}__{arm}__{n}.json.gz"
+        n_req = returns if requested is None else requested
+        row: dict[str, Any] = {
+            "task_id": task,
+            "arm": arm,
+            "input_tokens": 1000,
+            "output_tokens": 200,
+            "turns": 6,
+            "tool_calls": [{"tool_name": "x"} for _ in range(n_req or 0)],
+            "trace_path": name,
+            "verdict": "correct",
+            "forced_answer": False,
+            "token_cap": 3_294_000,
+            "request_limit": 50,
+            "provider_tag": "prov-a",
+            "quantization": "fp8",
+            "reasoning_effort": "high",
+        }
+        row.update(over)
+        if write_trace:
+            if trace_payload is None:
+                trace_payload = trace_messages(returns or 0)
+            self.trace(name, trace_payload)
+        self.lines.setdefault(fname, []).append(json.dumps(row))
+        return row
+
+    def raw_line(self, text: str, fname: str = FNAME) -> None:
+        self.lines.setdefault(fname, []).append(text)
+
+    def flush(self) -> None:
+        for fname, lines in self.lines.items():
+            (self.results / fname).write_text("\n".join(lines) + "\n")
+
+    def load(self, **kw: Any) -> IngestionResult:
+        self.flush()
+        runs = kw.pop("runs", {MODEL: FNAME})
+        return dabstep.load(self.results, runs, **kw)
+
+
+@pytest.fixture
+def fx(tmp_path: Path) -> Fixture:
+    return Fixture(tmp_path)
+
+
+def only(data: IngestionResult) -> Any:
+    assert len(data.records) == 1
+    return data.records[0]
+
+
+# ---------------------------------------------------------------- constants
+
+
+def test_constants_match_the_pilot() -> None:
+    assert dabstep.RUNS == dabstep_pilot.RUNS
+    assert dabstep.MAX_TOOL_CALLS == dabstep_pilot.MAX_TOOL_CALLS == 40
+
+
+# ---------------------------------------------------------------- mapping
+
+
+def test_mapping_of_one_row(fx: Fixture) -> None:
+    fx.row("t1", "contract")
+    rec = only(fx.load())
+    assert (rec.comparison, rec.arm, rec.task_id, rec.repeat, rec.attempt) == (
+        MODEL,
+        "contract",
+        "t1",
+        "1",
+        1,
+    )
+    lim = rec.grant.limits
+    assert (lim["tokens"].bound, lim["tokens"].value) == (Bound.FINITE, 3_294_000)
+    assert (lim["tool_invocations"].bound, lim["tool_invocations"].value) == (Bound.FINITE, 40)
+    assert (lim["iterations"].bound, lim["iterations"].value) == (Bound.FINITE, 50)
+    assert lim["cost_usd"].bound is Bound.UNBOUNDED
+    assert lim["time_s"].bound is Bound.NOT_APPLICABLE
+    inputs = rec.grant.derivation.inputs
+    assert dict(inputs) == {"token_cap": 3_294_000, "request_limit": 50, "max_tool_calls": 40}
+    c = rec.consumption
+    assert (c.tokens, c.iterations, c.tool_invocations, c.requested_tool_calls) == (
+        1200,
+        6,
+        5,
+        5,
+    )
+    assert c.lower_bound == frozenset()
+    assert rec.score == 1.0
+    assert rec.stop_status is StopStatus.OBSERVED and rec.stops == ()
+    assert dict(rec.provenance) == {
+        "provider_tag": "prov-a",
+        "quantization": "fp8",
+        "reasoning_effort": "high",
+    }
+
+
+def test_scores(fx: Fixture) -> None:
+    fx.row("t1", "contract", verdict="correct")
+    fx.row("t2", "contract", verdict="incorrect")
+    fx.row("t3", "contract", verdict="error")
+    scores = {r.task_id: r.score for r in fx.load().records}
+    assert scores == {"t1": 1.0, "t2": 0.0, "t3": None}
+
+
+def test_retried_pair_is_two_attempts(fx: Fixture) -> None:
+    fx.row("t1", "contract", verdict="error")
+    fx.row("t1", "contract", verdict="correct")
+    fx.row("t1", "schema_only")
+    data = fx.load()
+    attempts = sorted((r.arm, r.attempt, r.score) for r in data.records)
+    assert attempts == [("contract", 1, None), ("contract", 2, 1.0), ("schema_only", 1, 1.0)]
+    last = certify_runs(data, CFG)
+    assert {k.attempt for k in last.selected if k.arm == "contract"} == {2}
+
+
+def test_integral_float_tokens_accepted_fractional_fatal(fx: Fixture) -> None:
+    fx.row("t1", "contract", input_tokens=1000.0, output_tokens=200.0)
+    assert only(fx.load()).consumption.tokens == 1200
+
+
+def test_fractional_tokens_are_fatal(tmp_path: Path) -> None:
+    f = Fixture(tmp_path)
+    f.row("t1", "contract", input_tokens=12.5)
+    with pytest.raises(IngestionError, match="input_tokens"):
+        f.load()
+
+
+def test_missing_token_component_is_not_a_partial_sum(fx: Fixture) -> None:
+    row = fx.row("t1", "contract")
+    del row["output_tokens"]
+    fx.lines[FNAME][-1] = json.dumps(row)
+    assert only(fx.load()).consumption.tokens is None
+
+
+def test_missing_grant_field_is_fatal(tmp_path: Path) -> None:
+    f = Fixture(tmp_path)
+    row = f.row("t1", "contract")
+    del row["token_cap"]
+    f.lines[FNAME][-1] = json.dumps(row)
+    with pytest.raises(IngestionError, match="token_cap"):
+        f.load()
+
+
+# ---------------------------------------------------------------- executed vs requested
+
+
+def test_requested_205_executed_16_is_certified_with_r6_info(fx: Fixture) -> None:
+    fx.row("t1", "contract", returns=16, requested=205)
+    data = fx.load()
+    rec = only(data)
+    assert rec.consumption.tool_invocations == 16
+    assert rec.consumption.requested_tool_calls == 205
+    cert = certify_runs(data, CFG).certificates[0]
+    assert cert.verdict.value == "certified"
+    r6 = [f for f in cert.findings if f.check == "R6"]
+    assert len(r6) == 1 and r6[0].severity == "info"
+
+
+def test_executed_over_the_cap_is_a_violation(fx: Fixture) -> None:
+    fx.row("t1", "contract", returns=45)
+    cert = certify_runs(fx.load(), CFG).certificates[0]
+    assert cert.verdict.value == "violated"
+
+
+# ---------------------------------------------------------------- forced answers
+
+
+def test_forced_with_40_exact_returns_is_a_tool_stop(fx: Fixture) -> None:
+    fx.row("t1", "contract", returns=40, forced_answer=True)
+    rec = only(fx.load())
+    assert [(s.dimension, s.phase, s.source_event) for s in rec.stops] == [
+        ("tool_invocations", "agent", "forced_answer")
+    ]
+
+
+def test_forced_with_12_returns_is_an_unknown_stop(fx: Fixture) -> None:
+    fx.row("t1", "contract", returns=12, forced_answer=True)
+    rec = only(fx.load())
+    assert [(s.dimension, s.phase, s.source_event) for s in rec.stops] == [
+        ("unknown", "agent", "forced_answer")
+    ]
+
+
+def test_forced_with_40_returns_and_truncated_trace_is_floor_and_unknown(fx: Fixture) -> None:
+    fx.row(
+        "t1",
+        "contract",
+        returns=40,
+        forced_answer=True,
+        trace_payload=trace_messages(40, trailing_request=True),
+    )
+    data = fx.load()
+    rec = only(data)
+    assert rec.consumption.tool_invocations == 40
+    assert "tool_invocations" in rec.consumption.lower_bound
+    assert [(s.dimension, s.source_event) for s in rec.stops] == [("unknown", "forced_answer")]
+    cert = certify_runs(data, CFG).certificates[0]
+    assert cert.verdict.value != "certified"
+
+
+def test_not_forced_has_no_stops(fx: Fixture) -> None:
+    fx.row("t1", "contract", returns=40, forced_answer=False)
+    assert only(fx.load()).stops == ()
+
+
+# ---------------------------------------------------------------- trace validation
+
+
+def trace_issue_dims(data: IngestionResult) -> list[frozenset[str]]:
+    return [i.dimensions for i in data.issues if i.key is not None]
+
+
+def test_trailing_request_is_a_lower_bound(fx: Fixture) -> None:
+    fx.row("t1", "contract", returns=7, trace_payload=trace_messages(7, trailing_request=True))
+    data = fx.load()
+    c = only(data).consumption
+    assert c.tool_invocations == 7 and c.lower_bound == frozenset({"tool_invocations"})
+    assert data.issues == ()
+
+
+def test_empty_trace_list_is_an_exact_zero(fx: Fixture) -> None:
+    fx.row("t1", "contract", returns=0, trace_payload=[])
+    c = only(fx.load()).consumption
+    assert c.tool_invocations == 0 and c.lower_bound == frozenset()
+
+
+def test_missing_trace_is_a_per_run_issue(fx: Fixture) -> None:
+    fx.row("t1", "contract", write_trace=False)
+    data = fx.load()
+    assert only(data).consumption.tool_invocations is None
+    assert trace_issue_dims(data) == [frozenset({"tool_invocations"})]
+    assert data.issues[0].key == only(data).key
+    cert = certify_runs(data, CFG).certificates[0]
+    assert cert.verdict.value == "unverifiable"
+
+
+def test_corrupt_gzip_and_invalid_json_are_per_run_issues(fx: Fixture) -> None:
+    fx.row("t1", "contract", write_trace=False, trace_name="t1__contract__bad.json.gz")
+    (fx.traces / "t1__contract__bad.json.gz").write_bytes(b"this is not gzip")
+    fx.row("t2", "contract", write_trace=False, trace_name="t2__contract__json.json.gz")
+    with gzip.open(fx.traces / "t2__contract__json.json.gz", "wt") as fh:
+        fh.write("{not json")
+    data = fx.load()
+    assert all(r.consumption.tool_invocations is None for r in data.records)
+    assert trace_issue_dims(data) == [frozenset({"tool_invocations"})] * 2
+    assert len({i.key for i in data.issues}) == 2
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"parts": []},
+        ["not a message"],
+        [{"parts": [{"no_kind": 1}]}],
+        [{"parts": [{"part_kind": 7}]}],
+        [{"parts": "nope"}],
+        [{"no_parts": []}],
+    ],
+)
+def test_wrong_schema_trace_is_never_counted_as_zero(fx: Fixture, payload: Any) -> None:
+    fx.row("t1", "contract", trace_payload=payload)
+    data = fx.load()
+    assert only(data).consumption.tool_invocations is None
+    assert trace_issue_dims(data) == [frozenset({"tool_invocations"})]
+
+
+def test_mismatched_trace_arm_is_fatal(fx: Fixture) -> None:
+    fx.row("t1", "contract", trace_name="t1__schema_only__0.json.gz")
+    with pytest.raises(IngestionError, match="trace"):
+        fx.load()
+
+
+def test_mismatched_trace_task_is_fatal(fx: Fixture) -> None:
+    fx.row("t1", "contract")
+    fx.row("t2", "contract", trace_name="t1__contract__9.json.gz")
+    with pytest.raises(IngestionError, match="trace"):
+        fx.load()
+
+
+def test_trace_path_may_not_escape_the_traces_directory(fx: Fixture) -> None:
+    fx.row("t1", "contract", write_trace=False, trace_name="../results/t1__contract.json.gz")
+    with pytest.raises(IngestionError, match="trace"):
+        fx.load()
+
+
+def test_arm_prefix_is_not_a_mismatch(fx: Fixture) -> None:
+    # "contract" is a prefix of "contract_hollow": the longer arm name must win
+    fx.row("t1", "contract_hollow", trace_name="t1__contract_hollow__0.json.gz")
+    assert only(fx.load()).arm == "contract_hollow"
+
+
+# ---------------------------------------------------------------- bad lines
+
+
+def test_truncated_results_line_is_unattributable_and_counted(fx: Fixture) -> None:
+    fx.row("t1", "contract")
+    fx.raw_line('{"task_id": "t2", "arm": "contr')
+    fx.raw_line("[1, 2]")
+    data = fx.load()
+    assert len(data.records) == 1
+    assert data.source_counts["bad_lines"] == 2
+    bad = [i for i in data.issues if i.key is None]
+    assert len(bad) == 2 and all(i.source.startswith("dabstep:") for i in bad)
+    assert certify_runs(data, CFG).coverage_complete is False
+
+
+def test_bad_line_does_not_shift_attempt_numbers(fx: Fixture) -> None:
+    fx.row("t1", "contract")
+    fx.raw_line("garbage")
+    fx.row("t1", "contract")
+    assert sorted(r.attempt for r in fx.load().records) == [1, 2]
+
+
+# ---------------------------------------------------------------- tested population
+
+
+def test_untested_results_file_is_fatal(fx: Fixture) -> None:
+    fx.row("t1", "contract", fname="other.jsonl")
+    with pytest.raises(IngestionError, match="tested"):
+        fx.load(runs={MODEL: "other.jsonl"})
+
+
+def test_untested_model_for_a_tested_file_is_fatal(fx: Fixture) -> None:
+    fx.row("t1", "contract")
+    with pytest.raises(IngestionError, match="tested"):
+        fx.load(runs={"some-other-model": FNAME})
+
+
+def test_untested_file_allowed_is_noted(fx: Fixture) -> None:
+    fx.row("t1", "contract", fname="other.jsonl")
+    data = fx.load(runs={MODEL: "other.jsonl"}, allow_untested=True)
+    assert len(data.records) == 1
+    assert any("outside the tested" in n for n in data.notes)
+
+
+def test_missing_results_file_is_fatal(fx: Fixture) -> None:
+    with pytest.raises(IngestionError, match="results file"):
+        fx.load()
+
+
+def test_whole_message_text_is_never_copied(fx: Fixture) -> None:
+    marker = "SECRET-TRACE-TEXT-0xBEEF"
+    fx.row(
+        "t1",
+        "contract",
+        trace_payload=[{"parts": [{"part_kind": "tool-return", "content": marker}]}],
+        tool_calls=[{"tool_name": "x", "args": {"q": marker}}],
+    )
+    data = fx.load()
+    assert marker not in repr(data)
+    fx.row("t2", "contract", trace_payload=[{"parts": [{"content": marker}]}])
+    assert marker not in repr(fx.load())
+
+
+# ---------------------------------------------------------------- legacy parity
+
+
+def build_parity_fixture(root: Path) -> tuple[Fixture, IngestionResult]:
+    f = Fixture(root)
+    # deepseek is complete-cased by the pilot: t3 has an error in one arm
+    for task in ("t1", "t2", "t3", "t4"):
+        for i, arm in enumerate(ARMS):
+            kw: dict[str, Any] = {"fname": DS_FNAME}
+            if task == "t3" and arm == "schema_only":
+                kw["verdict"] = "error"
+            if task == "t2" and arm == "manual_prompt":
+                kw.update(returns=40, forced_answer=True, verdict="incorrect")
+            elif task == "t4" and arm == "contract_hollow":
+                kw.update(returns=16, requested=205, verdict="incorrect")
+            elif task == "t1" and arm == "schema_only":
+                kw.update(returns=45, verdict="incorrect")  # over the tool cap
+            elif task == "t4" and arm == "schema_only":
+                kw.update(input_tokens=4_000_000)  # over the token cap
+            else:
+                kw.setdefault("returns", 3 + i)
+            f.row(task, arm, **kw)
+    # a retried pair: the pilot keeps the last row
+    f.row("t1", "contract", fname=DS_FNAME, verdict="incorrect", returns=2)
+    for task in ("t1", "t2"):
+        for arm in ARMS:
+            f.row(task, arm, fname=FNAME, returns=6, forced_answer=(arm == "manual_prompt"))
+    f.flush()
+    data = dabstep.load(f.results, {DS_MODEL: DS_FNAME, MODEL: FNAME})
+    return f, data
+
+
+def test_legacy_equals_the_pilot_on_the_same_rows(tmp_path: Path) -> None:
+    f, data = build_parity_fixture(tmp_path)
+    got = dabstep.legacy(data)
+    assert set(got) == {DS_MODEL, MODEL}
+    for model, fname in ((DS_MODEL, DS_FNAME), (MODEL, FNAME)):
+        df = dabstep_pilot.load_run(f.results / fname)
+        if model == DS_MODEL:
+            df = dabstep_pilot.complete_case(df)
+        df = dabstep_pilot.annotate(df)
+        _, summary = dabstep_pilot.model_report(model, df)
+        row = got[model]
+        assert row["tasks"] == df["task_id"].nunique()
+        assert row["runs"] == len(df)
+        assert row["certified"] == pytest.approx(summary["certified"])
+        assert row["over_tools"] == summary["over_tools"]
+        assert row["refused"] == summary["refused"]
+        assert row["min_bound"] == pytest.approx(summary["min_bound"])
+        assert row["forced_by_arm"] == dict(summary["forced_by_arm"])
+        for arm, cell in row["by_arm"].items():
+            sub = df[df["arm"] == arm]
+            assert cell["runs"] == len(sub)
+            assert cell["certified"] == int(sub["certified"].sum())
+            assert cell["correct"] == int(sub["correct"].sum())
+    # the fixture really exercised the interesting cases
+    assert got[DS_MODEL]["over_tools"] >= 1 and got[DS_MODEL]["certified"] < 1.0
+    assert got[DS_MODEL]["tasks"] == 3  # t3 dropped by complete-case
+
+
+def test_legacy_bound_is_exposed_as_integer_counts(tmp_path: Path) -> None:
+    f, data = build_parity_fixture(tmp_path)
+    row = dabstep.legacy(data)[DS_MODEL]
+    df = dabstep_pilot.complete_case(dabstep_pilot.load_run(f.results / DS_FNAME))
+    wide = df.pivot(index="task_id", columns="arm")
+    n = len(wide)
+    for arm in dabstep_pilot.COMPARATORS:
+        acc = wide["correct"][arm]
+        forced_wrong = int((wide["forced_answer"][arm].astype(bool) & ~acc.astype(bool)).sum())
+        num = int(wide["correct"]["contract"].sum()) - int(acc.sum()) - forced_wrong
+        b = row["bounds"][arm]
+        assert (b["numerator"], b["tasks"]) == (num, n)
+        assert b["pp"] == round(100 * num / n, 1)
+
+
+def test_legacy_refuses_unverifiable_executions(fx: Fixture) -> None:
+    fx.row("t1", "contract", write_trace=False)
+    with pytest.raises(ValueError, match="tool_invocations"):
+        dabstep.legacy(fx.load())
+
+
+# ---------------------------------------------------------------- opt-in, real data
+
+
+@pytest.mark.skipif(
+    not os.environ.get("DABSTEP_RESULTS"),
+    reason="opt-in: set DABSTEP_RESULTS to the DABStep results/ directory (never in CI)",
+)
+def test_full_dabstep() -> None:
+    results = Path(os.environ["DABSTEP_RESULTS"])
+    data = dabstep.load(results)
+    got = dabstep.legacy(data)
+    assert set(got) == set(dabstep.RUNS)
+
+    # historical: the adapter's legacy numbers equal the archived pilot's, row for row
+    print(
+        f"{'model':20} {'runs':>5} {'certified':>9} {'over':>5} {'refused':>7} {'min_bound_pp':>12}"
+    )
+    for model, fname in dabstep.RUNS.items():
+        df = dabstep_pilot.load_run(results / fname)
+        if model == "deepseek-v4-flash":
+            df = dabstep_pilot.complete_case(df)
+        df = dabstep_pilot.annotate(df)
+        _, summary = dabstep_pilot.model_report(model, df)
+        row = got[model]
+        print(
+            f"{model:20} {row['runs']:>5} {row['certified']:>9.4f} {row['over_tools']:>5} "
+            f"{row['refused']:>7} {100 * row['min_bound']:>12.2f}"
+        )
+        assert row["runs"] == len(df)
+        assert row["certified"] == pytest.approx(summary["certified"]) == pytest.approx(1.0)
+        assert row["over_tools"] == summary["over_tools"]
+        assert row["refused"] == summary["refused"]
+        assert row["min_bound"] == pytest.approx(summary["min_bound"])
+    ds = got["deepseek-v4-flash"]["bounds"]["manual_prompt"]
+    df_ds = dabstep_pilot.complete_case(
+        dabstep_pilot.load_run(results / dabstep.RUNS["deepseek-v4-flash"])
+    )
+    wide = df_ds.pivot(index="task_id", columns="arm")
+    acc = wide["correct"]["manual_prompt"]
+    forced_wrong = int(
+        (wide["forced_answer"]["manual_prompt"].astype(bool) & ~acc.astype(bool)).sum()
+    )
+    pilot_num = int(wide["correct"]["contract"].sum()) - int(acc.sum()) - forced_wrong
+    print("DeepSeek vs manual_prompt worst-case contrast:", ds)
+    assert (ds["numerator"], ds["tasks"]) == (pilot_num, len(wide))
+    assert ds["pp"] == pytest.approx(-3.6)
+
+    # revised: the module's own outputs, DeepSeek comparison only (compare_arms takes one)
+    keep = {r.key for r in data.records if r.comparison == "deepseek-v4-flash"}
+    sources = {r.source.rsplit(":", 1)[0] for r in data.records if r.key in keep}
+    ds_data = IngestionResult(
+        records=tuple(r for r in data.records if r.key in keep),
+        issues=tuple(
+            i
+            for i in data.issues
+            if (i.key in keep) or (i.key is None and i.source.rsplit(":", 1)[0] in sources)
+        ),
+        source_counts=data.source_counts,
+        adapters=data.adapters,
+        recommended_time_tolerance_s=data.recommended_time_tolerance_s,
+        notes=data.notes,
+    )
+    report = compare_arms(
+        ds_data,
+        CertificationConfig(attempt="last", missing="complete_case", reference="contract"),
+    )
+    assert report.c4 is not None
+    c4 = [c for c in report.c4 if c.other == "manual_prompt"]
+    assert len(c4) == 1
+    c3 = [p for p in report.c3 if p.higher == "contract" and p.lower == "manual_prompt"]
+    assert len(c3) == 1
+    print(
+        "revised C4 vs manual_prompt: shared",
+        c4[0].shared_tasks,
+        "stopped",
+        c4[0].stopped_tasks,
+        "net_on_stopped",
+        c4[0].net_on_stopped,
+        "net_total",
+        c4[0].net_total,
+        "ratio",
+        c4[0].ratio,
+    )
+    print("revised C3 vs manual_prompt: gap", c3[0].gap, "bound_gap", c3[0].bound_gap)
+    print("legacy bound pp", ds["pp"], "-> revised C3 bound_gap pp", 100 * c3[0].bound_gap)
+    assert c4[0].ratio == pytest.approx(Fraction(21, 26))
+    assert c3[0].bound_gap < 0
