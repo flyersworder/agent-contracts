@@ -53,10 +53,22 @@ from agent_contracts.certification.population import (
     select_attempts,
     task_scores,
 )
+from agent_contracts.certification.records_io import (
+    RECORD_FORMAT,
+    RECORD_FORMAT_VERSION,
+    issue_from_dict,
+    issue_to_dict,
+    load_records,
+    record_from_dict,
+    record_to_dict,
+    write_records,
+)
 from agent_contracts.certification.replay import Check, Excess, ReplayResult, replay
 
 __all__ = [
     "COUNT_DIMENSIONS",
+    "RECORD_FORMAT",
+    "RECORD_FORMAT_VERSION",
     "SCALAR_DIMENSIONS",
     "Bound",
     "CertificationConfig",
@@ -97,13 +109,19 @@ __all__ = [
     "compare_arms",
     "describe_stop",
     "is_count",
+    "issue_from_dict",
+    "issue_to_dict",
     "label",
+    "load_records",
     "matching_stop",
     "population",
     "rank",
+    "record_from_dict",
+    "record_to_dict",
     "records_digest",
     "replay",
     "run_label",
     "select_attempts",
     "task_scores",
+    "write_records",
 ]
