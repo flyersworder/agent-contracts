@@ -667,3 +667,91 @@ def test_leak_helper_reports_paths_and_keys_only() -> None:
         assert not leaks, f"agent.env leaked into the output: {leaks}"
     assert "sk-VERYSECRETVALUE123" not in str(info.value)
     assert "API_KEY" in str(info.value)
+
+
+def test_records_round_trip_through_jsonl(tmp_path: Path) -> None:
+    """Fix wave item 9: every record the adapter builds writes and loads back equal."""
+    from agent_contracts.certification import load_records, write_records
+
+    root = tmp_path / "data"
+    root.mkdir()
+    write_trial(
+        root, exception="AgentTimeoutError", agent_sec=990.0, extra={"harbor_version": "0.9"}
+    )
+    write_trial(
+        root, trial="t2", agent_span={"started_at": "2026-01-01T00:00:00", "finished_at": "x"}
+    )
+    write_trial(root, arm="sub-b", cfg={"agent_timeout_multiplier": 2.0}, reward=None)
+    data = load(root)
+    path = tmp_path / "harbor.jsonl"
+    write_records(path, data.records, adapter="harbor", adapter_version="1", issues=data.issues)
+    back = load_records(path)
+    assert back.records == data.records and back.issues == data.issues
+
+
+# ---------------------------------------------------------------- fix wave item 10
+# A credential pasted into a copied metadata field never reaches any output.
+
+PLANTED = "sk-ant-test-" + "Zq7Rk2Lm" * 12  # longer than any accepted field
+
+
+def _every_output(data: Any) -> str:
+    """Records, issues, notes, JSONL, JSON, Markdown and reprs, as one text."""
+    import tempfile
+
+    from agent_contracts.certification import write_records
+
+    report = compare_arms(data, cfg())
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "out.jsonl"
+        write_records(
+            path,
+            data.records,
+            adapter="harbor",
+            adapter_version="1",
+            issues=data.issues,
+            notes=data.notes,
+        )
+        jsonl = path.read_text()
+    return "\n".join([repr(data), repr(report), jsonl, report.to_json(), report.to_markdown()])
+
+
+@pytest.mark.parametrize("payload", [PLANTED, f"1.0 {PLANTED}", f"AgentTimeoutError {PLANTED}"])
+def test_planted_credential_in_metadata_never_reaches_any_output(
+    tmp_path: Path, payload: str
+) -> None:
+    write_trial(tmp_path, exception=payload, extra={"harbor_version": payload})
+    write_trial(
+        tmp_path, arm="sub-b", exception="AgentTimeoutError", extra={"harbor_version": "0.9"}
+    )
+    data = load(tmp_path, timeouts(commit=payload), allow_untested=True)
+    text = _every_output(data)
+    leaked = PLANTED in text or payload in text  # never asserted on the text itself
+    assert not leaked, "the planted credential reached an output"
+    rec = next(r for r in data.records if r.arm == "sub-a")
+    assert rec.provenance["exception_type"] == "<unrecognised>"
+    assert rec.grant.derivation.harness_version == "<unrecognised>"
+    assert rec.grant.derivation.benchmark_revision == "<unrecognised>"
+    assert any("exception_type" in n and "<unrecognised>" in n for n in data.notes)
+    assert any("harbor_version" in n and "<unrecognised>" in n for n in data.notes)
+    ok = next(r for r in data.records if r.arm == "sub-b")
+    assert ok.provenance["exception_type"] == "AgentTimeoutError"
+    assert ok.grant.derivation.harness_version == "0.9"
+
+
+def test_unrecognised_revision_is_not_echoed_in_the_refusal(tmp_path: Path) -> None:
+    write_trial(tmp_path)
+    with pytest.raises(IngestionError) as info:
+        load(tmp_path, timeouts(commit=PLANTED))
+    echoed = PLANTED in str(info.value)
+    assert not echoed, "the refusal echoed the rejected revision"
+
+
+def test_legacy_timeout_predicate_keeps_a_bool(tmp_path: Path) -> None:
+    """An unrecognised exception type that still says Timeout counts as timed out."""
+    write_trial(tmp_path, exception="Weird-TimeoutError", agent_sec=2000.0)
+    data = load(tmp_path)
+    (rec,) = data.records
+    assert rec.provenance["exception_type"] == "<unrecognised>"
+    assert rec.provenance["legacy_timed_out"] == "true"
+    assert harbor.legacy(data)["sub-a"]["overran_unstopped"] == 0

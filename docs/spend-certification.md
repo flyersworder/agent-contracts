@@ -76,7 +76,10 @@ status unknown > stopped late. The label informs; it never excuses.
   `complete_case` define how unscored and absent cells count. Certification is
   never filtered by the scoring choice. C3 and C5 change only outcomes of
   cells the baseline already counted.
-- **The digest is an input identity**, not a type check. A report is verified
+- **The digest is an input identity**, not a type check. A report's digest
+  (`inputs_digest`) covers the canonical records and every issue the
+  certification used, unattributable ones included, so removing an issue
+  changes it; `records_digest` covers the records alone. A report is verified
   by deterministic re-computation.
 
 ## Comparison outputs

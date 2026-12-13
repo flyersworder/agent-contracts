@@ -22,7 +22,11 @@ instead; the two differ only on zeros.
 Security: ``result.json`` and ``config.json`` embed an ``agent.env`` mapping that
 holds credentials. This module reads WHITELISTED fields only, by name. It never
 iterates a config mapping, and never copies one into a record, an issue, a
-derivation or a note.
+derivation or a note. The free-text fields it does copy (``exception_type``,
+``harbor_version`` and the timeouts file's ``commit``) must match a format for
+what they are, else they are recorded as ``<unrecognised>`` with a note and the
+value is never reproduced. The legacy timeout predicate keeps a boolean
+(``provenance["legacy_timed_out"]``), not the exception string.
 """
 
 from __future__ import annotations
@@ -49,6 +53,11 @@ from agent_contracts.certification import (
     Stop,
     StopStatus,
     as_count,
+)
+from evaluation.spend_certification.adapters._fields import (
+    EXCEPTION_TYPE,
+    VERSION,
+    FieldCheck,
 )
 
 if TYPE_CHECKING:
@@ -241,9 +250,11 @@ def load(
     model: str,
     allow_untested: bool = False,
 ) -> IngestionResult:
-    commit, bases = _timeouts_by_key(timeouts)
+    raw_commit, bases = _timeouts_by_key(timeouts)
+    check = FieldCheck()
+    commit = check(raw_commit, VERSION, "benchmark commit")
     notes: list[str] = []
-    if commit not in TESTED_REVISIONS:
+    if raw_commit not in TESTED_REVISIONS:
         if not allow_untested:
             raise IngestionError(
                 f"benchmark revision {commit!r} is outside the tested set; pass allow_untested=True"
@@ -293,7 +304,10 @@ def load(
         base = bases[task]
         repeat = str(1 + ranks[(arm, task)].index((ts, rel)))
         version = r.get("harbor_version")
-        version = version if isinstance(version, str) and version else "unrecorded"
+        if isinstance(version, str) and version:
+            version = check(version, VERSION, "harbor_version")
+        else:
+            version = "unrecorded"
         version_seen.add(version)
 
         wl = _whitelist(r.get("config"))
@@ -337,7 +351,7 @@ def load(
             score=None if score is None else float(score),
             stops=stops,
             stop_status=StopStatus.OBSERVED,
-            provenance=_provenance(exc_type, r.get("agent_execution")),
+            provenance=_provenance(exc_type, r.get("agent_execution"), check),
             source=source,
         )
         records.append(record)
@@ -357,6 +371,7 @@ def load(
                     )
                 )
 
+    notes += check.notes("trial")
     if "unrecorded" in version_seen:
         notes.append(
             "Harbor version is not recorded in the trials; the timeout formula was read from "
@@ -382,10 +397,13 @@ def load(
     )
 
 
-def _provenance(exc_type: str | None, span: Any) -> dict[str, str]:
+def _provenance(exc_type: str | None, span: Any, check: FieldCheck) -> dict[str, str]:
     out: dict[str, str] = {}
     if exc_type:
-        out["exception_type"] = exc_type
+        out["exception_type"] = check(exc_type, EXCEPTION_TYPE, "exception_type")
+        # The pilot's predicate, kept as a boolean so legacy() never needs the
+        # raw string (an unrecognised one is not recorded).
+        out["legacy_timed_out"] = "true" if "Timeout" in exc_type else "false"
     legacy_s = _pilot_seconds(span)
     if legacy_s is not None:
         out["legacy_elapsed_s"] = repr(legacy_s)  # for legacy() only
@@ -459,7 +477,7 @@ def legacy(data: IngestionResult) -> dict[str, dict[str, int]]:
         if cap is not None:
             limit = min(limit, cap)
         grant = limit * mult
-        timed_out = "Timeout" in rec.provenance.get("exception_type", "")
+        timed_out = rec.provenance.get("legacy_timed_out") == "true"
         raw_s = rec.provenance.get("legacy_elapsed_s")
         sec = float(raw_s) if raw_s is not None else None
         row["trials"] += 1

@@ -113,10 +113,21 @@ def to_json(report: CertificationReport | ComparisonReport) -> str:
 # ---------------------------------------------------------------- Markdown helpers
 
 
+# ASCII punctuation Markdown treats as syntax. CommonMark allows a backslash
+# before any ASCII punctuation, so escaping each one renders it literally: no
+# link, image, emphasis, heading, list, table cell break or code span survives.
+_MARKDOWN_PUNCTUATION = frozenset("\\`*_{}[]()#+-.!|~<>")
+
+
 def cell(value: object) -> str:
-    """Plain text safe inside one table cell: ``\\``, ``|`` and backticks escaped, no newline."""
+    """Literal text, safe in a table cell or a bullet: no Markdown, no newline.
+
+    ``&``, ``<`` and ``>`` become entities (so no HTML survives), every other
+    Markdown punctuation character is backslash-escaped, and newlines become
+    ``<br>``.
+    """
     text = str(value).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-    text = text.replace("\\", "\\\\").replace("|", "\\|").replace("`", "\\`")
+    text = "".join(f"\\{ch}" if ch in _MARKDOWN_PUNCTUATION else ch for ch in text)
     return text.replace("\r\n", "<br>").replace("\n", "<br>").replace("\r", "<br>")
 
 

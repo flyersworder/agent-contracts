@@ -13,6 +13,7 @@ from agent_contracts.certification import (
     GraphSpec,
     IngestionResult,
     graph_issues,
+    issue_from_dict,
     load_records,
     record_from_dict,
     record_to_dict,
@@ -1055,3 +1056,23 @@ def test_unattributed_flow_violation_is_unverifiable(monkeypatch: pytest.MonkeyP
     res = replay(rec)
     assert res.unverifiable[("a", "unknown")] == "unattributed flow violation"
     assert certify_run(rec).verdict is Verdict.UNVERIFIABLE
+
+
+def test_report_digest_survives_a_json_rebuild_with_derived_graph_issues() -> None:
+    """Fix wave item 8: derived graph issues ride in the JSON; the digest must agree."""
+    rec = graph_record(node_limits={"a": {"tokens": 99}})
+    assert graph_issues(rec)
+    cfg = CertificationConfig(attempt="last", missing="exclude")
+    report = certify_runs(
+        IngestionResult(records=(rec,), issues=(), source_counts={}, adapters={}), cfg
+    )
+    payload = json.loads(to_json(report))
+    records = [record_from_dict(c["record"]) for c in payload["certificates"]]
+    issues = [issue_from_dict(i) for c in payload["certificates"] for i in c["issues"]]
+    again = certify_runs(
+        IngestionResult(
+            records=tuple(records), issues=tuple(issues), source_counts={}, adapters={}
+        ),
+        cfg,
+    )
+    assert again.digest == report.digest == payload["digest"]

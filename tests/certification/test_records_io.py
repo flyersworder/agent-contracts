@@ -20,6 +20,7 @@ from agent_contracts.certification import (
     IngestionResult,
     Limit,
     RecordKey,
+    RunRecord,
     Stop,
     StopStatus,
     Verdict,
@@ -434,3 +435,41 @@ def test_issue_dimensions_validated() -> None:
         good["dimensions"] = [bad]
         with pytest.raises(IngestionError, match="dimensions"):
             issue_from_dict(good)
+
+
+# ---------------------------------------------------------------- fix wave item 9
+
+
+def _every_fixture_record() -> list[RunRecord]:
+    """Every record the certification fixtures build (no adapter is imported here)."""
+    from tests.certification import test_graph, test_render
+
+    out: list[RunRecord] = list(_fixture_records()[0])
+    out.append(_inputs_record())
+    out.append(make_record())
+    out.append(test_graph.graph_record())
+    out.append(
+        test_graph.graph_record(
+            nodes=("a", "b"),
+            edges=(
+                ("root", "a", test_graph.alloc()),
+                ("a", "b", test_graph.alloc(tokens=10, **{"tool:w": 1})),
+            ),
+            node_limits={"a": {"tokens": 100}},
+            history=("release",),
+        )
+    )
+    out.extend(test_render.two_arm().records)
+    out.append(test_render.violating())
+    return out
+
+
+def test_every_fixture_record_round_trips(tmp_path: Path) -> None:
+    """Property-style: anything the model accepts, the writer and loader carry back equal."""
+    records = _every_fixture_record()
+    assert len(records) >= 5
+    for i, rec in enumerate(records):
+        path = tmp_path / f"r{i}.jsonl"
+        write_records(path, [rec], adapter=rec.grant.derivation.adapter, adapter_version="1")
+        (back,) = load_records(path).records
+        assert back == rec

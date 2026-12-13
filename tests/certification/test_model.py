@@ -262,3 +262,78 @@ def test_score_nonnegative_and_numeric() -> None:
 def test_limit_overflow_is_value_error() -> None:
     with pytest.raises(ValueError):
         Limit(bound=Bound.FINITE, value=10**400)
+
+
+# ---------------------------------------------------------------- fix wave item 9
+# The model rejects what the loader would reject, so every record that can be
+# built can be written and loaded back.
+
+
+@pytest.mark.parametrize(
+    "over",
+    [
+        {"run_id": None},
+        {"comparison": 1},
+        {"arm": b"a"},
+        {"task_id": 7},
+        {"source": None},
+        {"provenance": {"seed": 3}},
+        {"provenance": {3: "seed"}},
+    ],
+)
+def test_record_identity_and_provenance_are_strings(over: dict[str, object]) -> None:
+    with pytest.raises(ValueError):
+        make_record(**over)
+
+
+def test_stop_strings() -> None:
+    with pytest.raises(ValueError):
+        Stop(dimension="tokens", phase="agent", source_event=None)  # type: ignore[arg-type]
+    with pytest.raises(ValueError):
+        Stop(dimension="tokens", phase="agent", source_event="cap", node=1)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(
+    "over",
+    [
+        {"adapter": None},
+        {"formula": 1},
+        {"harness_version": 1},
+        {"benchmark_revision": b"x"},
+    ],
+)
+def test_derivation_strings(over: dict[str, object]) -> None:
+    fields: dict[str, object] = {"adapter": "t@1", "formula": "f", **over}
+    with pytest.raises(ValueError):
+        Derivation(**fields)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(
+    "over",
+    [
+        {"source": None},
+        {"message": 1},
+        {"dimensions": {"token"}},
+        {"dimensions": {"*"}},
+        {"node": 1},
+    ],
+)
+def test_issue_fields_validated(over: dict[str, object]) -> None:
+    fields: dict[str, object] = {"source": "s", "message": "m", **over}
+    with pytest.raises(ValueError):
+        IngestionIssue(**fields)  # type: ignore[arg-type]
+
+
+def test_issue_accepts_every_dimension_form() -> None:
+    iss = IngestionIssue(
+        source="s", message="m", dimensions={"tokens", "time_s", "tool:x", "tool:*"}, node="a"
+    )
+    assert iss.dimensions == frozenset({"tokens", "time_s", "tool:x", "tool:*"})
+
+
+def test_derived_evidence_fields_typed() -> None:
+    """Same rule as item 9: the loader reads strings and a boolean ``checked``."""
+    with pytest.raises(ValueError):
+        DerivedEvidence(method=1, calibration="c", population="p", evidence="e", checked=True)  # type: ignore[arg-type]
+    with pytest.raises(ValueError):
+        DerivedEvidence(method="m", calibration="c", population="p", evidence="e", checked=1)  # type: ignore[arg-type]

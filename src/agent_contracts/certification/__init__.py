@@ -1,6 +1,11 @@
 """Certify recorded agent runs against the resource grant their harness applied."""
 
-from agent_contracts.certification.canonical import canonical, decode_keyed, records_digest
+from agent_contracts.certification.canonical import (
+    canonical,
+    decode_keyed,
+    inputs_digest,
+    records_digest,
+)
 from agent_contracts.certification.checks import (
     Finding,
     Label,
@@ -123,6 +128,7 @@ __all__ = [
     "decode_keyed",
     "describe_stop",
     "graph_issues",
+    "inputs_digest",
     "is_count",
     "issue_from_dict",
     "issue_to_dict",

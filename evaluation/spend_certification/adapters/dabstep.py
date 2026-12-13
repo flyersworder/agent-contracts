@@ -18,7 +18,9 @@ refused at the cap, so it is recorded only as ``requested_tool_calls``.
 Security: results lines and traces can carry arbitrary text (prompts, tool arguments,
 answers). This module reads WHITELISTED fields by name, counts ``part_kind`` values,
 and never copies a message, a tool argument or a results line into a record, an issue,
-a derivation or a note.
+a derivation or a note. The provenance fields it copies (``provider_tag``,
+``quantization``, ``reasoning_effort``) must match ``[A-Za-z0-9._/-]{1,64}``, else
+they are recorded as ``<unrecognised>`` with a note and never reproduced.
 """
 
 from __future__ import annotations
@@ -46,6 +48,7 @@ from agent_contracts.certification import (
     StopStatus,
     as_count,
 )
+from evaluation.spend_certification.adapters._fields import PROVIDER_TAG, FieldCheck
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -249,6 +252,7 @@ def load(
             claimants[resolved].add((model, task, arm))
             last_by_trace[(model, task, arm, resolved)] = idx
 
+    check = FieldCheck()
     attempts: Counter[tuple[str, str, str]] = Counter()
     records: list[RunRecord] = []
     n_floor = n_trace_issues = n_shared = n_collided = 0
@@ -316,7 +320,7 @@ def load(
         verdict = r.get("verdict")
         score = 1.0 if verdict == "correct" else 0.0 if verdict == "incorrect" else None
         provenance = {
-            name: str(r[name])
+            name: check(str(r[name]), PROVIDER_TAG, name)
             for name in _PROVENANCE_FIELDS
             if isinstance(r.get(name), (str, int, float)) and not isinstance(r.get(name), bool)
         }
@@ -344,6 +348,7 @@ def load(
             )
         )
 
+    notes += check.notes("run")
     notes.append(
         "executed tool calls are the tool-return parts of each run's trace; the results row's "
         "tool_calls list is recorded as requested_tool_calls only"

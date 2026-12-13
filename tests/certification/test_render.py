@@ -16,9 +16,9 @@ from agent_contracts.certification import (
     Verdict,
     certify_runs,
     compare_arms,
+    inputs_digest,
     issue_from_dict,
     record_from_dict,
-    records_digest,
 )
 from agent_contracts.certification.canonical import decode_keyed
 from agent_contracts.certification.model import (
@@ -163,7 +163,7 @@ def test_json_roundtrip_and_reverify() -> None:
         adapters=payload["adapters"],
     )
     again = certify_runs(rebuilt, rebuilt_config)
-    assert again.digest == payload["digest"] == records_digest(data.records)
+    assert again.digest == payload["digest"] == inputs_digest(data.records, data.issues)
     expected = {c["record"]["run_id"]: c["verdict"] for c in certs}
     assert {c.record.run_id: c.verdict.value for c in again.certificates} == expected
     # a clean-looking run made unverifiable by an issue stays unverifiable
@@ -249,7 +249,8 @@ def test_markdown_content() -> None:
         config,
     )
     text = md(report)
-    assert "time_tolerance_s is 2.0, not the adapter's recommended 5.0" in text
+    # notes are cells: Markdown punctuation is backslash-escaped (fix wave item 11)
+    assert "time\\_tolerance\\_s is 2\\.0, not the adapter's recommended 5\\.0" in text
     assert "2 s" in text or "2.0 s" in text
     assert "Comparison rules" in text and "complete cases" not in text.lower()
     assert "missing-cell policy `as_failure`" in text
@@ -484,3 +485,34 @@ def test_violation_line_prints_used_limit_and_tolerance() -> None:
 def test_verdict_table_says_it_counts_every_attempt() -> None:
     text = md(certify_runs(ing(make_record()), cfg()))
     assert "## Verdicts by arm (every attempt, selected or not)" in text
+
+
+# ---------------------------------------------------------------- fix wave item 11
+# Source-controlled strings render as literal text, never as Markdown.
+
+IMAGE = "![x](https://example.invalid/pixel)"
+LINK = "[click](https://example.invalid/go)"
+EMPH = "*bold* _em_ ~~gone~~ # head"
+
+
+def test_markdown_payloads_render_as_literal_text() -> None:
+    recs = [
+        make_record(arm=IMAGE, task_id=LINK, run_id="r1", provenance={"m": EMPH}),
+        make_record(arm="B", task_id=LINK, run_id="r2", provenance={"m": IMAGE}),
+    ]
+    text = md(compare_arms(ing(*recs), cfg(provenance_fields=("m",))))
+    for raw in ("![", "](", "*bold*", "_em_", "~~gone~~"):
+        assert raw not in text, raw
+    assert "\\!\\[x\\]\\(https://example\\.invalid/pixel\\)" in text
+    assert "\\[click\\]\\(https://example\\.invalid/go\\)" in text
+    assert "\\*bold\\* \\_em\\_ \\~\\~gone\\~\\~ \\# head" in text
+
+
+def test_cell_backslash_escapes_markdown_punctuation() -> None:
+    from agent_contracts.certification.render import cell
+
+    assert cell("a.b-c+d!") == "a\\.b\\-c\\+d\\!"
+    assert cell("{x}[y](z)#") == "\\{x\\}\\[y\\]\\(z\\)\\#"
+    assert cell("a\\b|c`d*e_f~g") == "a\\\\b\\|c\\`d\\*e\\_f\\~g"
+    assert cell("<b>&") == "&lt;b&gt;&amp;"  # entities stay; < and > never reach Markdown
+    assert cell("x\ny") == "x<br>y"

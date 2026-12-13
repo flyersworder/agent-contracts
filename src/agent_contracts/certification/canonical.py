@@ -22,7 +22,7 @@ from fractions import Fraction
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from agent_contracts.certification.model import RunRecord
+    from agent_contracts.certification.model import IngestionIssue, RunRecord
 
 
 def _dumps(value: object) -> str:
@@ -58,10 +58,31 @@ def canonical(value: object) -> object:
     raise TypeError(f"cannot canonicalise a value of type {type(value).__name__}")
 
 
-def records_digest(records: Iterable[RunRecord]) -> str:
-    """SHA-256 hex digest of the canonicalised records, sorted by key."""
+def _records_payload(records: Iterable[RunRecord]) -> str:
     forms = sorted((r.key, _dumps(canonical(r))) for r in records)
-    payload = "[" + ",".join(f for _, f in forms) + "]"
+    return "[" + ",".join(f for _, f in forms) + "]"
+
+
+def records_digest(records: Iterable[RunRecord]) -> str:
+    """SHA-256 hex digest of the canonicalised records, sorted by key (records only)."""
+    return hashlib.sha256(_records_payload(records).encode("utf-8")).hexdigest()
+
+
+def inputs_digest(records: Iterable[RunRecord], issues: Iterable[IngestionIssue]) -> str:
+    """SHA-256 hex digest of the whole certification input: records AND issues.
+
+    The canonical records sorted by key, plus every issue (attributed and
+    unattributable) in canonical form, sorted. An issue changes verdicts, so an
+    input identity that ignored issues would let two different inputs share it.
+    ``certify_runs`` computes ``CertificationReport.digest`` with it, over every
+    issue it used: the inputs plus the graph issues derived from the records,
+    exactly as the JSON report carries them, so a rebuilt report agrees.
+    :func:`records_digest` keeps its records-only meaning.
+    """
+    issue_forms = sorted(_dumps(canonical(i)) for i in issues)
+    payload = (
+        '{"issues":[' + ",".join(issue_forms) + '],"records":' + _records_payload(records) + "}"
+    )
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 

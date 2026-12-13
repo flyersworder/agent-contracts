@@ -300,3 +300,13 @@ def test_full_chamber() -> None:
         n_agree_violated,
     )
     assert (n_differ, n_agree_violated) == (193, 107)
+
+
+def test_records_round_trip_through_jsonl(tmp_path: Path) -> None:
+    """Fix wave item 9: every record the adapter builds writes and loads back equal."""
+    from agent_contracts.certification import load_records, write_records
+
+    data = load_one(frame([{}, {"seed": 1, "agent_name": "fan_in_spec"}]))
+    path = tmp_path / "chamber.jsonl"
+    write_records(path, data.records, adapter="chamber", adapter_version="1")
+    assert load_records(path).records == data.records

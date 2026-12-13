@@ -768,3 +768,49 @@ def test_full_dabstep() -> None:
     print("pilot-style C4 on the four-arm complete case:", cc4[0].shared_tasks, cc4[0].ratio)
     assert cc4[0].shared_tasks == 279
     assert cc4[0].ratio == Fraction(21, 26)
+
+
+def test_records_round_trip_through_jsonl(fx: Fixture, tmp_path: Path) -> None:
+    """Fix wave item 9: every record the adapter builds writes and loads back equal."""
+    from agent_contracts.certification import load_records, write_records
+
+    fx.row("t1", "contract", returns=40, forced_answer=True)
+    fx.row("t2", "contract", returns=3, trace_payload=trace_messages(3, trailing_request=True))
+    fx.row("t3", "schema_only", verdict="error")
+    fx.row("t3", "schema_only")
+    data = fx.load()
+    path = tmp_path / "dabstep.jsonl"
+    write_records(path, data.records, adapter="dabstep", adapter_version="1", issues=data.issues)
+    back = load_records(path)
+    assert back.records == data.records and back.issues == data.issues
+
+
+# ---------------------------------------------------------------- fix wave item 10
+
+PLANTED = "sk-ant-test-" + "Zq7Rk2Lm" * 12  # longer than any accepted field
+
+
+@pytest.mark.parametrize("field", ["provider_tag", "quantization", "reasoning_effort"])
+@pytest.mark.parametrize("payload", [PLANTED, f"prov {PLANTED}"])
+def test_planted_credential_in_provenance_never_reaches_any_output(
+    fx: Fixture, tmp_path: Path, field: str, payload: str
+) -> None:
+    from agent_contracts.certification import write_records
+
+    fx.row("t1", "contract", **{field: payload})
+    fx.row("t1", "schema_only")
+    data = fx.load()
+    report = compare_arms(
+        data, CertificationConfig(attempt="last", missing="exclude", provenance_fields=(field,))
+    )
+    path = tmp_path / "out.jsonl"
+    write_records(path, data.records, adapter="dabstep", adapter_version="1", notes=data.notes)
+    text = "\n".join(
+        [repr(data), repr(report), path.read_text(), report.to_json(), report.to_markdown()]
+    )
+    leaked = PLANTED in text or payload in text  # never asserted on the text itself
+    assert not leaked, "the planted credential reached an output"
+    by_arm = {r.arm: r for r in data.records}
+    assert by_arm["contract"].provenance[field] == "<unrecognised>"
+    assert by_arm["schema_only"].provenance[field] != "<unrecognised>"
+    assert any(field in n and "<unrecognised>" in n for n in data.notes)

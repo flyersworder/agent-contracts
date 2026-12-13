@@ -63,6 +63,14 @@ def _is_int(value: object) -> bool:
     return isinstance(value, int) and not isinstance(value, bool)
 
 
+def _check_str(value: object, name: str, *, optional: bool = False) -> None:
+    """The loader reads these fields as strings; reject anything it would reject."""
+    if optional and value is None:
+        return
+    if not isinstance(value, str):
+        raise ValueError(f"{name} must be a str, got {type(value).__name__}")
+
+
 def _check_count(value: object, name: str) -> None:
     if not _is_int(value) or value < 0:  # type: ignore[operator]
         raise ValueError(f"{name} must be a non-negative int, got {value!r}")
@@ -140,6 +148,10 @@ class Derivation:
     benchmark_revision: str | None = None
 
     def __post_init__(self) -> None:
+        _check_str(self.adapter, "derivation adapter")
+        _check_str(self.formula, "derivation formula")
+        _check_str(self.harness_version, "derivation harness_version", optional=True)
+        _check_str(self.benchmark_revision, "derivation benchmark_revision", optional=True)
         _set(self, "inputs", _freeze(self.inputs))
 
 
@@ -176,6 +188,12 @@ class DerivedEvidence:
     population: str
     evidence: str
     checked: bool
+
+    def __post_init__(self) -> None:
+        for name in ("method", "calibration", "population", "evidence"):
+            _check_str(getattr(self, name), f"derived evidence {name}")
+        if not isinstance(self.checked, bool):
+            raise ValueError("derived evidence checked must be a bool")
 
     def complete(self) -> bool:
         return (
@@ -254,6 +272,10 @@ class Stop:
     source_event: str
 
     def __post_init__(self) -> None:
+        _check_str(self.dimension, "stop dimension")
+        _check_str(self.phase, "stop phase")
+        _check_str(self.node, "stop node")
+        _check_str(self.source_event, "stop source_event")
         if self.dimension != "unknown" and not is_dimension(self.dimension):
             raise ValueError(f"unknown stop dimension {self.dimension!r}")
         if self.phase not in PHASES:
@@ -403,6 +425,16 @@ class RunRecord:
             raise ValueError(f"graph must be a GraphSpec or None, got {type(self.graph).__name__}")
         if not isinstance(self.repeat, str):
             raise ValueError(f"repeat must be a str, got {self.repeat!r}")
+        for name in ("run_id", "comparison", "arm", "task_id", "source"):
+            _check_str(getattr(self, name), name)
+        if not isinstance(self.provenance, Mapping):
+            raise ValueError("provenance must be a mapping of str to str")
+        for key, value in self.provenance.items():
+            if not isinstance(key, str) or not isinstance(value, str):
+                raise ValueError(
+                    "provenance must map str to str, got a "
+                    f"{type(key).__name__} -> {type(value).__name__} entry"
+                )
         if not _is_int(self.attempt) or self.attempt < 1:
             raise ValueError(f"attempt must be an int >= 1, got {self.attempt!r}")
         if self.score is not None:
@@ -428,8 +460,15 @@ class IngestionIssue:
     node: str | None = None  # None = every node; else only that node's checks
 
     def __post_init__(self) -> None:
+        _check_str(self.source, "issue source")
+        _check_str(self.message, "issue message")
+        _check_str(self.node, "issue node", optional=True)
         dims: Iterable[str] = self.dimensions
-        _set(self, "dimensions", frozenset(dims))
+        frozen = frozenset(dims)
+        for dim in frozen:
+            if not isinstance(dim, str) or not is_dimension(dim):
+                raise ValueError(f"issue dimension {dim!r} is not a dimension name")
+        _set(self, "dimensions", frozen)
 
 
 @dataclass(frozen=True, kw_only=True)

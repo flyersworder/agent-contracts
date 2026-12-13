@@ -114,3 +114,40 @@ def test_colliding_canonical_keys_raise() -> None:
 
     with pytest.raises(TypeError, match="same canonical form"):
         canonical({E.X: 1, "k": 2})
+
+
+# ---------------------------------------------------------------- fix wave item 8
+
+
+def test_inputs_digest_covers_issues() -> None:
+    from agent_contracts.certification.canonical import inputs_digest
+    from agent_contracts.certification.model import IngestionIssue
+
+    a = make_record(task_id="t1")
+    b = make_record(task_id="t2")
+    attributed = IngestionIssue(source="s", message="m", key=a.key, dimensions={"tokens"})
+    loose = IngestionIssue(source="s", message="unparsed line")
+    both = inputs_digest([a, b], [attributed, loose])
+    assert both == inputs_digest([b, a], [loose, attributed])  # order-independent
+    assert both != inputs_digest([a, b], [attributed])  # unattributable ones count
+    assert both != inputs_digest([a, b], [loose])
+    assert inputs_digest([a, b], []) != records_digest([a, b])  # a distinct identity
+    assert records_digest([a, b]) == records_digest([b, a])  # records-only meaning kept
+
+
+def test_report_digest_changes_when_an_issue_is_removed() -> None:
+    from agent_contracts.certification.canonical import inputs_digest
+    from agent_contracts.certification.model import IngestionIssue, IngestionResult
+    from agent_contracts.certification.population import CertificationConfig, certify_runs
+
+    rec = make_record()
+    iss = IngestionIssue(source="s", message="m", key=rec.key, dimensions={"tokens"})
+    cfg = CertificationConfig(attempt="last", missing="exclude")
+    with_issue = certify_runs(
+        IngestionResult(records=(rec,), issues=(iss,), source_counts={}, adapters={}), cfg
+    )
+    without = certify_runs(
+        IngestionResult(records=(rec,), issues=(), source_counts={}, adapters={}), cfg
+    )
+    assert with_issue.digest != without.digest
+    assert with_issue.digest == inputs_digest([rec], [iss])

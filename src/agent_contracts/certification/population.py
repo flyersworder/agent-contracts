@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from fractions import Fraction
 from typing import TYPE_CHECKING, Literal
 
-from agent_contracts.certification.canonical import records_digest
+from agent_contracts.certification.canonical import inputs_digest
 from agent_contracts.certification.checks import RunCertificate, certify_run
 from agent_contracts.certification.model import (
     IngestionError,
@@ -277,7 +277,13 @@ def certify_runs(data: IngestionResult, config: CertificationConfig) -> Certific
         adapters=data.adapters,
         config=config,
         effective_time_tolerance_s=tolerance,
-        digest=records_digest(data.records),
+        # Every issue the certification used: the inputs (unattributable ones
+        # included) plus the graph issues derived from the records, exactly as
+        # the JSON report carries them, so a report rebuilt from its JSON
+        # recomputes the same digest.
+        digest=inputs_digest(
+            data.records, [i for c in certificates for i in c.issues] + unattributable
+        ),
         population=pops,
         notes=tuple(notes),
         recommended_time_tolerance_s=data.recommended_time_tolerance_s,

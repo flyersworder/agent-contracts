@@ -194,10 +194,12 @@ Graphs:
   record, `inputs` is free-form: an int stays an int, a float stays a float
   and a string stays a string. R7 compares applied and standard inputs, so
   `1` versus `1.0` is a real difference.
-- **The digest cannot tell `9.0` from `"9.0"`.** `records_digest` uses the
+- **The digest cannot tell `9.0` from `"9.0"`.** `records_digest` (records
+  only) and `inputs_digest` (records plus issues, the report's digest) use the
   canonical form, which renders both the same way, so the digest is an input
-  identity check, not a type check. Re-computation, not the digest, verifies a
-  report.
+  identity check, not a type check. The report's digest covers every issue the
+  certification used, unattributable ones included. Re-computation, not the
+  digest, verifies a report.
 - **Graphs.** A record may carry a static `graph`:
   `{"nodes": [...], "edges": [[source, target, allocation], ...],
   "consumption": {node: consumption}, "node_limits": {...}, "history": [...]}`.
