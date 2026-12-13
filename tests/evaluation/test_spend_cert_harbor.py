@@ -25,6 +25,7 @@ from agent_contracts.certification import (
     IngestionError,
     StopStatus,
     certify_runs,
+    compare_arms,
 )
 from evaluation.spend_certification import tbench_report
 from evaluation.spend_certification.adapters import harbor
@@ -334,6 +335,26 @@ def test_tolerance_reaches_certification(tmp_path: Path) -> None:
     assert report.effective_time_tolerance_s == 60.0
 
 
+def test_c5_harbor_tolerance(tmp_path: Path) -> None:
+    # C5 "standard": the 60 s tolerance applies, so 960 s stays solved and 960.5 s fails.
+    for arm in ("sub-a", "sub-b"):
+        for i, sec in enumerate((100.0, 960.0, 960.5)):
+            write_trial(
+                tmp_path,
+                arm=arm,
+                trial=f"t{i}",
+                task=f"terminal-bench/alpha{i}",
+                agent_sec=sec if arm == "sub-a" else 100.0,
+            )
+    tmo = timeouts(alpha0=900.0, alpha1=900.0, alpha2=900.0)
+    report = compare_arms(load(tmp_path, tmo), cfg())
+    std = report.c5["standard"]
+    assert report.c5["original"].scores == {"sub-a": 1.0, "sub-b": 1.0}
+    assert std.scores["sub-a"] == pytest.approx(2 / 3)
+    assert std.scores["sub-b"] == pytest.approx(1.0)
+    assert std.n_rescored == {"sub-a": 1, "sub-b": 0}
+
+
 def test_nine_x_trial(tmp_path: Path) -> None:
     write_trial(tmp_path, cfg={"agent_timeout_multiplier": 9.0}, agent_sec=4000.0)
     (cert,) = certify_runs(load(tmp_path), cfg()).certificates
@@ -535,6 +556,14 @@ def test_full_tbench() -> None:
 
     pilot = one_arm("pilot-real")
     assert len(pilot) == 445
+    comparison = compare_arms(data, harbor.config(attempt="last", missing="exclude"))
+    pilot_arm = pilot[0].record.arm
+    print(
+        "C5 standard pilot-real:",
+        comparison.c5["standard"].scores.get(pilot_arm),
+        "rank",
+        comparison.c5["standard"].ranks.get(pilot_arm),
+    )
     assert all(any(f.check == "R7" for f in c.findings) for c in pilot)
     pilot_excesses = [e for c in pilot for e in c.excesses if e.dimension == "time_s"]
     print(
