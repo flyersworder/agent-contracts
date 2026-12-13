@@ -191,7 +191,7 @@ def test_record_mapping(tmp_path: Path) -> None:
     assert r.consumption.tokens == 1500 and r.consumption.cost_usd == 0.25
     assert r.score == 1.0
     assert data.recommended_time_tolerance_s == 60.0
-    assert any("trial.py" in n for n in data.notes)
+    assert any(harbor.HARBOR_SOURCE[1] in n for n in data.notes)
     assert r.grant.derivation.harness_version == "unrecorded"
     assert r.grant.derivation.benchmark_revision == COMMIT
     assert set(r.grant.derivation.inputs) == {
