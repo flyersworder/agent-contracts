@@ -1,0 +1,409 @@
+"""Harbor (Terminal-Bench 2.0) adapter for spend certification.
+
+Reads trial directories ``<data_dir>/<submission>/<job>/<trial>/result.json``
+(and the optional sibling ``config.json``) and returns an ``IngestionResult``.
+
+The applied time grant follows Harbor's own formula in ``Trial.__init__``
+(``trial.py`` lines 110-117 of the Harbor source read for this adapter; the
+trials do not record the Harbor version, so the derivation says ``unrecorded``
+and the result carries a note)::
+
+    min(override or base, max or inf) * (agent_timeout_multiplier
+                                         if agent_timeout_multiplier is not None
+                                         else timeout_multiplier)
+
+Harbor uses Python ``or``, so a 0 override or a 0 cap falls back to the base or
+to no cap. The archived pilot reader (``tbench_report.py``) tests ``is not None``
+instead; the two differ only on zeros.
+
+Security: ``result.json`` and ``config.json`` embed an ``agent.env`` mapping that
+holds credentials. This module reads WHITELISTED fields only, by name. It never
+iterates a config mapping, and never copies one into a record, an issue, a
+derivation or a note.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+from collections import defaultdict
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+from agent_contracts.certification import (
+    Bound,
+    CertificationConfig,
+    Consumption,
+    Derivation,
+    Grant,
+    IngestionError,
+    IngestionIssue,
+    IngestionResult,
+    Limit,
+    RecordKey,
+    RunRecord,
+    Stop,
+    StopStatus,
+    as_count,
+)
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+HARBOR_ADAPTER = ("harbor", "1")
+TIME_TOLERANCE_S = 60.0
+# terminal-bench 2.0 commit the pilot ran against (from its timeouts file).
+TESTED_REVISIONS: frozenset[str] = frozenset({"69671fbaac6d67a7ef0dfec016cc38a64ef7a77c"})
+
+_FORMULA = (
+    "min(override_timeout_sec or base, max_timeout_sec or inf) * "
+    "(agent_timeout_multiplier if agent_timeout_multiplier is not None "
+    "else timeout_multiplier)"
+)
+_STANDARD_FORMULA = (
+    "standard grant = the task's base agent timeout (multiplier 1, no override, no cap)"
+)
+_UNBOUNDED = ("tokens", "cost_usd", "tool_invocations", "iterations")
+_STOP_PHASE = {
+    "AgentTimeoutError": "agent",
+    "VerifierTimeoutError": "verifier",
+    "AgentSetupTimeoutError": "setup",
+    "EnvironmentStartTimeoutError": "setup",
+}
+
+
+def config(**fields: Any) -> CertificationConfig:
+    return CertificationConfig(time_tolerance_s=TIME_TOLERANCE_S, **fields)
+
+
+def harbor_timeout(base: float, cfg: Mapping[str, Any]) -> float:
+    """Harbor's applied agent timeout; ``cfg`` is a flat mapping of the four inputs."""
+    override = cfg.get("override_timeout_sec")
+    cap = cfg.get("max_timeout_sec")
+    limit = min(override or base, cap or math.inf)
+    agent_mult = cfg.get("agent_timeout_multiplier")
+    mult = agent_mult if agent_mult is not None else cfg.get("timeout_multiplier", 1.0)
+    return limit * mult  # type: ignore[no-any-return]
+
+
+def _task_key(name: str) -> str:
+    return name.removeprefix("terminal-bench/").replace(".", "-")
+
+
+def _number(value: Any, name: str, *, allow_none: bool = True) -> float | None:
+    if value is None and allow_none:
+        return None
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        raise IngestionError(f"{name}: not a finite number")
+    if value < 0:
+        raise IngestionError(f"{name}: negative")
+    return value
+
+
+def _cost(value: Any) -> float | None:
+    """Reported cost; non-positive means not recorded, as in the pilot."""
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        raise IngestionError("cost_usd: not a finite number")
+    return float(value) if value > 0 else None
+
+
+def _timeouts_by_key(timeouts: Mapping[str, Any]) -> tuple[str, dict[str, float]]:
+    commit = timeouts.get("commit")
+    if not isinstance(commit, str) or not commit:
+        raise IngestionError("timeouts file records no benchmark 'commit'")
+    tasks = timeouts.get("tasks")
+    if not isinstance(tasks, dict):
+        raise IngestionError("timeouts file has no 'tasks' mapping")
+    out: dict[str, float] = {}
+    for name in tasks:
+        key = _task_key(name)
+        if key in out:
+            raise IngestionError(f"two task names normalise to {key!r}")
+        entry = tasks[name]
+        base = entry.get("agent_timeout_sec") if isinstance(entry, dict) else None
+        if isinstance(base, bool) or not isinstance(base, (int, float)) or not base > 0:
+            raise IngestionError(f"task {name!r}: no positive agent_timeout_sec")
+        out[key] = base
+    return commit, out
+
+
+def _parse_ts(value: Any) -> datetime | None:
+    if not isinstance(value, str):
+        return None
+    try:
+        ts = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return ts if ts.tzinfo is not None else None
+
+
+def _elapsed(span: Any) -> tuple[float | None, str | None]:
+    """(seconds, problem). Missing timing is not a problem; bad timing is."""
+    if not isinstance(span, dict) or not span.get("started_at") or not span.get("finished_at"):
+        return None, None
+    start = _parse_ts(span["started_at"])
+    end = _parse_ts(span["finished_at"])
+    if start is None or end is None:
+        return None, "agent_execution timestamps are naive or unparseable"
+    seconds = (end - start).total_seconds()
+    if seconds < 0:
+        return None, "agent_execution finished before it started"
+    return seconds, None
+
+
+def _whitelist(cfg: Any) -> dict[str, Any]:
+    """The four timeout inputs, read by name from a Harbor config mapping."""
+    cfg = cfg if isinstance(cfg, dict) else {}
+    agent = cfg.get("agent")
+    agent = agent if isinstance(agent, dict) else {}
+    return {
+        "timeout_multiplier": cfg.get("timeout_multiplier"),
+        "agent_timeout_multiplier": cfg.get("agent_timeout_multiplier"),
+        "override_timeout_sec": agent.get("override_timeout_sec"),
+        "max_timeout_sec": agent.get("max_timeout_sec"),
+    }
+
+
+def _grant(base: float, inputs: dict[str, Any], commit: str, version: str) -> Grant:
+    applied = harbor_timeout(base, inputs)
+    if not applied > 0:
+        raise IngestionError(f"non-positive applied timeout grant ({applied!r}) on a trial")
+    return Grant(
+        limits={
+            **{d: Limit(bound=Bound.UNBOUNDED) for d in _UNBOUNDED},
+            "time_s": Limit(bound=Bound.FINITE, value=applied),
+        },
+        phase={"time_s": "agent"},
+        derivation=Derivation(
+            adapter="harbor",
+            formula=_FORMULA,
+            inputs={**inputs, "base": base},
+            harness_version=version,
+            benchmark_revision=commit,
+        ),
+    )
+
+
+def _standard(base: float, commit: str, version: str) -> Grant:
+    return Grant(
+        limits={
+            **{d: Limit(bound=Bound.UNBOUNDED) for d in _UNBOUNDED},
+            "time_s": Limit(bound=Bound.FINITE, value=base),
+        },
+        phase={"time_s": "agent"},
+        derivation=Derivation(
+            adapter="harbor",
+            formula=_STANDARD_FORMULA,
+            inputs={
+                "timeout_multiplier": 1.0,
+                "agent_timeout_multiplier": None,
+                "override_timeout_sec": None,
+                "max_timeout_sec": None,
+                "base": base,
+            },
+            harness_version=version,
+            benchmark_revision=commit,
+        ),
+    )
+
+
+def _read_json(path: Path) -> Any:
+    return json.loads(path.read_text())
+
+
+def load(
+    data_dir: Path,
+    timeouts: Mapping[str, Any],
+    *,
+    model: str,
+    allow_untested: bool = False,
+) -> IngestionResult:
+    commit, bases = _timeouts_by_key(timeouts)
+    notes: list[str] = []
+    if commit not in TESTED_REVISIONS:
+        if not allow_untested:
+            raise IngestionError(
+                f"benchmark revision {commit!r} is outside the tested set; pass allow_untested=True"
+            )
+        notes.append(f"benchmark revision {commit} is outside the tested revisions (allowed)")
+
+    comparison = f"terminal-bench-2.0/{model}"
+    raw: list[tuple[str, str, str, datetime, str, dict[str, Any]]] = []
+    unattributable: list[IngestionIssue] = []
+    skipped_job = 0
+    unreadable = 0
+    for sub in sorted(p for p in data_dir.iterdir() if p.is_dir()):
+        for path in sorted(sub.glob("*/*/result.json")):
+            rel = path.relative_to(data_dir).as_posix()
+            try:
+                r = _read_json(path)
+            except (OSError, ValueError) as exc:
+                unreadable += 1
+                unattributable.append(
+                    IngestionIssue(
+                        source=f"harbor:{rel}",
+                        message=f"unreadable result.json: {type(exc).__name__}",
+                    )
+                )
+                continue
+            if not isinstance(r, dict) or "task_name" not in r:
+                skipped_job += 1
+                continue
+            raw.append((sub.name, rel, _task_key(str(r["task_name"])), _order_ts(r), str(path), r))
+
+    ranks: dict[tuple[str, str], list[tuple[datetime, str]]] = defaultdict(list)
+    for arm, rel, task, ts, _p, _r in raw:
+        ranks[(arm, task)].append((ts, rel))
+    for lst in ranks.values():
+        lst.sort()
+
+    records: list[RunRecord] = []
+    issues: list[IngestionIssue] = list(unattributable)
+    version_seen: set[str] = set()
+    for arm, rel, task, ts, path_s, r in raw:
+        if task not in bases:
+            raise IngestionError(f"trial task {task!r} has no entry in the timeouts file")
+        base = bases[task]
+        repeat = str(1 + ranks[(arm, task)].index((ts, rel)))
+        version = r.get("harbor_version")
+        version = version if isinstance(version, str) and version else "unrecorded"
+        version_seen.add(version)
+
+        wl = _whitelist(r.get("config"))
+        inputs = {name: _number(value, name) for name, value in wl.items()}
+        if inputs["timeout_multiplier"] is None:
+            inputs["timeout_multiplier"] = 1.0
+        grant = _grant(base, inputs, commit, version)
+
+        ar = r.get("agent_result")
+        ar = ar if isinstance(ar, dict) else {}
+        n_in = as_count(ar.get("n_input_tokens"), field="n_input_tokens")
+        n_out = as_count(ar.get("n_output_tokens"), field="n_output_tokens")
+        tokens = n_in + n_out if n_in is not None and n_out is not None and n_out > 0 else None
+        cost = _cost(ar.get("cost_usd"))
+        elapsed, problem = _elapsed(r.get("agent_execution"))
+
+        exc = r.get("exception_info")
+        exc_type = exc.get("exception_type") if isinstance(exc, dict) else None
+        exc_type = exc_type if isinstance(exc_type, str) else None
+        stops: tuple[Stop, ...] = ()
+        if exc_type in _STOP_PHASE:
+            stops = (Stop(dimension="time_s", phase=_STOP_PHASE[exc_type], source_event=exc_type),)
+
+        vr = r.get("verifier_result")
+        rewards = vr.get("rewards") if isinstance(vr, dict) else None
+        reward = rewards.get("reward") if isinstance(rewards, dict) else None
+        score = _number(reward, "reward")
+
+        key = RecordKey(comparison, arm, task, repeat, 1)
+        source = f"harbor:{rel}"
+        record = RunRecord(
+            run_id=rel.removesuffix("/result.json"),
+            comparison=comparison,
+            arm=arm,
+            task_id=task,
+            repeat=repeat,
+            attempt=1,
+            grant=grant,
+            standard_grant=_standard(base, commit, version),
+            consumption=Consumption(tokens=tokens, cost_usd=cost, elapsed_s=elapsed),
+            score=None if score is None else float(score),
+            stops=stops,
+            stop_status=StopStatus.OBSERVED,
+            provenance={"exception_type": exc_type} if exc_type else {},
+            source=source,
+        )
+        records.append(record)
+        if problem:
+            issues.append(
+                IngestionIssue(
+                    source=source, message=problem, key=key, dimensions=frozenset({"time_s"})
+                )
+            )
+        sibling = Path(path_s).with_name("config.json")
+        if sibling.exists():
+            diff = _sibling_differs(sibling, wl)
+            if diff:
+                issues.append(
+                    IngestionIssue(
+                        source=source, message=diff, key=key, dimensions=frozenset({"time_s"})
+                    )
+                )
+
+    if "unrecorded" in version_seen:
+        notes.append(
+            "Harbor version is not recorded in the trials; the timeout formula was read from "
+            "Harbor trial.py (lines 110-117) at the commit cited in the adapter docstring"
+        )
+    return IngestionResult(
+        records=tuple(records),
+        issues=tuple(issues),
+        source_counts={
+            "trial_files": len(raw),
+            "skipped_job_files": skipped_job,
+            "unreadable_files": unreadable,
+        },
+        adapters={HARBOR_ADAPTER[0]: HARBOR_ADAPTER[1]},
+        recommended_time_tolerance_s=TIME_TOLERANCE_S,
+        notes=tuple(notes),
+    )
+
+
+def _order_ts(r: dict[str, Any]) -> datetime:
+    ts = _parse_ts(r.get("started_at"))
+    if ts is None:
+        raw = r.get("started_at")
+        if isinstance(raw, str):
+            try:
+                ts = datetime.fromisoformat(raw.replace("Z", "+00:00")).replace(tzinfo=UTC)
+            except ValueError:
+                ts = None
+    return ts or datetime.min.replace(tzinfo=UTC)
+
+
+def _sibling_differs(path: Path, embedded: dict[str, Any]) -> str | None:
+    try:
+        other = _whitelist(_read_json(path))
+    except (OSError, ValueError):
+        return "sibling config.json is unreadable"
+    names = [k for k in embedded if embedded[k] != other[k]]
+    if not names:
+        return None
+    return "sibling config.json differs from the embedded config on: " + ", ".join(names)
+
+
+def legacy(data: IngestionResult) -> dict[str, dict[str, int]]:
+    """The pilot's per-arm predicates, from the adapter's records.
+
+    ``trials``, ``solved`` (reward >= 1.0), ``overran_unstopped`` (agent phase
+    beyond the pilot's grant plus 60 s, no timeout exception) and
+    ``beyond_standard`` (beyond the task's base timeout plus 60 s, no timeout).
+    The pilot's grant uses ``is not None``, recomputed here from the derivation
+    inputs, so zeros behave as in the pilot.
+    """
+    out: dict[str, dict[str, int]] = {}
+    for rec in data.records:
+        row = out.setdefault(
+            rec.arm, {"trials": 0, "solved": 0, "overran_unstopped": 0, "beyond_standard": 0}
+        )
+        inp = rec.grant.derivation.inputs
+        base = inp["base"]
+        override, cap = inp["override_timeout_sec"], inp["max_timeout_sec"]
+        mult = inp["agent_timeout_multiplier"]
+        if mult is None:
+            mult = inp["timeout_multiplier"]
+        limit = override if override is not None else base
+        if cap is not None:
+            limit = min(limit, cap)
+        grant = limit * mult
+        timed_out = "Timeout" in rec.provenance.get("exception_type", "")
+        sec = rec.consumption.elapsed_s
+        row["trials"] += 1
+        row["solved"] += int(rec.score is not None and rec.score >= 1.0)
+        if sec is not None and not timed_out:
+            row["overran_unstopped"] += int(sec > grant + TIME_TOLERANCE_S)
+            row["beyond_standard"] += int(sec > base + TIME_TOLERANCE_S)
+    return out
