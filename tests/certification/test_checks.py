@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import dataclasses
+import math
 import random
 
 import pytest
@@ -438,3 +439,59 @@ def test_seeded_mutation(seed: int) -> None:
     over = {"cost_usd": limit + 2e-9, "time_s": limit + tol + 0.5}.get(dim, limit + 1)
     assert certify_run(build(at), time_tolerance_s=tol).verdict is Verdict.CERTIFIED  # type: ignore[arg-type]
     assert certify_run(build(over), time_tolerance_s=tol).verdict is Verdict.VIOLATED  # type: ignore[arg-type]
+
+
+def test_boundary_sum_predicate_certified() -> None:
+    rec = make_record(grant=make_grant(time_s=0.1), consumption=full(elapsed_s=0.1 + 0.2))
+    assert certify_run(rec, time_tolerance_s=0.2).verdict is Verdict.CERTIFIED
+
+
+def test_boundary_nextafter_violated() -> None:
+    rec = make_record(
+        grant=make_grant(time_s=24.04),
+        consumption=full(elapsed_s=math.nextafter(24.04 + 84.0, math.inf)),
+    )
+    assert certify_run(rec, time_tolerance_s=84.0).verdict is Verdict.VIOLATED
+
+
+def test_r6_floor_says_at_least() -> None:
+    rec = make_record(
+        consumption=full(
+            tool_invocations=16,
+            requested_tool_calls=205,
+            lower_bound=frozenset({"tool_invocations"}),
+        )
+    )
+    (f,) = findings(certify_run(rec), "R6")
+    assert "at least 16 executed" in f.evidence
+
+
+def test_r7_absent_tool_key_equals_unbounded() -> None:
+    def grant(extra: dict[str, Limit]) -> Grant:
+        g = make_grant()
+        return dataclasses.replace(g, limits={**g.limits, **extra})
+
+    applied = grant({"tool:web": Limit(bound=Bound.UNBOUNDED)})
+    cert = certify_run(make_record(grant=applied, standard_grant=make_grant()))
+    assert findings(cert, "R7") == []
+    finite = grant({"tool:web": Limit(bound=Bound.FINITE, value=3)})
+    cert2 = certify_run(make_record(grant=finite, standard_grant=make_grant()))
+    assert len(findings(cert2, "R7")) == 1
+
+
+def test_time_reason_ingestion_issue_first() -> None:
+    bad = DerivedEvidence(method="m", calibration="", population="p", evidence="e", checked=True)
+    rec = make_record(consumption=full(elapsed_s=None, derived={"time_s": bad}))
+    cert = certify_run(rec, issues=[issue(rec, dimensions=frozenset({"time_s"}))])
+    assert cert.unverifiable[("root", "time_s")] == "ingestion issue"
+    cert2 = certify_run(rec)
+    assert cert2.unverifiable[("root", "time_s")] == "derived without complete evidence"
+
+
+def test_issue_on_unbounded_dimension_has_a_reason() -> None:
+    limits = dict(make_grant().limits)
+    limits["tokens"] = Limit(bound=Bound.UNBOUNDED)
+    rec = make_record(grant=dataclasses.replace(make_grant(), limits=limits))
+    cert = certify_run(rec, issues=[issue(rec, dimensions=frozenset({"tokens"}))])
+    assert cert.verdict is Verdict.UNVERIFIABLE
+    assert cert.unverifiable[("root", "tokens")] == "ingestion issue"

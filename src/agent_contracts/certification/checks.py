@@ -141,6 +141,13 @@ def _limit_text(limit: Limit | None) -> str:
     return limit.bound.value
 
 
+def _effective(dim: str, limit: Limit | None) -> Limit | None:
+    """An omitted per-tool key means unconstrained, so it equals UNBOUNDED."""
+    if limit is None and dim.startswith(_TOOL):
+        return Limit(bound=Bound.UNBOUNDED)
+    return limit
+
+
 def _r7(record: RunRecord) -> Finding | None:
     std = record.standard_grant
     if std is None:
@@ -149,7 +156,7 @@ def _r7(record: RunRecord) -> Finding | None:
     dims = [
         d
         for d in sorted(set(applied.limits) | set(std.limits))
-        if applied.limits.get(d) != std.limits.get(d)
+        if _effective(d, applied.limits.get(d)) != _effective(d, std.limits.get(d))
     ]
     if not dims:
         return None
@@ -244,18 +251,19 @@ def _time_check(
     ev = cons.derived.get(_TIME)
     incomplete = ev is not None and not ev.complete()
     is_floor = _TIME in cons.lower_bound
-    if elapsed is None:
-        unverifiable[key] = "not recorded"
-        return
-    if incomplete:
-        unverifiable[key] = "derived without complete evidence"
-        return
-    if skipped and not is_floor:
-        unverifiable[key] = "ingestion issue"
+    if elapsed is None or incomplete or (skipped and not is_floor):
+        if skipped:
+            unverifiable[key] = "ingestion issue"
+        elif incomplete:
+            unverifiable[key] = "derived without complete evidence"
+        else:
+            unverifiable[key] = "not recorded"
         return
     raw = elapsed - lim.value
     beyond = raw - tolerance
-    if beyond > 0:
+    # The verdict uses the spec's predicate on the sum, not on the difference:
+    # the two round differently at the boundary.
+    if elapsed > lim.value + tolerance:
         excesses.append(
             Excess(
                 node=_ROOT,
@@ -356,6 +364,7 @@ def certify_run(
                 severity="info",
                 evidence=(
                     f"{fmt(cons.requested_tool_calls)} tool calls requested, "
+                    f"{'at least ' if 'tool_invocations' in cons.lower_bound else ''}"
                     f"{fmt(cons.tool_invocations)} executed (cap {_limit_text(cap)})"
                 ),
                 dimension="tool_invocations",
@@ -377,6 +386,13 @@ def certify_run(
                     dimension=dim,
                 )
             )
+
+    excess_keys = {(e.node, e.dimension) for e in excesses}
+    for iss in mine:
+        for dim in iss.dimensions or every:
+            target = (iss.node or _ROOT, dim)
+            if target not in excess_keys and target not in unverifiable:
+                unverifiable[target] = "ingestion issue"
 
     violated = bool(excesses)
     if not violated and not checked:
