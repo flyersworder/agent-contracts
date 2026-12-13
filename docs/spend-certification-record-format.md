@@ -108,12 +108,72 @@ NOT RECORDED, never zero.
 | `dimensions` | list of dimension names | no | Which dimensions are unverifiable. Empty with a key means every dimension. |
 | `node` | string or null | no | Restricts the issue to one graph node. Null means every node. |
 
+## Constraints the loader enforces
+
+A file that follows the tables above can still fail to load. Each of these
+raises `IngestionError` naming the line and field (a test writes one record
+breaking each and asserts the failure). Unless noted, they apply to a graph
+node's consumption as well.
+
+Numbers and counts:
+
+- A count (`tokens`, `tool_invocations`, `iterations`, `requested_tool_calls`,
+  `per_tool` values, `attempt`) is a non-negative integer. A boolean, a
+  negative, or a fractional number is rejected; an integral float such as `5.0`
+  is read as `5`. `attempt` is at least 1.
+- A float (`cost_usd`, `elapsed_s`, `score`, limit values,
+  `recommended_time_tolerance_s`) is finite and non-negative. Non-finite
+  numbers and booleans are rejected.
+- A finite limit on a count dimension (`tokens`, `tool_invocations`,
+  `iterations`, and every `tool:<name>`) must be an integer: `1000` loads,
+  `1000.0` fails. `cost_usd` and `time_s` limits may be floats.
+- A `finite` limit needs a `value`; any other bound must not carry one.
+
+Grants and stops:
+
+- `limits` needs all five scalar keys; any key that is neither one of them nor
+  `tool:<name>` (with a non-empty name) is rejected. A grant's `phase` map
+  takes the same dimension names and values `agent`, `setup` or `verifier`.
+- A stop's `dimension` is a limit key or `unknown`; its `phase` is `agent`,
+  `setup` or `verifier`.
+- `stop_status: "not_reported"` requires `stops` to be empty.
+- `repeat` is a string, not a number.
+
+Per-tool consumption:
+
+- `per_tool` keys are bare tool names (`bash`, not `tool:bash`), non-empty.
+- `per_tool` with the default `per_tool_coverage` (`absent`) is rejected: set
+  `partial` or `exhaustive` whenever `per_tool` is present.
+- `per_tool` may not sum above an exact `tool_invocations`.
+- `exhaustive` coverage must sum to `tool_invocations` exactly (when that is
+  recorded and not a floor).
+- Any `lower_bound` entry caps coverage at `partial`: `exhaustive` with a floor
+  is rejected.
+- Each `lower_bound` entry must be a known dimension and have a recorded value
+  behind it: `tokens`, `cost_usd`, `tool_invocations`, `iterations`, `time_s`
+  (read from `elapsed_s`), or `tool:<name>` with `<name>` present in `per_tool`.
+- `derived` keys must be known dimensions.
+
+Graphs:
+
+- Edge allocations and `node_limits` may use only `tokens`, `cost_usd`,
+  `tool_invocations`, `iterations` or `tool:<name>`; `time_s` is rejected.
+  Counts are integers, cost is a finite non-negative number.
+- `nodes` are non-empty strings, unique, and must not include `"root"`.
+- Each edge is a `[source, target, allocation]` triple whose endpoints are
+  `root` or a declared node.
+- `consumption` and `node_limits` may name only `root` or declared nodes.
+- `history` events are non-empty strings.
+
 ## Loading rules
 
 - **Unparseable line.** A line that is not valid JSON (truncated, corrupt
   bytes) becomes an unattributable issue with its `file:line` source, is
-  counted in `source_counts["unparsed"]`, and marks the comparison's coverage
-  incomplete. The line's content is never echoed into the issue.
+  counted in `source_counts["unparsed"]`, and sets the report-wide
+  `coverage_complete` to false. The line's content is never echoed into the issue.
+- **`source_counts`** carries four names: `lines` (non-blank lines after the
+  header), `records`, `issues` (issue lines) and `unparsed` (lines that were
+  not valid JSON).
 - **Fatal conditions** raise `IngestionError` naming the line and field path:
   an invalid or missing header (including a bad first line); unknown format or
   version; an unknown or missing field; an unknown `kind`; an invalid numeric
@@ -138,7 +198,8 @@ NOT RECORDED, never zero.
 - **Graphs.** A record may carry a static `graph`:
   `{"nodes": [...], "edges": [[source, target, allocation], ...],
   "consumption": {node: consumption}, "node_limits": {...}, "history": [...]}`.
-  `nodes` excludes `"root"`. Allocation counts are ints and cost is a number
+  `nodes` excludes `"root"`; `history` is a list of non-empty strings.
+  Allocation counts are ints and cost is a number
   or its `repr`; consumption per node takes the record's consumption form;
   decoding is strict and names the field path. Cycles and anything
   `DelegationGraph` would reject become per-run issues, and `history` events
