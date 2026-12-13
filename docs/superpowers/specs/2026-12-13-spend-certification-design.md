@@ -531,7 +531,8 @@ module's terms. A harness that does can write records directly:
 use JSONL with a header line (format name, version `"1"`, the writing adapter
 or harness and its version, the recommended time tolerance, notes) and one
 `record` or `issue` object per line, each in the canonical form the digest
-uses. Loading follows the Ingestion table: an unparseable line is
+uses, except free-form `derivation.inputs`, which keep JSON-native types (the
+digest cannot distinguish `9.0` from `"9.0"`). Loading follows the Ingestion table: an unparseable line is
 unattributable; non-finite literals, unknown or missing fields and invalid
 numerics are fatal; a record whose `grant.derivation.adapter` differs from the
 header's is fatal. The writer is responsible for the grant's derivation exactly

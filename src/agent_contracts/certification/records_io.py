@@ -11,8 +11,10 @@ Layout (UTF-8, one JSON object per line, written with sorted keys)::
 Encoding is :func:`canonical`, so floats travel as ``repr`` strings and the
 decoder, which knows each field's type, turns them back bit-exactly. Plain JSON
 numbers are accepted on input as well, so a file can be written by hand.
-Values inside ``derivation.inputs`` are free-form: a float there is encoded as
-its ``repr`` string and loads back as that string (the digest is unchanged).
+Except for the free-form ``derivation.inputs`` of a grant, which keep their
+JSON-native types (a float stays a JSON number, so ``9.0`` and ``"9.0"`` and
+``9`` round-trip as themselves). The digest cannot distinguish ``9.0`` from
+``"9.0"``: it uses :func:`canonical`, which renders both the same way.
 
 Decoding is strict: an unknown or missing required field is an
 :class:`IngestionError` naming the field. Loading never echoes a line's
@@ -25,6 +27,7 @@ import json
 import math
 import os
 from collections.abc import Iterable, Mapping, Sequence
+from enum import Enum
 from pathlib import Path
 from typing import NoReturn
 
@@ -45,6 +48,7 @@ from agent_contracts.certification.model import (
     Stop,
     StopStatus,
     as_count,
+    is_dimension,
 )
 
 RECORD_FORMAT = "agent-contracts/run-records"
@@ -100,6 +104,8 @@ def _num(value: object, where: str) -> int | float:
             number = float(value)
         except ValueError:
             _fail(where, "not a number")
+        if repr(number) != value:
+            _fail(where, "not the repr of a float")
     else:
         _fail(where, "not a number")
     try:
@@ -109,6 +115,40 @@ def _num(value: object, where: str) -> int | float:
     if not finite:
         _fail(where, "not a finite number")
     return number
+
+
+def _check_inputs(value: object, where: str) -> None:
+    """Reject non-finite numbers anywhere inside free-form derivation inputs."""
+    if isinstance(value, float) and not math.isfinite(value):
+        _fail(where, "not a finite number")
+    elif isinstance(value, Mapping):
+        for k, v in value.items():
+            _check_inputs(v, f"{where}.{k}")
+    elif isinstance(value, (list, tuple)):
+        for i, v in enumerate(value):
+            _check_inputs(v, f"{where}[{i}]")
+
+
+def _native(value: object, where: str) -> object:
+    """JSON-native rendering of free-form inputs: floats stay JSON numbers."""
+    if isinstance(value, Enum):
+        raise TypeError(f"{where}: enums cannot be rendered as JSON-native inputs")
+    if value is None or isinstance(value, (bool, int, str)):
+        return value
+    if isinstance(value, float):
+        if not math.isfinite(value):
+            raise TypeError(f"{where}: non-finite float {value!r}")
+        return value
+    if isinstance(value, Mapping):
+        out: dict[str, object] = {}
+        for k in sorted(value):
+            if not isinstance(k, str):
+                raise TypeError(f"{where}: mapping key of type {type(k).__name__}")
+            out[k] = _native(value[k], f"{where}.{k}")
+        return out
+    if isinstance(value, (list, tuple)):
+        return [_native(v, f"{where}[{i}]") for i, v in enumerate(value)]
+    raise TypeError(f"{where}: cannot render a {type(value).__name__}")
 
 
 def _opt_num(value: object, where: str) -> int | float | None:
@@ -148,10 +188,12 @@ def _derivation(data: object, where: str) -> Derivation:
     _check_fields(
         d, where, ("adapter", "formula"), ("inputs", "harness_version", "benchmark_revision")
     )
+    inputs = _obj(d.get("inputs", {}), f"{where}.inputs")
+    _check_inputs(inputs, f"{where}.inputs")
     return Derivation(
         adapter=_str(d["adapter"], f"{where}.adapter"),
         formula=_str(d["formula"], f"{where}.formula"),
-        inputs=_obj(d.get("inputs", {}), f"{where}.inputs"),
+        inputs=inputs,
         harness_version=_opt_str(d.get("harness_version"), f"{where}.harness_version"),
         benchmark_revision=_opt_str(d.get("benchmark_revision"), f"{where}.benchmark_revision"),
     )
@@ -265,6 +307,11 @@ def record_to_dict(record: RunRecord) -> dict[str, object]:
         raise TypeError("a record carrying a delegation graph cannot be serialised yet")
     out = canonical(record)
     assert isinstance(out, dict)
+    out["grant"]["derivation"]["inputs"] = _native(record.grant.derivation.inputs, "grant.inputs")
+    if record.standard_grant is not None:
+        out["standard_grant"]["derivation"]["inputs"] = _native(
+            record.standard_grant.derivation.inputs, "standard_grant.inputs"
+        )
     return out
 
 
@@ -294,7 +341,9 @@ def record_from_dict(data: Mapping[str, object]) -> RunRecord:
     stops = d.get("stops", [])
     if not isinstance(stops, (list, tuple)):
         _fail("record.stops", "expected a list")
-    attempt = _count(d.get("attempt", 1), "record.attempt")
+    attempt = _count(d["attempt"], "record.attempt") if "attempt" in d else 1
+    if attempt is None:
+        _fail("record.attempt", "expected a count")
     standard = d.get("standard_grant")
     try:
         return RunRecord(
@@ -303,7 +352,7 @@ def record_from_dict(data: Mapping[str, object]) -> RunRecord:
             arm=_str(d["arm"], "record.arm"),
             task_id=_str(d["task_id"], "record.task_id"),
             repeat=_str(d["repeat"], "record.repeat"),
-            attempt=1 if attempt is None else attempt,
+            attempt=attempt,
             grant=_grant(d["grant"], "record.grant"),
             standard_grant=None if standard is None else _grant(standard, "record.standard_grant"),
             consumption=_consumption(d["consumption"], "record.consumption"),
@@ -330,12 +379,16 @@ def issue_from_dict(data: Mapping[str, object]) -> IngestionIssue:
     d = _obj(data, where)
     _check_fields(d, where, ("source", "message"), ("key", "dimensions", "node"))
     key = d.get("key")
+    dimensions = _str_list(d.get("dimensions", []), "issue.dimensions")
+    for dim in dimensions:
+        if not is_dimension(dim):
+            _fail("issue.dimensions", "not a dimension name")
     try:
         return IngestionIssue(
             source=_str(d["source"], "issue.source"),
             message=_str(d["message"], "issue.message"),
             key=None if key is None else _key(key, "issue.key"),
-            dimensions=frozenset(_str_list(d.get("dimensions", []), "issue.dimensions")),
+            dimensions=frozenset(dimensions),
             node=_opt_str(d.get("node"), "issue.node"),
         )
     except IngestionError:
@@ -390,6 +443,15 @@ def write_records(
     os.replace(tmp, target)
 
 
+def _no_duplicates(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    out: dict[str, object] = {}
+    for k, v in pairs:
+        if k in out:
+            raise IngestionError(f"duplicate key {k!r}")
+        out[k] = v
+    return out
+
+
 def _reject_constant(name: str) -> NoReturn:
     raise IngestionError(f"non-finite literal {name}")
 
@@ -403,6 +465,8 @@ def _header(obj: Mapping[str, object], where: str) -> tuple[str, str, float, tup
     if obj["version"] != RECORD_FORMAT_VERSION:
         _fail(where, f"unsupported format version (expected {RECORD_FORMAT_VERSION!r})")
     tolerance = _num(obj.get("recommended_time_tolerance_s", 0.0), f"{where}.tolerance")
+    if tolerance < 0:
+        _fail(f"{where}.tolerance", "must be non-negative")
     return (
         _str(obj["adapter"], f"{where}.adapter"),
         _str(obj["adapter_version"], f"{where}.adapter_version"),
@@ -423,13 +487,18 @@ def load_records(path: str | os.PathLike[str]) -> IngestionResult:
     header: tuple[str, str, float, tuple[str, ...]] | None = None
     records: list[RunRecord] = []
     issues: list[IngestionIssue] = []
+    issue_lines: list[tuple[int, IngestionIssue]] = []
     n_lines = n_records = n_issues = n_unparsed = 0
     for number, raw in enumerate(raw_lines, start=1):
         if not raw.strip():
             continue
         where = f"{name}:{number}"
         try:
-            obj = json.loads(raw.decode("utf-8"), parse_constant=_reject_constant)
+            obj = json.loads(
+                raw.decode("utf-8"),
+                parse_constant=_reject_constant,
+                object_pairs_hook=_no_duplicates,
+            )
         except (json.JSONDecodeError, UnicodeDecodeError):
             if header is None:
                 raise IngestionError(f"{where}: the first line is not a valid header") from None
@@ -460,7 +529,9 @@ def load_records(path: str | os.PathLike[str]) -> IngestionResult:
                 n_records += 1
             elif kind == "issue":
                 _check_fields(obj, "line", ("kind", "issue"))
-                issues.append(issue_from_dict(_obj(obj["issue"], "issue")))
+                issue = issue_from_dict(_obj(obj["issue"], "issue"))
+                issues.append(issue)
+                issue_lines.append((number, issue))
                 n_issues += 1
             else:
                 _fail("line", "unknown kind")
@@ -468,6 +539,10 @@ def load_records(path: str | os.PathLike[str]) -> IngestionResult:
             raise IngestionError(f"{where}: {exc}") from None
     if header is None:
         raise IngestionError(f"{name}: no header line")
+    known = {r.key for r in records}
+    for number, issue in issue_lines:
+        if issue.key is not None and issue.key not in known:
+            raise IngestionError(f"{name}:{number}: issue names no loaded record")
     adapter, adapter_version, tolerance, notes = header
     return IngestionResult(
         records=tuple(records),

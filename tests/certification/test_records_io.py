@@ -12,7 +12,9 @@ from agent_contracts.certification import (
     CertificationConfig,
     Consumption,
     Coverage,
+    Derivation,
     DerivedEvidence,
+    Grant,
     IngestionError,
     IngestionIssue,
     IngestionResult,
@@ -287,6 +289,8 @@ def test_graph_not_supported_yet() -> None:
 def test_dict_roundtrip_and_constants() -> None:
     rec = _fixture_records()[0][3]
     assert record_from_dict(record_to_dict(rec)) == rec
+    rich = _inputs_record()
+    assert record_from_dict(record_to_dict(rich)) == rich
     issue = _fixture_records()[1][0]
     assert issue_from_dict(issue_to_dict(issue)) == issue
     bare = IngestionIssue(source="s", message="m")
@@ -314,5 +318,121 @@ def test_hand_written_minimal(tmp_path: Path) -> None:
     assert loaded.issues[0].key == loaded.records[0].key
     report = certify_runs(loaded, CFG)
     (cert,) = report.certificates
-    assert cert.verdict is not Verdict.VIOLATED
+    assert cert.verdict is Verdict.UNVERIFIABLE
+    assert dict(cert.unverifiable) == {("root", "tool_invocations"): "ingestion issue"}
+    assert {c[1] for c in cert.checked} == {"tokens", "cost_usd", "iterations", "time_s"}
+    assert [f.check for f in cert.findings] == ["R5"]
+    assert cert.issues == loaded.issues
     assert report.coverage_complete is True
+
+
+def _with_inputs(grant: Grant, **inputs: object) -> Grant:
+    d = grant.derivation
+    return Grant(
+        limits=grant.limits,
+        derivation=Derivation(adapter=d.adapter, formula=d.formula, inputs=inputs),
+    )
+
+
+def _inputs_record():
+    applied = _with_inputs(
+        make_grant(time_s=600), f=9.0, i=9, s="9.0", z=-0.0, nest={"a": [1.5, (2.0,)]}
+    )
+    standard = _with_inputs(make_grant(time_s=60), f=1.0, i=1, s="1.0", z=0.0)
+    return make_record(grant=applied, standard_grant=standard)
+
+
+def _r7(record) -> str:
+    report = certify_runs(_result([record]), CFG)
+    (finding,) = [f for f in report.certificates[0].findings if f.check == "R7"]
+    return finding.evidence
+
+
+def test_derivation_inputs_keep_json_types(tmp_path: Path) -> None:
+    rec = _inputs_record()
+    loaded = load_records(_write(tmp_path, [rec]))
+    assert loaded.records == (rec,)
+    got = loaded.records[0].grant.derivation.inputs
+    assert isinstance(got["f"], float) and isinstance(got["i"], int)
+    assert got["s"] == "9.0" and str(got["z"]) == "-0.0"
+    assert _r7(loaded.records[0]) == _r7(rec)
+    assert records_digest(loaded.records) == records_digest([rec])
+
+
+def test_int_one_vs_float_one_survives(tmp_path: Path) -> None:
+    applied = _with_inputs(make_grant(time_s=600), timeout_multiplier=1)
+    standard = _with_inputs(make_grant(time_s=60), timeout_multiplier=1.0)
+    rec = make_record(grant=applied, standard_grant=standard)
+    (back,) = load_records(_write(tmp_path, [rec])).records
+    assert back == rec
+    assert _r7(back) == _r7(rec)
+
+
+@pytest.mark.parametrize("bad", [float("nan"), float("inf"), {1, 2}, StopStatus.OBSERVED])
+def test_unencodable_inputs_raise(bad: object) -> None:
+    rec = make_record(grant=_with_inputs(make_grant(), x=bad))
+    with pytest.raises(TypeError):
+        record_to_dict(rec)
+
+
+def test_inputs_infinity_fatal_on_load(tmp_path: Path) -> None:
+    path = _write(tmp_path, [make_record(grant=_with_inputs(make_grant(), x=1.5))])
+    text = path.read_text().replace('"x": 1.5', '"x": 1e400')
+    assert "1e400" in text
+    path.write_text(text)
+    with pytest.raises(IngestionError, match=r":2.*x"):
+        load_records(path)
+
+
+def test_duplicate_key_fatal(tmp_path: Path) -> None:
+    path = _write(tmp_path, [make_record()])
+    text = path.read_text().replace('"arm": "a"', '"arm": "a", "arm": "b"')
+    path.write_text(text)
+    with pytest.raises(IngestionError, match=r":2.*arm"):
+        load_records(path)
+
+
+@pytest.mark.parametrize("s", ["1_0", " 1.0 ", "1", "0.10", "1e3"])
+def test_non_repr_float_string_fatal(tmp_path: Path, s: str) -> None:
+    path = _write(tmp_path, [make_record()])
+    lines = _lines(path)
+    lines[1]["record"]["consumption"]["cost_usd"] = s
+    _rewrite(path, lines)
+    with pytest.raises(IngestionError, match=r":2.*cost_usd"):
+        load_records(path)
+
+
+def test_attempt_null_fatal(tmp_path: Path) -> None:
+    path = _write(tmp_path, [make_record()])
+    lines = _lines(path)
+    lines[1]["record"]["attempt"] = None
+    _rewrite(path, lines)
+    with pytest.raises(IngestionError, match=r":2.*attempt"):
+        load_records(path)
+
+
+@pytest.mark.parametrize("bad", ["-1.0", "inf", "nan", -1, "x"])
+def test_header_tolerance_validated(tmp_path: Path, bad: object) -> None:
+    path = _write(tmp_path, [make_record()])
+    lines = _lines(path)
+    lines[0]["recommended_time_tolerance_s"] = bad
+    _rewrite(path, lines)
+    with pytest.raises(IngestionError, match=r":1.*tolerance"):
+        load_records(path)
+
+
+def test_issue_naming_no_record_fatal(tmp_path: Path) -> None:
+    ghost = IngestionIssue(source="s", message="m", key=RecordKey("cmp", "a", "nope", "0", 1))
+    path = _write(tmp_path, [make_record()], [ghost])
+    with pytest.raises(IngestionError, match=r":3"):
+        load_records(path)
+
+
+def test_issue_dimensions_validated() -> None:
+    good = issue_to_dict(IngestionIssue(source="s", message="m"))
+    good["dimensions"] = ["tokens", "tool:bash"]
+    assert issue_from_dict(good).dimensions == frozenset({"tokens", "tool:bash"})
+    for bad in ("bogus", "tool:", ""):
+        good["dimensions"] = [bad]
+        with pytest.raises(IngestionError, match="dimensions"):
+            issue_from_dict(good)
