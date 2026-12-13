@@ -1,0 +1,322 @@
+"""Immutable, validated record types for spend certification.
+
+Imports only the standard library. Every mapping field is frozen recursively on
+construction, every count is a non-negative ``int`` (booleans and ``5.0`` are
+rejected), and every float is finite.
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, field
+from enum import StrEnum
+from types import MappingProxyType
+from typing import NamedTuple
+
+SCALAR_DIMENSIONS: tuple[str, ...] = (
+    "tokens",
+    "cost_usd",
+    "tool_invocations",
+    "iterations",
+    "time_s",
+)
+COUNT_DIMENSIONS: frozenset[str] = frozenset({"tokens", "tool_invocations", "iterations"})
+PHASES: frozenset[str] = frozenset({"agent", "setup", "verifier"})
+_TOOL_PREFIX = "tool:"
+
+
+class IngestionError(ValueError):
+    """A fatal problem reading a source."""
+
+
+def is_dimension(name: str) -> bool:
+    """True for a scalar dimension or a named tool ``tool:<name>``."""
+    return name in SCALAR_DIMENSIONS or (
+        name.startswith(_TOOL_PREFIX) and len(name) > len(_TOOL_PREFIX)
+    )
+
+
+def is_count(dimension: str) -> bool:
+    """True when the dimension is integer-valued."""
+    return dimension in COUNT_DIMENSIONS or dimension.startswith(_TOOL_PREFIX)
+
+
+def _freeze(value: object) -> object:
+    """Recursively freeze: Mapping -> MappingProxyType, list/tuple -> tuple."""
+    if isinstance(value, Mapping):
+        return MappingProxyType({k: _freeze(v) for k, v in value.items()})
+    if isinstance(value, (list, tuple)):
+        return tuple(_freeze(v) for v in value)
+    if isinstance(value, (set, frozenset)):
+        return frozenset(_freeze(v) for v in value)
+    return value
+
+
+def _set(obj: object, name: str, value: object) -> None:
+    object.__setattr__(obj, name, value)
+
+
+def _is_int(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _check_count(value: object, name: str) -> None:
+    if not _is_int(value) or value < 0:  # type: ignore[operator]
+        raise ValueError(f"{name} must be a non-negative int, got {value!r}")
+
+
+def _check_float(value: object, name: str) -> None:
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, (int, float))
+        or not math.isfinite(value)
+        or value < 0
+    ):
+        raise ValueError(f"{name} must be a finite non-negative number, got {value!r}")
+
+
+def as_count(value: object, *, field: str) -> int | None:
+    """Coerce a source value to a count: None passes, integral floats become int."""
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        raise IngestionError(f"{field}: boolean is not a count ({value!r})")
+    if isinstance(value, int):
+        if value < 0:
+            raise IngestionError(f"{field}: negative count ({value!r})")
+        return value
+    if isinstance(value, float):
+        if not math.isfinite(value) or value != int(value):
+            raise IngestionError(f"{field}: not an integral count ({value!r})")
+        if value < 0:
+            raise IngestionError(f"{field}: negative count ({value!r})")
+        return int(value)
+    raise IngestionError(f"{field}: not a number ({value!r})")
+
+
+class Bound(StrEnum):
+    FINITE = "finite"
+    UNBOUNDED = "unbounded"
+    UNKNOWN = "unknown"
+    NOT_APPLICABLE = "n/a"
+
+
+class Coverage(StrEnum):
+    EXHAUSTIVE = "exhaustive"  # per_tool lists every tool used; sums to the aggregate
+    PARTIAL = "partial"  # counts for present keys are exact; other tools unknown
+    ABSENT = "absent"  # no per-tool information
+
+
+class StopStatus(StrEnum):
+    OBSERVED = "observed"  # the source reports stops; `stops` is complete
+    NOT_REPORTED = "not_reported"  # the source cannot say
+
+
+@dataclass(frozen=True, kw_only=True)
+class Limit:
+    bound: Bound
+    value: int | float | None = None  # set iff FINITE; finite and >= 0
+
+    def __post_init__(self) -> None:
+        if self.bound is Bound.FINITE:
+            if self.value is None:
+                raise ValueError("a FINITE limit needs a value")
+            _check_float(self.value, "limit value")
+        elif self.value is not None:
+            raise ValueError(f"a {self.bound.value} limit must not carry a value")
+
+
+@dataclass(frozen=True, kw_only=True)
+class Derivation:
+    adapter: str  # "harbor@1"
+    formula: str
+    inputs: Mapping[str, object] = field(default_factory=dict)
+    harness_version: str | None = None
+    benchmark_revision: str | None = None
+
+    def __post_init__(self) -> None:
+        _set(self, "inputs", _freeze(self.inputs))
+
+
+@dataclass(frozen=True, kw_only=True)
+class Grant:
+    limits: Mapping[str, Limit]
+    derivation: Derivation
+    phase: Mapping[str, str] = field(default_factory=dict)  # missing = "agent"
+
+    def __post_init__(self) -> None:
+        missing = [k for k in SCALAR_DIMENSIONS if k not in self.limits]
+        if missing:
+            raise ValueError(f"grant is missing scalar limits: {missing}")
+        for key, lim in self.limits.items():
+            if not is_dimension(key):
+                raise ValueError(f"unknown grant dimension {key!r}")
+            if not isinstance(lim, Limit):
+                raise ValueError(f"limit for {key!r} must be a Limit")
+            if is_count(key) and lim.bound is Bound.FINITE and not _is_int(lim.value):
+                raise ValueError(f"count limit {key!r} must be an int, got {lim.value!r}")
+        for dim, ph in self.phase.items():
+            if not is_dimension(dim):
+                raise ValueError(f"unknown phase dimension {dim!r}")
+            if ph not in PHASES:
+                raise ValueError(f"unknown phase {ph!r} for {dim!r}")
+        _set(self, "limits", _freeze(self.limits))
+        _set(self, "phase", _freeze(self.phase))
+
+
+@dataclass(frozen=True, kw_only=True)
+class DerivedEvidence:
+    method: str
+    calibration: str
+    population: str
+    evidence: str
+    checked: bool
+
+    def complete(self) -> bool:
+        return (
+            all(s for s in (self.method, self.calibration, self.population, self.evidence))
+            and self.checked is True
+        )
+
+
+@dataclass(frozen=True, kw_only=True)
+class Consumption:
+    """EXECUTED work. None = not recorded (never zero, never unbounded)."""
+
+    tokens: int | None = None
+    cost_usd: float | None = None
+    tool_invocations: int | None = None
+    iterations: int | None = None
+    per_tool: Mapping[str, int] = field(default_factory=dict)
+    per_tool_coverage: Coverage = Coverage.ABSENT
+    elapsed_s: float | None = None
+    lower_bound: frozenset[str] = frozenset()  # dims whose value is only a floor
+    requested_tool_calls: int | None = None
+    derived: Mapping[str, DerivedEvidence] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        for name in ("tokens", "tool_invocations", "iterations", "requested_tool_calls"):
+            v = getattr(self, name)
+            if v is not None:
+                _check_count(v, name)
+        if self.cost_usd is not None:
+            _check_float(self.cost_usd, "cost_usd")
+        if self.elapsed_s is not None:
+            _check_float(self.elapsed_s, "elapsed_s")
+        for tool, n in self.per_tool.items():
+            _check_count(n, f"per_tool[{tool!r}]")
+        lower = frozenset(self.lower_bound)
+        for dim in lower:
+            if not is_dimension(dim):
+                raise ValueError(f"lower_bound names unknown dimension {dim!r}")
+        for dim in self.derived:
+            if not is_dimension(dim):
+                raise ValueError(f"derived names unknown dimension {dim!r}")
+        total = sum(self.per_tool.values())
+        aggregate_exact = self.tool_invocations is not None and "tool_invocations" not in lower
+        if aggregate_exact and total > self.tool_invocations:  # type: ignore[operator]
+            raise ValueError(
+                f"per_tool sums to {total}, above the exact aggregate {self.tool_invocations}"
+            )
+        if self.per_tool_coverage is Coverage.EXHAUSTIVE:
+            if any(d.startswith(_TOOL_PREFIX) for d in lower):
+                raise ValueError("EXHAUSTIVE coverage is incompatible with a named floor")
+            if aggregate_exact and total != self.tool_invocations:
+                raise ValueError(
+                    f"EXHAUSTIVE per_tool sums to {total}, not {self.tool_invocations}"
+                )
+        _set(self, "lower_bound", lower)
+        _set(self, "per_tool", _freeze(self.per_tool))
+        _set(self, "derived", _freeze(self.derived))
+
+
+@dataclass(frozen=True, kw_only=True)
+class Stop:
+    dimension: str  # as in Grant.limits, or "unknown"
+    phase: str  # "agent" | "setup" | "verifier"
+    node: str = "root"
+    source_event: str
+
+    def __post_init__(self) -> None:
+        if self.dimension != "unknown" and not is_dimension(self.dimension):
+            raise ValueError(f"unknown stop dimension {self.dimension!r}")
+        if self.phase not in PHASES:
+            raise ValueError(f"unknown stop phase {self.phase!r}")
+
+
+class RecordKey(NamedTuple):
+    comparison: str
+    arm: str
+    task_id: str
+    repeat: str
+    attempt: int
+
+
+@dataclass(frozen=True, kw_only=True)
+class RunRecord:
+    run_id: str
+    comparison: str
+    arm: str
+    task_id: str
+    repeat: str
+    attempt: int = 1
+    grant: Grant  # APPLIED
+    standard_grant: Grant | None = None
+    consumption: Consumption
+    score: float | None
+    stops: tuple[Stop, ...] = ()
+    stop_status: StopStatus
+    provenance: Mapping[str, str] = field(default_factory=dict)
+    graph: object | None = None  # GraphSpec | None once Task 11 lands
+    source: str
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.repeat, str):
+            raise ValueError(f"repeat must be a str, got {self.repeat!r}")
+        if not _is_int(self.attempt) or self.attempt < 1:
+            raise ValueError(f"attempt must be an int >= 1, got {self.attempt!r}")
+        if self.score is not None and (
+            isinstance(self.score, bool) or not math.isfinite(self.score)
+        ):
+            raise ValueError(f"score must be finite, got {self.score!r}")
+        stops = tuple(self.stops)
+        if self.stop_status is StopStatus.NOT_REPORTED and stops:
+            raise ValueError("stops must be empty when stop_status is NOT_REPORTED")
+        _set(self, "stops", stops)
+        _set(self, "provenance", _freeze(self.provenance))
+
+    @property
+    def key(self) -> RecordKey:
+        return RecordKey(self.comparison, self.arm, self.task_id, self.repeat, self.attempt)
+
+
+@dataclass(frozen=True, kw_only=True)
+class IngestionIssue:
+    source: str
+    message: str
+    key: RecordKey | None = None  # None = unattributable
+    dimensions: frozenset[str] = frozenset()  # empty with a key = every dimension
+    node: str | None = None  # None = every node; else only that node's checks
+
+    def __post_init__(self) -> None:
+        dims: Iterable[str] = self.dimensions
+        _set(self, "dimensions", frozenset(dims))
+
+
+@dataclass(frozen=True, kw_only=True)
+class IngestionResult:
+    records: tuple[RunRecord, ...]
+    issues: tuple[IngestionIssue, ...]
+    source_counts: Mapping[str, int]
+    adapters: Mapping[str, str]  # adapter name -> version
+    recommended_time_tolerance_s: float = 0.0
+    notes: tuple[str, ...] = ()  # informational; never affects verdicts or coverage
+
+    def __post_init__(self) -> None:
+        _check_float(self.recommended_time_tolerance_s, "recommended_time_tolerance_s")
+        _set(self, "records", tuple(self.records))
+        _set(self, "issues", tuple(self.issues))
+        _set(self, "notes", tuple(self.notes))
+        _set(self, "source_counts", _freeze(self.source_counts))
+        _set(self, "adapters", _freeze(self.adapters))

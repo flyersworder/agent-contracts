@@ -123,3 +123,21 @@ def test_surface_matches_main(scenario: str) -> None:
     got = json.loads(proc.stdout.strip().splitlines()[-1])
     assert got["names"] == SURFACE[scenario]["names"]
     assert got["aliases"] == SURFACE[scenario]["aliases"]
+
+
+def test_certification_import_isolated() -> None:
+    proc = _run(
+        BLOCK
+        + textwrap.dedent(
+            """
+            import sys
+            import agent_contracts.certification
+            bad = [m for m in sys.modules if m.startswith("agent_contracts.integrations.")
+                   and not m.split(".")[2].startswith("_")]
+            assert not bad, bad
+            assert "pandas" not in sys.modules
+            assert not ATTEMPTS, ATTEMPTS
+            """
+        )
+    )
+    assert proc.returncode == 0, proc.stderr

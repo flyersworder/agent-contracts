@@ -61,7 +61,7 @@ jobs:
           cache-dependency-glob: "pyproject.toml"
       - run: uv python install 3.13
       - run: uv sync --dev --frozen
-      - run: uv run pytest tests/test_import_isolation.py -q -k "not surface_matches_main"
+      - run: uv run pytest tests/test_import_isolation.py tests/certification -q -k "not surface_matches_main"
 
   security:
     runs-on: ubuntu-latest
