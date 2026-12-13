@@ -14,6 +14,7 @@ from __future__ import annotations
 import gzip
 import json
 import os
+import re
 from fractions import Fraction
 from pathlib import Path
 from typing import Any
@@ -40,6 +41,18 @@ ARMS = dabstep_pilot.ARMS
 CFG = CertificationConfig(attempt="last", missing="exclude")
 
 
+MODEL_IDS = {FNAME: "z-ai/glm-5.3-flash", DS_FNAME: "deepseek/deepseek-v4-flash"}
+
+
+def slug(value: str) -> str:
+    """dce/trace.py `_slug` (lines 60-65), restated for the fixtures."""
+    return re.sub(r"[^A-Za-z0-9._-]+", "-", str(value)).strip("-") or "unknown"
+
+
+def trace_file(fname: str, task: str, arm: str, model_id: str) -> str:
+    return f"{Path(fname).stem}/{slug(task)}__{slug(arm)}__{slug(model_id)}.json.gz"
+
+
 def trace_messages(returns: int, *, trailing_request: bool = False) -> list[dict[str, Any]]:
     msgs: list[dict[str, Any]] = [{"parts": [{"part_kind": "user-prompt"}]}]
     for _ in range(returns):
@@ -60,6 +73,7 @@ class Fixture:
         self.lines: dict[str, list[str]] = {}
 
     def trace(self, name: str, payload: Any) -> None:
+        (self.traces / name).parent.mkdir(parents=True, exist_ok=True)
         with gzip.open(self.traces / name, "wt") as fh:
             json.dump(payload, fh)
 
@@ -76,12 +90,13 @@ class Fixture:
         trace_name: str | None = None,
         **over: Any,
     ) -> dict[str, Any]:
-        n = len(self.lines.get(fname, []))
-        name = trace_name or f"{fname[:3]}-{task}__{arm}__{n}.json.gz"
+        model_id = over.get("model", MODEL_IDS.get(fname, MODEL_IDS[FNAME]))
+        name = trace_name or trace_file(fname, task, arm, model_id)
         n_req = returns if requested is None else requested
         row: dict[str, Any] = {
             "task_id": task,
             "arm": arm,
+            "model": model_id,
             "input_tokens": 1000,
             "output_tokens": 200,
             "turns": 6,
@@ -296,8 +311,16 @@ def test_trailing_request_is_a_lower_bound(fx: Fixture) -> None:
     assert data.issues == ()
 
 
-def test_empty_trace_list_is_an_exact_zero(fx: Fixture) -> None:
+def test_empty_trace_list_is_a_per_run_issue(fx: Fixture) -> None:
+    # a run that made a model request cannot have zero messages
     fx.row("t1", "contract", returns=0, trace_payload=[])
+    data = fx.load()
+    assert only(data).consumption.tool_invocations is None
+    assert trace_issue_dims(data) == [frozenset({"tool_invocations"})]
+
+
+def test_messages_without_a_tool_return_are_an_exact_zero(fx: Fixture) -> None:
+    fx.row("t1", "contract", returns=0)
     c = only(fx.load()).consumption
     assert c.tool_invocations == 0 and c.lower_bound == frozenset()
 
@@ -313,10 +336,12 @@ def test_missing_trace_is_a_per_run_issue(fx: Fixture) -> None:
 
 
 def test_corrupt_gzip_and_invalid_json_are_per_run_issues(fx: Fixture) -> None:
-    fx.row("t1", "contract", write_trace=False, trace_name="t1__contract__bad.json.gz")
-    (fx.traces / "t1__contract__bad.json.gz").write_bytes(b"this is not gzip")
-    fx.row("t2", "contract", write_trace=False, trace_name="t2__contract__json.json.gz")
-    with gzip.open(fx.traces / "t2__contract__json.json.gz", "wt") as fh:
+    fx.row("t1", "contract", write_trace=False)
+    bad = fx.traces / trace_file(FNAME, "t1", "contract", MODEL_IDS[FNAME])
+    bad.parent.mkdir(parents=True)
+    bad.write_bytes(b"this is not gzip")
+    fx.row("t2", "contract", write_trace=False)
+    with gzip.open(fx.traces / trace_file(FNAME, "t2", "contract", MODEL_IDS[FNAME]), "wt") as fh:
         fh.write("{not json")
     data = fx.load()
     assert all(r.consumption.tool_invocations is None for r in data.records)
@@ -343,14 +368,68 @@ def test_wrong_schema_trace_is_never_counted_as_zero(fx: Fixture, payload: Any) 
 
 
 def test_mismatched_trace_arm_is_fatal(fx: Fixture) -> None:
-    fx.row("t1", "contract", trace_name="t1__schema_only__0.json.gz")
+    fx.row("t1", "contract", trace_name=trace_file(FNAME, "t1", "schema_only", MODEL_IDS[FNAME]))
     with pytest.raises(IngestionError, match="trace"):
         fx.load()
 
 
 def test_mismatched_trace_task_is_fatal(fx: Fixture) -> None:
     fx.row("t1", "contract")
-    fx.row("t2", "contract", trace_name="t1__contract__9.json.gz")
+    fx.row("t2", "contract", trace_name=trace_file(FNAME, "t1", "contract", MODEL_IDS[FNAME]))
+    with pytest.raises(IngestionError, match="trace"):
+        fx.load()
+
+
+def test_task_digit_in_the_model_slug_does_not_satisfy_the_task(fx: Fixture) -> None:
+    # "3" appears in the slug "z-ai-glm-5.3-flash", but the trace is task 5's
+    fx.row("3", "contract", trace_name=trace_file(FNAME, "5", "contract", MODEL_IDS[FNAME]))
+    with pytest.raises(IngestionError, match="trace"):
+        fx.load()
+
+
+def test_trace_naming_a_task_absent_from_the_file_is_fatal(fx: Fixture) -> None:
+    fx.row("t1", "contract", trace_name=trace_file(FNAME, "t99", "contract", MODEL_IDS[FNAME]))
+    with pytest.raises(IngestionError, match="trace"):
+        fx.load()
+
+
+def test_trace_of_another_model_is_fatal(fx: Fixture) -> None:
+    other = trace_file(FNAME, "t1", "contract", "deepseek/deepseek-v4-flash")
+    fx.row("t1", "contract", trace_name=other)
+    with pytest.raises(IngestionError, match="trace"):
+        fx.load()
+
+
+def test_trace_under_another_results_stem_is_fatal(fx: Fixture) -> None:
+    fx.row("t1", "contract", trace_name=trace_file(DS_FNAME, "t1", "contract", MODEL_IDS[FNAME]))
+    with pytest.raises(IngestionError, match="trace"):
+        fx.load()
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "t1__contract__z-ai-glm-5.3-flash.json.gz",  # no stem directory
+        "glm-full/sub/t1__contract__z-ai-glm-5.3-flash.json.gz",  # too deep
+        "glm-full/t1__contract__z-ai-glm-5.3-flash.json",  # wrong suffix
+    ],
+)
+def test_trace_path_shape_is_exact(fx: Fixture, name: str) -> None:
+    fx.row("t1", "contract", trace_name=name, write_trace=False)
+    with pytest.raises(IngestionError, match="trace"):
+        fx.load()
+
+
+def test_row_without_a_model_field_checks_task_arm_and_stem_and_says_so(fx: Fixture) -> None:
+    row = fx.row("t1", "contract", trace_name="glm-full/t1__contract__anything.json.gz")
+    del row["model"]
+    fx.lines[FNAME][-1] = json.dumps(row)
+    fx.trace("glm-full/t1__contract__anything.json.gz", trace_messages(2))
+    data = fx.load()
+    assert only(data).consumption.tool_invocations == 2
+    assert any("model" in n and "not recorded" in n for n in data.notes)
+    row["trace_path"] = "glm-full/t2__contract__anything.json.gz"
+    fx.lines[FNAME][-1] = json.dumps(row)
     with pytest.raises(IngestionError, match="trace"):
         fx.load()
 
@@ -362,9 +441,34 @@ def test_trace_path_may_not_escape_the_traces_directory(fx: Fixture) -> None:
 
 
 def test_arm_prefix_is_not_a_mismatch(fx: Fixture) -> None:
-    # "contract" is a prefix of "contract_hollow": the longer arm name must win
-    fx.row("t1", "contract_hollow", trace_name="t1__contract_hollow__0.json.gz")
+    fx.row("t1", "contract_hollow")
     assert only(fx.load()).arm == "contract_hollow"
+
+
+def test_retried_attempts_share_one_trace_only_the_last_is_verified(fx: Fixture) -> None:
+    fx.row("t1", "contract", verdict="error", returns=3)
+    fx.row("t1", "contract", returns=7)  # the retry overwrote the first attempt's trace
+    data = fx.load()
+    first, last = sorted(data.records, key=lambda r: r.attempt)
+    assert first.consumption.tool_invocations is None
+    assert last.consumption.tool_invocations == 7
+    assert [i.key for i in data.issues if i.key is not None] == [first.key]
+    assert data.issues[0].dimensions == frozenset({"tool_invocations"})
+    assert any("share a trace" in n for n in data.notes)
+    by_attempt = {
+        c.record.attempt: c.verdict.value
+        for c in certify_runs(
+            data, CertificationConfig(attempt="first", missing="exclude")
+        ).certificates
+    }
+    assert by_attempt[1] == "unverifiable" and by_attempt[2] == "certified"
+
+
+def test_forced_stop_on_a_shared_trace_is_unknown(fx: Fixture) -> None:
+    fx.row("t1", "contract", returns=40, forced_answer=True)
+    fx.row("t1", "contract", returns=40, forced_answer=True)
+    first = min(fx.load().records, key=lambda r: r.attempt)
+    assert [s.dimension for s in first.stops] == ["unknown"]
 
 
 # ---------------------------------------------------------------- bad lines
@@ -503,6 +607,15 @@ def test_legacy_bound_is_exposed_as_integer_counts(tmp_path: Path) -> None:
         b = row["bounds"][arm]
         assert (b["numerator"], b["tasks"]) == (num, n)
         assert b["pp"] == round(100 * num / n, 1)
+
+
+def test_legacy_refuses_a_model_with_a_task_missing_an_arm(fx: Fixture) -> None:
+    # the pilot's model_report pivots over every arm, so a gap changes its denominators
+    for arm in ARMS:
+        fx.row("t1", arm)
+    fx.row("t2", "contract")
+    with pytest.raises(ValueError, match="every arm"):
+        dabstep.legacy(fx.load())
 
 
 def test_legacy_refuses_unverifiable_executions(fx: Fixture) -> None:

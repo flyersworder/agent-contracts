@@ -28,6 +28,7 @@ import json
 import re
 import zlib
 from collections import Counter, defaultdict
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from agent_contracts.certification import (
@@ -48,7 +49,6 @@ from agent_contracts.certification import (
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
-    from pathlib import Path
 
 DABSTEP_ADAPTER = ("dabstep", "1")
 
@@ -92,6 +92,8 @@ def _read_trace(path: Path) -> tuple[int, bool]:
         raise _TraceError(f"trace is not valid JSON ({type(exc).__name__})") from exc
     if not isinstance(messages, list):
         raise _TraceError("trace is not a list of messages")
+    if not messages:
+        raise _TraceError("trace has no messages")
     returns = 0
     last_requested = False
     last_answered = False
@@ -112,31 +114,41 @@ def _read_trace(path: Path) -> tuple[int, bool]:
     return returns, floor
 
 
-def _mentioned_arms(text: str, arms: list[str]) -> set[str]:
-    """Arm names in ``text``, longest first, each match blanked so a prefix cannot recur."""
-    found: set[str] = set()
-    for arm in sorted(arms, key=len, reverse=True):
-        if arm in text:
-            found.add(arm)
-            text = text.replace(arm, " " * len(arm))
-    return found
+_SLUG = re.compile(r"[^A-Za-z0-9._-]+")
 
 
-def _mentions_task(text: str, task: str) -> bool:
-    return re.search(rf"(?<![0-9A-Za-z]){re.escape(task)}(?![0-9A-Za-z])", text) is not None
+def _slug(value: object) -> str:
+    """Restated from the harness, ``dce/trace.py`` lines 60-65 (``_slug``); not imported."""
+    return _SLUG.sub("-", str(value)).strip("-") or "unknown"
+
+
+_TRACE_SUFFIX = ".json.gz"
 
 
 def _check_trace_identity(
-    trace_path: str, task: str, arm: str, tasks: set[str], arms: list[str], where: str
+    trace_path: str, fname: str, task: str, arm: str, model_id: object, where: str
 ) -> None:
-    """Fatal when the trace path names a different run (a path naming nothing passes)."""
-    name = trace_path.replace("\\", "/")
-    named_arms = _mentioned_arms(name, arms)
-    if named_arms and arm not in named_arms:
-        raise IngestionError(f"{where}: trace path names a different arm than the run's")
-    others = [t for t in tasks if t != task and _mentions_task(name, t)]
-    if others and not _mentions_task(name, task):
-        raise IngestionError(f"{where}: trace path names a different task than the run's")
+    """Fatal unless the path is exactly ``<results stem>/<task>__<arm>__<model>.json.gz``.
+
+    The harness builds it in ``dce/trace.py`` lines 97-100 (``trace_name``) and
+    ``dce/runner.py`` ``default_trace_dir`` (``traces/<results stem>``), stamping the path
+    relative to ``traces/``. Task, arm and model are slugged as the harness slugs them.
+    A row recording no model checks task, arm and stem only.
+    """
+    parts = trace_path.split("/")
+    prefix = f"{_slug(task)}__{_slug(arm)}__"
+    ok = len(parts) == 2 and parts[0] == Path(fname).stem and parts[1].endswith(_TRACE_SUFFIX)
+    if ok:
+        stem = parts[1][: -len(_TRACE_SUFFIX)]
+        if isinstance(model_id, str) and model_id:
+            ok = parts[1] == f"{prefix}{_slug(model_id)}{_TRACE_SUFFIX}"
+        else:
+            ok = stem.startswith(prefix) and len(stem) > len(prefix)
+    if not ok:
+        raise IngestionError(
+            f"{where}: trace path is not <results stem>/<task>__<arm>__<model>.json.gz "
+            "for this run's task, arm, model and results file"
+        )
 
 
 def _grant(token_cap: int, request_limit: int) -> Grant:
@@ -225,17 +237,16 @@ def load(
                 continue
             parsed.append((model, fname, lineno, r, ident[0], ident[1]))
 
-    tasks_by_model: dict[str, set[str]] = defaultdict(set)
-    arms_seen: set[str] = set(ARMS)
-    for model, _f, _n, _r, task, arm in parsed:
-        tasks_by_model[model].add(task)
-        arms_seen.add(arm)
-    arms_list = sorted(arms_seen)
+    last_by_trace: dict[tuple[str, str, str, str], int] = {}
+    for idx, (model, _f, _n, row, task, arm) in enumerate(parsed):
+        tp = row.get("trace_path")
+        if isinstance(tp, str) and tp:
+            last_by_trace[(model, task, arm, tp)] = idx
 
     attempts: Counter[tuple[str, str, str]] = Counter()
     records: list[RunRecord] = []
-    n_floor = n_trace_issues = 0
-    for model, fname, lineno, r, task, arm in parsed:
+    n_floor = n_trace_issues = n_shared = 0
+    for idx, (model, fname, lineno, r, task, arm) in enumerate(parsed):
         where = f"dabstep:{fname}:{lineno}"
         attempts[(model, task, arm)] += 1
         attempt = attempts[(model, task, arm)]
@@ -256,14 +267,18 @@ def load(
         if not isinstance(trace_path, str) or not trace_path:
             problem = "the run records no trace_path"
         else:
-            _check_trace_identity(trace_path, task, arm, tasks_by_model[model], arms_list, where)
+            _check_trace_identity(trace_path, fname, task, arm, r.get("model"), where)
             full = (traces_dir / trace_path).resolve()
             if not full.is_relative_to(traces_dir):
                 raise IngestionError(f"{where}: trace path leaves the traces directory")
-            try:
-                executed, floor = _read_trace(full)
-            except _TraceError as exc:
-                problem = str(exc)
+            if last_by_trace[(model, task, arm, trace_path)] != idx:
+                n_shared += 1
+                problem = "trace is shared with a later attempt of the same run and was overwritten"
+            else:
+                try:
+                    executed, floor = _read_trace(full)
+                except _TraceError as exc:
+                    problem = str(exc)
         if problem is not None:
             n_trace_issues += 1
             issues.append(
@@ -321,10 +336,17 @@ def load(
         "executed tool calls are the tool-return parts of each run's trace; the results row's "
         "tool_calls list is recorded as requested_tool_calls only"
     )
-    notes.append(
-        "a trace path is checked against its run only where it names an arm or another task "
-        "of the same file; a path naming neither is accepted"
-    )
+    if any(isinstance(r.get("model"), str) is False for _m, _f, _n, r, _t, _a in parsed):
+        notes.append(
+            "a results row's model is not recorded: its trace path is checked for "
+            "results stem, task and arm only"
+        )
+    if n_shared:
+        notes.append(
+            f"{n_shared} attempt(s) share a trace file with a later attempt of the same "
+            "(model, task, arm), which overwrote it: only the last attempt's executed count is "
+            "verifiable"
+        )
     return IngestionResult(
         records=tuple(records),
         issues=tuple(issues),
@@ -373,12 +395,12 @@ def legacy(data: IngestionResult) -> dict[str, dict[str, Any]]:
                     ok[t].add(a)
             keep = {t for t, arms in ok.items() if len(arms) == len(ARMS)}
             rows = {k: r for k, r in rows.items() if k[0] in keep}
-        out[model] = _model_summary(rows, certify, PilotGrant)
+        out[model] = _model_summary(rows, certify, PilotGrant, model=model)
     return out
 
 
 def _model_summary(
-    rows: Mapping[tuple[str, str], RunRecord], certify: Any, pilot_grant: Any
+    rows: Mapping[tuple[str, str], RunRecord], certify: Any, pilot_grant: Any, *, model: str
 ) -> dict[str, Any]:
     n_certified = over_tools = refused = 0
     by_arm: dict[str, dict[str, int]] = {}
@@ -407,6 +429,12 @@ def _model_summary(
             forced_by_arm[arm] += 1
 
     tasks = {t for t, _a in rows}
+    gaps = sorted(t for t in tasks if not all((t, a) in rows for a in ARMS))
+    if gaps and model not in _COMPLETE_CASE_MODELS:
+        raise ValueError(
+            f"{model}: {len(gaps)} task(s) lack a run for every arm; the pilot's "
+            "model_report pivots over all arms, so its bounds are undefined here"
+        )
     full = sorted(t for t in tasks if all((t, a) in rows for a in ARMS))
     bounds: dict[str, dict[str, Any]] = {}
     for arm in COMPARATORS:
