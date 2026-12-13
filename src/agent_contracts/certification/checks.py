@@ -1,0 +1,407 @@
+"""Per-run checks: replayed excesses, time, stop labels, issues and the verdict.
+
+Report wording states what the record shows ("exceeded the grant as derived"),
+never a cause. ``certify_run`` never raises on a bad record; it lowers the
+verdict to ``unverifiable`` instead.
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+from enum import StrEnum
+from typing import TYPE_CHECKING, Literal
+
+from agent_contracts.certification.model import (
+    Bound,
+    Grant,
+    IngestionIssue,
+    Limit,
+    RunRecord,
+    Stop,
+    StopStatus,
+    _freeze,
+)
+from agent_contracts.certification.replay import Check, Excess, replay
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable, Mapping, Sequence
+
+_ROOT = "root"
+_TIME = "time_s"
+_TOOL = "tool:"
+
+
+class Verdict(StrEnum):
+    CERTIFIED = "certified"
+    VIOLATED = "violated"
+    UNVERIFIABLE = "unverifiable"
+
+
+class Label(StrEnum):
+    STOPPED_LATE = "stopped late"
+    NO_STOP = "no stop recorded"
+    UNKNOWN = "stop status unknown"
+
+
+_SEVERITY = {Label.NO_STOP: 3, Label.UNKNOWN: 2, Label.STOPPED_LATE: 1}
+
+
+@dataclass(frozen=True, kw_only=True)
+class Finding:
+    check: str  # "R1" | "R2" | "R5" | "R6" | "R7" | "derived"
+    severity: Literal["violation", "unverifiable", "info"]
+    evidence: str
+    node: str | None = None
+    dimension: str | None = None
+    phase: str | None = None
+    label: Label | None = None
+    excess: Excess | None = None
+    source_event: str | None = None  # raw stop event, kept beside the readable evidence
+    r7_fired: bool = False
+    derivation_inputs: Mapping[str, object] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "derivation_inputs", _freeze(self.derivation_inputs))
+
+
+@dataclass(frozen=True, kw_only=True)
+class RunCertificate:
+    record: RunRecord
+    verdict: Verdict
+    label: Label | None
+    findings: tuple[Finding, ...]
+    excesses: tuple[Excess, ...]
+    checked: frozenset[Check]
+    unverifiable: Mapping[Check, str]
+    issues: tuple[IngestionIssue, ...]
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "findings", tuple(self.findings))
+        object.__setattr__(self, "excesses", tuple(self.excesses))
+        object.__setattr__(self, "checked", frozenset(self.checked))
+        object.__setattr__(self, "unverifiable", _freeze(self.unverifiable))
+        object.__setattr__(self, "issues", tuple(self.issues))
+
+
+def fmt(value: object) -> str:
+    """The one number formatter: integral values print without a decimal point."""
+    if isinstance(value, float):
+        if value.is_integer():
+            return str(int(value))
+        return format(value, ".10g")
+    return str(value)
+
+
+def describe_stop(stop: Stop) -> str:
+    if stop.dimension == _TIME:
+        return f"{stop.phase} timeout"
+    if stop.dimension == "tokens":
+        return f"{stop.phase} token stop"
+    if stop.dimension == "tool_invocations":
+        return f"{stop.phase} tool-call stop"
+    return f"{stop.phase} stop"
+
+
+def matching_stop(record: RunRecord, excess: Excess) -> Stop | None:
+    """A recorded stop with the excess's dimension, phase and node."""
+    for stop in record.stops:
+        if (
+            stop.dimension != "unknown"
+            and stop.dimension == excess.dimension
+            and stop.phase == excess.phase
+            and stop.node == excess.node
+        ):
+            return stop
+    return None
+
+
+def label(record: RunRecord, excess: Excess) -> Label:
+    if matching_stop(record, excess) is not None:
+        return Label.STOPPED_LATE
+    if record.stop_status is StopStatus.OBSERVED:
+        return Label.NO_STOP
+    return Label.UNKNOWN
+
+
+def run_label(labels: Iterable[Label]) -> Label | None:
+    """No stop recorded > stop status unknown > stopped late."""
+    best: Label | None = None
+    for lab in labels:
+        if best is None or _SEVERITY[lab] > _SEVERITY[best]:
+            best = lab
+    return best
+
+
+def _limit_text(limit: Limit | None) -> str:
+    if limit is None:
+        return "absent"
+    if limit.bound is Bound.FINITE:
+        return fmt(limit.value)
+    return limit.bound.value
+
+
+def _r7(record: RunRecord) -> Finding | None:
+    std = record.standard_grant
+    if std is None:
+        return None
+    applied: Grant = record.grant
+    dims = [
+        d
+        for d in sorted(set(applied.limits) | set(std.limits))
+        if applied.limits.get(d) != std.limits.get(d)
+    ]
+    if not dims:
+        return None
+    inputs_a = applied.derivation.inputs
+    inputs_s = std.derivation.inputs
+    keys = [k for k in sorted(set(inputs_a) | set(inputs_s)) if inputs_a.get(k) != inputs_s.get(k)]
+    lim = ", ".join(
+        f"{d} {_limit_text(applied.limits.get(d))} vs {_limit_text(std.limits.get(d))}"
+        for d in dims
+    )
+    inp = ", ".join(f"{k} {fmt(inputs_a.get(k))} vs {fmt(inputs_s.get(k))}" for k in keys)
+    evidence = (
+        f"applied grant differs from the standard grant on {', '.join(dims)}: {lim}; "
+        f"derivation inputs differ on {', '.join(keys) if keys else 'none'}"
+    )
+    if keys:
+        evidence += f": {inp}"
+    return Finding(check="R7", severity="info", evidence=evidence, r7_fired=True)
+
+
+def _excess_finding(
+    record: RunRecord, excess: Excess, *, r7_fired: bool, standard_known: bool
+) -> Finding:
+    is_time = excess.dimension == _TIME
+    unit = " s" if is_time else ""
+    lab = label(record, excess)
+    stop = matching_stop(record, excess)
+    by = "by at least " if excess.floor else "by "
+    text = (
+        f"recorded {excess.dimension} exceeds the grant as derived by "
+        f"{record.grant.derivation.adapter} {by}{fmt(excess.excess)}{unit}"
+    )
+    if is_time:
+        text += (
+            f" ({fmt(excess.beyond_tolerance)}{unit} beyond the "
+            f"{fmt(excess.tolerance)}{unit} tolerance)"
+        )
+    inputs: Mapping[str, object] = {}
+    if lab is Label.STOPPED_LATE:
+        assert stop is not None
+        text += f"; matching {describe_stop(stop)} recorded"
+        if is_time:
+            text += (
+                f"; measured {excess.phase} duration exceeded the grant {by}{fmt(excess.excess)} s"
+            )
+    elif lab is Label.NO_STOP:
+        if r7_fired:
+            standing = "non-standard (R7)"
+        elif standard_known:
+            standing = "standard"
+        else:
+            standing = "of unknown standing (no standard grant)"
+        text += f"; no stop recorded; grant is {standing}"
+        inputs = record.grant.derivation.inputs
+    else:
+        text += "; the source does not report stops"
+    return Finding(
+        check="R2" if is_time else "R1",
+        severity="violation",
+        evidence=text,
+        node=excess.node,
+        dimension=excess.dimension,
+        phase=excess.phase,
+        label=lab,
+        excess=excess,
+        source_event=stop.source_event if stop is not None else None,
+        r7_fired=r7_fired,
+        derivation_inputs=inputs,
+    )
+
+
+def _time_check(
+    record: RunRecord,
+    tolerance: float,
+    skipped: bool,
+    excesses: list[Excess],
+    checked: set[Check],
+    unverifiable: dict[Check, str],
+) -> None:
+    key = (_ROOT, _TIME)
+    lim = record.grant.limits.get(_TIME)
+    if lim is None:
+        return
+    if lim.bound is Bound.UNKNOWN:
+        unverifiable[key] = "limit unknown"
+        return
+    if lim.bound is not Bound.FINITE:
+        return
+    assert lim.value is not None
+    cons = record.consumption
+    elapsed = cons.elapsed_s
+    ev = cons.derived.get(_TIME)
+    incomplete = ev is not None and not ev.complete()
+    is_floor = _TIME in cons.lower_bound
+    if elapsed is None:
+        unverifiable[key] = "not recorded"
+        return
+    if incomplete:
+        unverifiable[key] = "derived without complete evidence"
+        return
+    if skipped and not is_floor:
+        unverifiable[key] = "ingestion issue"
+        return
+    raw = elapsed - lim.value
+    beyond = raw - tolerance
+    if beyond > 0:
+        excesses.append(
+            Excess(
+                node=_ROOT,
+                dimension=_TIME,
+                phase=record.grant.phase.get(_TIME, "agent"),
+                limit=lim.value,
+                used=elapsed,
+                out_flow=0,
+                excess=raw,
+                tolerance=tolerance,
+                beyond_tolerance=beyond,
+                floor=is_floor,
+            )
+        )
+        checked.add(key)
+    elif is_floor:
+        unverifiable[key] = "ingestion issue" if skipped else "lower bound within the limit"
+    else:
+        checked.add(key)
+
+
+def certify_run(
+    record: RunRecord,
+    *,
+    time_tolerance_s: float = 0.0,
+    issues: Sequence[IngestionIssue] = (),
+) -> RunCertificate:
+    if (
+        isinstance(time_tolerance_s, bool)
+        or not isinstance(time_tolerance_s, (int, float))
+        or not math.isfinite(time_tolerance_s)
+        or time_tolerance_s < 0
+    ):
+        raise ValueError(f"time_tolerance_s must be finite and >= 0, got {time_tolerance_s!r}")
+    tolerance = float(time_tolerance_s)
+
+    mine = tuple(i for i in issues if i.key == record.key)
+    every = (
+        set(record.grant.limits)
+        | {f"{_TOOL}{t}" for t in record.consumption.per_tool}
+        | set(record.consumption.derived)
+    )
+    skip: set[tuple[str | None, str]] = set()
+    for iss in mine:
+        for dim in iss.dimensions or every:
+            skip.add((iss.node, dim))
+
+    rep = replay(record, skip=frozenset(skip))
+    excesses = list(rep.excesses)
+    checked = set(rep.checked)
+    unverifiable: dict[Check, str] = dict(rep.unverifiable)
+
+    time_skipped = (None, _TIME) in skip or (_ROOT, _TIME) in skip
+    _time_check(record, tolerance, time_skipped, excesses, checked, unverifiable)
+
+    r7 = _r7(record)
+    findings: list[Finding] = []
+    for ex in excesses:
+        findings.append(
+            _excess_finding(
+                record,
+                ex,
+                r7_fired=r7 is not None,
+                standard_known=record.standard_grant is not None,
+            )
+        )
+    for (node, dim), reason in sorted(unverifiable.items()):
+        findings.append(
+            Finding(
+                check="R5",
+                severity="unverifiable",
+                evidence=f"{dim} cannot be certified: {reason}",
+                node=node,
+                dimension=dim,
+            )
+        )
+    for iss in mine:
+        dim_only = next(iter(iss.dimensions)) if len(iss.dimensions) == 1 else None
+        findings.append(
+            Finding(
+                check="R5",
+                severity="unverifiable",
+                evidence=f"ingestion issue ({iss.source}): {iss.message}",
+                node=iss.node,
+                dimension=dim_only,
+            )
+        )
+    cons = record.consumption
+    if (
+        cons.requested_tool_calls is not None
+        and cons.tool_invocations is not None
+        and cons.requested_tool_calls > cons.tool_invocations
+    ):
+        cap = record.grant.limits.get("tool_invocations")
+        findings.append(
+            Finding(
+                check="R6",
+                severity="info",
+                evidence=(
+                    f"{fmt(cons.requested_tool_calls)} tool calls requested, "
+                    f"{fmt(cons.tool_invocations)} executed (cap {_limit_text(cap)})"
+                ),
+                dimension="tool_invocations",
+            )
+        )
+    if r7 is not None:
+        findings.append(r7)
+    for dim, ev in sorted(cons.derived.items()):
+        if ev.complete():
+            findings.append(
+                Finding(
+                    check="derived",
+                    severity="info",
+                    evidence=(
+                        f"{dim} is derived, not measured: method {ev.method}; "
+                        f"calibration {ev.calibration}; population {ev.population}; "
+                        f"evidence {ev.evidence}"
+                    ),
+                    dimension=dim,
+                )
+            )
+
+    violated = bool(excesses)
+    if not violated and not checked:
+        unverifiable[(_ROOT, "*")] = "nothing to certify"
+        findings.append(
+            Finding(
+                check="R5",
+                severity="unverifiable",
+                evidence="nothing to certify: no dimension was checked",
+            )
+        )
+    if violated:
+        verdict = Verdict.VIOLATED
+    elif unverifiable or mine:
+        verdict = Verdict.UNVERIFIABLE
+    else:
+        verdict = Verdict.CERTIFIED
+
+    return RunCertificate(
+        record=record,
+        verdict=verdict,
+        label=run_label(f.label for f in findings if f.label is not None),
+        findings=tuple(findings),
+        excesses=tuple(excesses),
+        checked=frozenset(checked),
+        unverifiable=unverifiable,
+        issues=mine,
+    )

@@ -1,5 +1,16 @@
 """Certify recorded agent runs against the resource grant their harness applied."""
 
+from agent_contracts.certification.checks import (
+    Finding,
+    Label,
+    RunCertificate,
+    Verdict,
+    certify_run,
+    describe_stop,
+    label,
+    matching_stop,
+    run_label,
+)
 from agent_contracts.certification.model import (
     COUNT_DIMENSIONS,
     SCALAR_DIMENSIONS,
@@ -32,17 +43,26 @@ __all__ = [
     "Derivation",
     "DerivedEvidence",
     "Excess",
+    "Finding",
     "Grant",
     "IngestionError",
     "IngestionIssue",
     "IngestionResult",
+    "Label",
     "Limit",
     "RecordKey",
     "ReplayResult",
+    "RunCertificate",
     "RunRecord",
     "Stop",
     "StopStatus",
+    "Verdict",
     "as_count",
+    "certify_run",
+    "describe_stop",
     "is_count",
+    "label",
+    "matching_stop",
     "replay",
+    "run_label",
 ]
