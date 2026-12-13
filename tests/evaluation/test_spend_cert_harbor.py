@@ -347,9 +347,24 @@ def test_agent_timeout_late(tmp_path: Path) -> None:
 
 
 def test_no_secret_reaches_any_output(tmp_path: Path) -> None:
-    write_trial(tmp_path, exception="AgentTimeoutError", agent_sec=990.0, sibling={"agent": {}})
+    write_trial(
+        tmp_path,
+        exception="AgentTimeoutError",
+        agent_sec=990.0,
+        sibling={"agent": {}},
+        cfg={"nested": {"deep": {"token": SECRET}}, "agent_timeout_multiplier": 1},
+        agent_cfg={"kwargs": {"api_key": SECRET}},
+        extra={"unexpected_field": SECRET, "agent_info": {"key": SECRET}},
+    )
+    write_trial(
+        tmp_path,
+        trial="t2",
+        started=f"{SECRET}-not-a-timestamp",
+        agent_span={"started_at": f"{SECRET}-x", "finished_at": f"{SECRET}-y"},
+    )
     data = load(tmp_path)
     report = certify_runs(data, cfg())
+    assert len(data.records) == 2
     assert SECRET not in repr(data) and SECRET not in repr(report)
 
 
@@ -375,6 +390,22 @@ def test_legacy_predicates(tmp_path: Path) -> None:
         reward=0.0,
     )
     write_trial(tmp_path, arm="sub-b", agent_sec=1100.0, reward=0.0)
+    write_trial(
+        tmp_path,
+        arm="sub-c",
+        trial="naive",
+        agent_span={"started_at": "2026-01-01T00:00:00", "finished_at": "2026-01-01T01:00:00"},
+        reward=0.0,
+    )
+    write_trial(
+        tmp_path,
+        arm="sub-d",
+        trial="zero",
+        agent_sec=500.0,
+        agent_cfg={"override_timeout_sec": 0},
+        cfg={"agent_timeout_multiplier": 0.5},
+        reward=0.0,
+    )
     tmo = timeouts()
     expected = harbor.legacy(load(tmp_path, tmo))
     df = tbench_report.load_trials(tmp_path, tmo["tasks"])
@@ -392,6 +423,8 @@ def test_legacy_predicates(tmp_path: Path) -> None:
         "beyond_standard": 1,
     }
     assert expected["sub-b"]["overran_unstopped"] == 1
+    assert expected["sub-c"]["overran_unstopped"] == 1 and expected["sub-c"]["beyond_standard"] == 1
+    assert df[df["scaffold"] == "sub-d"]["grant_sec"].iloc[0] == 0.0
 
 
 @pytest.mark.skipif(
@@ -401,7 +434,8 @@ def test_legacy_predicates(tmp_path: Path) -> None:
 def test_full_tbench() -> None:
     data_dir = Path(os.environ["TBENCH_DATA"])
     tmo = json.loads(Path(os.environ["TBENCH_TIMEOUTS"]).read_text())
-    data = harbor.load(data_dir, tmo, model="claude-opus-4.6", allow_untested=True)
+    data = harbor.load(data_dir, tmo, model="claude-opus-4.6")
+    forbidden = _env_secrets(data_dir)
     df = tbench_report.load_trials(data_dir, tmo["tasks"])
     table = tbench_report.scaffold_table(df).set_index("scaffold")
     got = harbor.legacy(data)
@@ -418,9 +452,50 @@ def test_full_tbench() -> None:
         assert row["beyond_standard"] == int(sub["beyond_standard"].sum())
     assert len(data.records) == len(df)
     report = certify_runs(data, harbor.config(attempt="last", missing="exclude"))
-    assert SECRET not in repr(report)
-    r7 = sum(any(f.check == "R7" for f in c.findings) for c in report.certificates)
-    print("R7 on", r7, "trials")
+    text = repr(data) + repr(report)
+    for (path, key), value in forbidden.items():
+        assert value not in text, f"agent.env[{key!r}] of {path} leaked into the output"
+    by_arm: dict[str, list[Any]] = {}
     for cert in report.certificates:
-        if cert.excesses:
-            print(cert.record.arm, cert.record.task_id, cert.label, cert.excesses[0].excess)
+        by_arm.setdefault(cert.record.arm, []).append(cert)
+    for arm, certs in sorted(by_arm.items()):
+        r7 = sum(any(f.check == "R7" for f in c.findings) for c in certs)
+        no_stop = sum(
+            any(f.check == "R1" or f.dimension == "time_s" for f in c.findings)
+            and c.label is not None
+            and c.label.value == "no stop recorded"
+            for c in certs
+        )
+        print(f"{arm:40} R7={r7}/{len(certs)} NO_STOP time excesses={no_stop}")
+    pilot = [c for a, cs in by_arm.items() if "pilot" in a.lower() for c in cs]
+    assert pilot, "no pilot-real arm found"
+    assert all(any(f.check == "R7" for f in c.findings) for c in pilot)
+    assert not any(e.dimension == "time_s" for c in pilot for e in c.excesses)
+    for needle, n in (("maya", 12), ("terminus-kira", 3)):
+        certs = [c for a, cs in by_arm.items() if needle in a.lower() for c in cs]
+        got_n = sum(
+            1
+            for c in certs
+            if c.label is not None
+            and c.label.value == "no stop recorded"
+            and any(e.dimension == "time_s" for e in c.excesses)
+        )
+        assert got_n == n, f"{needle}: {got_n} NO_STOP time excesses, expected {n}"
+
+
+def _env_secrets(data_dir: Path) -> dict[tuple[str, str], str]:
+    """(trial path, env key) -> value, built only to assert none is reproduced."""
+    out: dict[tuple[str, str], str] = {}
+    for path in sorted(data_dir.glob("*/*/*/result.json")):
+        try:
+            r = json.loads(path.read_text())
+        except ValueError:
+            continue
+        env = (
+            ((r.get("config") or {}).get("agent") or {}).get("env") if isinstance(r, dict) else None
+        )
+        if isinstance(env, dict):
+            for k, v in env.items():
+                if isinstance(v, str) and len(v) >= 8:
+                    out[(str(path), str(k))] = v
+    return out

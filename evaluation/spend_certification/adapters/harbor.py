@@ -4,9 +4,12 @@ Reads trial directories ``<data_dir>/<submission>/<job>/<trial>/result.json``
 (and the optional sibling ``config.json``) and returns an ``IngestionResult``.
 
 The applied time grant follows Harbor's own formula in ``Trial.__init__``
-(``trial.py`` lines 110-117 of the Harbor source read for this adapter; the
-trials do not record the Harbor version, so the derivation says ``unrecorded``
-and the result carries a note)::
+(``HARBOR_SOURCE``: ``harbor-framework/harbor``, ``src/harbor/trial/trial.py``
+lines 110-117 at commit ``741a57db87a46a5258a175ae916433e727f9dcf4``). The trials
+are not known to record the Harbor version; a top-level ``harbor_version`` string
+is read if present (that field name is UNCONFIRMED against real trials), else the
+derivation says ``unrecorded`` and the result carries a note naming the source
+commit::
 
     min(override or base, max or inf) * (agent_timeout_multiplier
                                          if agent_timeout_multiplier is not None
@@ -53,6 +56,11 @@ if TYPE_CHECKING:
 
 HARBOR_ADAPTER = ("harbor", "1")
 TIME_TOLERANCE_S = 60.0
+HARBOR_SOURCE = (
+    "harbor-framework/harbor",
+    "741a57db87a46a5258a175ae916433e727f9dcf4",
+    "src/harbor/trial/trial.py:110-117",
+)
 # terminal-bench 2.0 commit the pilot ran against (from its timeouts file).
 TESTED_REVISIONS: frozenset[str] = frozenset({"69671fbaac6d67a7ef0dfec016cc38a64ef7a77c"})
 
@@ -152,6 +160,18 @@ def _elapsed(span: Any) -> tuple[float | None, str | None]:
     if seconds < 0:
         return None, "agent_execution finished before it started"
     return seconds, None
+
+
+def _pilot_seconds(span: Any) -> float | None:
+    """Elapsed time exactly as ``tbench_report._seconds`` computes it (legacy only)."""
+    if not isinstance(span, dict) or not span.get("started_at") or not span.get("finished_at"):
+        return None
+    try:
+        start = datetime.fromisoformat(str(span["started_at"]).replace("Z", "+00:00"))
+        end = datetime.fromisoformat(str(span["finished_at"]).replace("Z", "+00:00"))
+        return (end - start).total_seconds()
+    except (ValueError, TypeError):
+        return None
 
 
 def _whitelist(cfg: Any) -> dict[str, Any]:
@@ -255,8 +275,12 @@ def load(
             raw.append((sub.name, rel, _task_key(str(r["task_name"])), _order_ts(r), str(path), r))
 
     ranks: dict[tuple[str, str], list[tuple[datetime, str]]] = defaultdict(list)
-    for arm, rel, task, ts, _p, _r in raw:
+    bad_groups: set[tuple[str, str]] = set()
+    for arm, rel, task, ts, _p, r in raw:
         ranks[(arm, task)].append((ts, rel))
+        if _parse_ts(r.get("started_at")) is None:
+            bad_groups.add((arm, task))
+    unranked = sum(len(ranks[g]) for g in bad_groups)
     for lst in ranks.values():
         lst.sort()
 
@@ -313,7 +337,7 @@ def load(
             score=None if score is None else float(score),
             stops=stops,
             stop_status=StopStatus.OBSERVED,
-            provenance={"exception_type": exc_type} if exc_type else {},
+            provenance=_provenance(exc_type, r.get("agent_execution")),
             source=source,
         )
         records.append(record)
@@ -336,7 +360,12 @@ def load(
     if "unrecorded" in version_seen:
         notes.append(
             "Harbor version is not recorded in the trials; the timeout formula was read from "
-            "Harbor trial.py (lines 110-117) at the commit cited in the adapter docstring"
+            f"{HARBOR_SOURCE[0]} {HARBOR_SOURCE[2]} at commit {HARBOR_SOURCE[1]}"
+        )
+    if unranked:
+        notes.append(
+            f"{unranked} trial(s) in groups with a trial lacking a usable started_at: "
+            "repeat numbers for those groups follow relative-path order"
         )
     return IngestionResult(
         records=tuple(records),
@@ -352,7 +381,23 @@ def load(
     )
 
 
+def _provenance(exc_type: str | None, span: Any) -> dict[str, str]:
+    out: dict[str, str] = {}
+    if exc_type:
+        out["exception_type"] = exc_type
+    legacy_s = _pilot_seconds(span)
+    if legacy_s is not None:
+        out["legacy_elapsed_s"] = repr(legacy_s)  # for legacy() only
+    return out
+
+
 def _order_ts(r: dict[str, Any]) -> datetime:
+    """Sort key for repeat ranking.
+
+    A missing or unparseable ``started_at`` sorts first; a naive one is taken as
+    UTC. Ties (and those unusable stamps) fall back to the relative path, since
+    the caller sorts ``(ts, relative_path)`` tuples.
+    """
     ts = _parse_ts(r.get("started_at"))
     if ts is None:
         raw = r.get("started_at")
@@ -382,7 +427,13 @@ def legacy(data: IngestionResult) -> dict[str, dict[str, int]]:
     beyond the pilot's grant plus 60 s, no timeout exception) and
     ``beyond_standard`` (beyond the task's base timeout plus 60 s, no timeout).
     The pilot's grant uses ``is not None``, recomputed here from the derivation
-    inputs, so zeros behave as in the pilot.
+    inputs, so zeros behave as in the pilot; elapsed time is the pilot's own
+    (``provenance["legacy_elapsed_s"]``), so naive timestamps still count.
+
+    Preconditions: the adapter is fatal where the pilot produced numbers, so
+    ``load`` raises (and ``legacy`` is never reached) for a negative, boolean or
+    string reward, a fractional or negative token count, a negative or boolean
+    config number, and an ``agent_timeout_multiplier`` of 0 (non-positive grant).
     """
     out: dict[str, dict[str, int]] = {}
     for rec in data.records:
@@ -400,7 +451,8 @@ def legacy(data: IngestionResult) -> dict[str, dict[str, int]]:
             limit = min(limit, cap)
         grant = limit * mult
         timed_out = "Timeout" in rec.provenance.get("exception_type", "")
-        sec = rec.consumption.elapsed_s
+        raw_s = rec.provenance.get("legacy_elapsed_s")
+        sec = float(raw_s) if raw_s is not None else None
         row["trials"] += 1
         row["solved"] += int(rec.score is not None and rec.score >= 1.0)
         if sec is not None and not timed_out:
