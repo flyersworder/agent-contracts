@@ -24,6 +24,7 @@ from agent_contracts.certification.model import (
     Bound,
     Consumption,
     Coverage,
+    DerivedEvidence,
     Grant,
     IngestionIssue,
     Limit,
@@ -32,7 +33,7 @@ from agent_contracts.certification.model import (
 )
 from agent_contracts.certification.population import CertificationConfig, certify_runs
 from agent_contracts.certification.render import to_json, to_markdown
-from agent_contracts.certification.replay import Excess, replay
+from agent_contracts.certification.replay import OUT_FLOW_FLOOR_REASON, Excess, replay
 from tests.certification.conftest import make_grant, make_record
 
 if TYPE_CHECKING:
@@ -287,14 +288,11 @@ def test_zero_edge_allocation_is_a_real_zero_grant() -> None:
 
 def test_edge_missing_scalar_is_issue() -> None:
     rec = graph_record(edges=((ROOT, "a", alloc(iterations=None)),))
-    issues = graph_issues(rec)
-    targeted = [i for i in issues if i.node == "a"]
-    assert len(targeted) == 1
-    assert targeted[0].dimensions == frozenset({"iterations"})
-    assert targeted[0].key == rec.key
+    [issue] = graph_issues(rec)  # the target only: the source keeps its own floor proof
+    assert (issue.node, issue.dimensions, issue.key) == ("a", frozenset({"iterations"}), rec.key)
     cert = certify_run(rec)
     assert cert.unverifiable[("a", "iterations")] == "ingestion issue"
-    assert cert.unverifiable[(ROOT, "iterations")] == "ingestion issue"  # its out-flow too
+    assert cert.unverifiable[(ROOT, "iterations")] == OUT_FLOW_FLOOR_REASON
     assert cert.verdict is Verdict.UNVERIFIABLE
     # The explicit 0 placed for the omitted key is never judged, even by replay alone.
     spending = graph_record(
@@ -713,3 +711,129 @@ def test_node_limit_edge_cases() -> None:
     [issue] = graph_issues(unbounded_root)
     assert (issue.node, issue.dimensions) == (ROOT, frozenset({"tokens"}))
     assert "unbounded" in issue.message
+
+
+# ---------------------------------------------------------------- fix round 1
+
+INCOMPLETE = DerivedEvidence(
+    method="m", calibration="c", population="p", evidence="", checked=False
+)
+
+
+def test_missing_scalar_source_root_keeps_its_proven_excess() -> None:
+    """Root grant 1000 tokens, root->a omits tokens, root-local 2000: proven regardless."""
+    rec = graph_record(
+        edges=((ROOT, "a", alloc(tokens=None)),),
+        consumption={ROOT: spent(tokens=2000), "a": spent()},
+    )
+    cert = certify_run(rec)
+    assert cert.verdict is Verdict.VIOLATED
+    [ex] = [e for e in cert.excesses if e.dimension == "tokens"]
+    assert (ex.node, ex.used, ex.out_flow, ex.limit, ex.excess, ex.floor) == (
+        ROOT,
+        2000,
+        0,
+        1000,
+        1000,
+        True,
+    )
+
+
+def test_missing_scalar_source_node_keeps_its_proven_excess() -> None:
+    """a in-flow 100, a->b omits tokens, a consumes 150: proven floor excess at a."""
+    onward = alloc(tokens=None, cost_usd=0.1, tool_invocations=1, iterations=1)
+    rec = graph_record(
+        nodes=("a", "b"),
+        edges=((ROOT, "a", alloc()), ("a", "b", onward)),
+        consumption={ROOT: spent(), "a": spent(tokens=150), "b": spent()},
+    )
+    cert = certify_run(rec)
+    assert cert.verdict is Verdict.VIOLATED
+    [ex] = [e for e in cert.excesses if (e.node, e.dimension) == ("a", "tokens")]
+    assert (ex.used, ex.out_flow, ex.limit, ex.excess, ex.floor) == (150, 0, 100, 50, True)
+    assert cert.unverifiable[("b", "tokens")] == "ingestion issue"
+    within = graph_record(
+        nodes=("a", "b"),
+        edges=((ROOT, "a", alloc()), ("a", "b", onward)),
+        consumption={ROOT: spent(), "a": spent(tokens=50), "b": spent()},
+    )
+    cert = certify_run(within)
+    assert cert.unverifiable[("a", "tokens")] == OUT_FLOW_FLOOR_REASON
+    assert ("a", "tokens") not in cert.checked
+    assert cert.verdict is Verdict.UNVERIFIABLE
+
+
+def test_missing_scalar_into_a_delegating_node_is_malformed() -> None:
+    """The placeholder 0 leaves a nothing to delegate onward: allocate() rejects the graph."""
+    rec = graph_record(
+        nodes=("a", "b"),
+        edges=(
+            (ROOT, "a", alloc(tokens=None)),
+            ("a", "b", alloc(tokens=10, cost_usd=0.1, tool_invocations=1, iterations=1)),
+        ),
+    )
+    issues = graph_issues(rec)
+    assert any(i.node is None and "malformed" in i.message for i in issues)
+    assert certify_run(rec).verdict is Verdict.UNVERIFIABLE
+
+
+def test_run_total_ignores_incomplete_derived_values() -> None:
+    """An unusable run total must not knock out an exact proven excess."""
+    total = Consumption(tokens=999, elapsed_s=100.0, derived={"tokens": INCOMPLETE})
+    rec = graph_record(consumption={ROOT: spent(), "a": spent(tokens=150)}, total=total)
+    assert graph_issues(rec) == ()
+    cert = certify_run(rec)
+    assert cert.verdict is Verdict.VIOLATED
+    assert keys(cert.excesses) == {("a", "tokens")}
+    part = graph_record(
+        consumption={ROOT: spent(), "a": spent(tokens=50, derived={"tokens": INCOMPLETE})},
+        total=spent(tokens=10),
+    )
+    assert graph_issues(part) == ()  # an unusable part creates no spurious mismatch
+
+
+def test_not_applicable_tools_are_not_judged_at_any_node() -> None:
+    grant = grant_with(tool_invocations=NA)
+    named = graph_record(
+        grant=grant,
+        edges=((ROOT, "a", alloc(tool_invocations=None)),),
+        consumption={ROOT: spent(), "a": spent(tool_invocations=2, per_tool={"w": 2})},
+    )
+    cert = certify_run(named)
+    assert cert.excesses == ()
+    assert not any(d.startswith("tool:") for _, d in set(cert.checked) | set(cert.unverifiable))
+    assert cert.verdict is Verdict.CERTIFIED
+    anonymous = graph_record(
+        grant=grant,
+        edges=((ROOT, "a", alloc(tool_invocations=None)),),
+        consumption={
+            ROOT: spent(),
+            "a": spent(tool_invocations=2, per_tool_coverage=Coverage.ABSENT),
+        },
+    )
+    cert = certify_run(anonymous)
+    assert ("a", "tool:*") not in cert.unverifiable
+    assert cert.verdict is Verdict.CERTIFIED
+
+
+def test_root_declared_tool_stays_applicable_under_na_aggregate() -> None:
+    grant = grant_with(tool_invocations=NA, **{"tool:w": Limit(bound=Bound.FINITE, value=5)})
+    named = graph_record(
+        grant=grant,
+        edges=((ROOT, "a", alloc(tool_invocations=None)),),
+        consumption={ROOT: spent(), "a": spent(tool_invocations=2, per_tool={"w": 2})},
+    )
+    cert = certify_run(named)
+    [ex] = cert.excesses
+    assert (ex.node, ex.dimension, ex.limit, ex.used) == ("a", "tool:w", None, 2)
+    anonymous = graph_record(
+        grant=grant,
+        edges=((ROOT, "a", alloc(tool_invocations=None, **{"tool:w": 3})),),
+        consumption={
+            ROOT: spent(),
+            "a": spent(tool_invocations=2, per_tool_coverage=Coverage.ABSENT),
+        },
+    )
+    cert = certify_run(anonymous)
+    assert ("a", "tool:*") in cert.unverifiable
+    assert cert.verdict is Verdict.UNVERIFIABLE

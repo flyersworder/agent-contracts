@@ -41,6 +41,8 @@ _TOOL = "tool:"
 ANY_TOOL = "tool:*"  # pseudo-dimension: undeclared tool use at a non-root node
 HISTORY_REASON = "dynamic graph history not supported in v1"
 MALFORMED_REASON = "malformed delegation graph"
+_WITHIN = "lower bound within the limit"
+OUT_FLOW_FLOOR_REASON = "an out-edge omits this dimension: out-flow is only a lower bound"
 _ROOT = DelegationGraph.ROOT
 _ALLOC_ERRORS = (KeyError, ValueError, TypeError, CycleError, GraphLintError)
 
@@ -81,7 +83,9 @@ class _Budget:
     ``limits`` maps a dimension to its in-flow; ``None`` marks a tool the node
     was never granted (zero at a non-root node). ``unknown`` dimensions are
     unverifiable with "limit unknown". ``tools`` orders the tool dimensions to
-    consider (limited or unknown).
+    consider (limited or unknown). On a ``floor_out`` dimension the node's
+    out-flow is only a lower bound (an out-edge omits it, so the replay stated
+    an explicit 0): its own value is never charged, only compared as a floor.
     """
 
     limits: Mapping[str, int | float | None]
@@ -89,7 +93,8 @@ class _Budget:
     tools: tuple[str, ...]
     out_flow: Mapping[str, int | float]
     is_root: bool
-    tools_applicable: bool  # False when tool_invocations is NOT_APPLICABLE at the root
+    tools_applicable: bool  # False when no tool is applicable at the root (see _tools_applicable)
+    floor_out: frozenset[str] = frozenset()  # out-flow only a floor: an out-edge omits the dim
 
 
 @dataclass
@@ -139,7 +144,7 @@ def _plan_node(
             return "derived without complete evidence"
         if value is None:
             return "not recorded"
-        return "lower bound within the limit"
+        return _WITHIN
 
     def decide(dim: str) -> tuple[int | float | None] | None:
         """(limit,) when the dimension is checked at this node; None otherwise."""
@@ -186,7 +191,7 @@ def _plan_node(
         limit = got[0]
         value = getattr(cons, dim)
         own = surviving(dim, value)
-        if own is not None and not own[1]:
+        if own is not None and not own[1] and dim not in budget.floor_out:
             plan.charge_scalar[dim] = own[0]
             plan.exact.add(dim)
             plan.checked.add(dim)
@@ -200,6 +205,8 @@ def _plan_node(
             compare_floor(dim, limit, proving)
             if dim in plan.unverifiable:
                 plan.unverifiable[dim] = reason(dim, value if value is None else proving)
+                if dim in budget.floor_out and plan.unverifiable[dim] == _WITHIN:
+                    plan.unverifiable[dim] = OUT_FLOW_FLOOR_REASON
 
     for dim in budget.tools:
         got = decide(dim)
@@ -225,10 +232,14 @@ def _plan_node(
         plan.exact.add(dim)
         plan.checked.add(dim)
 
-    if not budget.is_root and cons.per_tool_coverage is not Coverage.EXHAUSTIVE:
+    if (
+        not budget.is_root
+        and budget.tools_applicable
+        and cons.per_tool_coverage is not Coverage.EXHAUSTIVE
+    ):
         used = cons.tool_invocations
         positive = (used is not None and used > 0) or any(n > 0 for n in cons.per_tool.values())
-        unknown_use = used is None and budget.tools_applicable
+        unknown_use = used is None
         if positive or unknown_use:
             plan.unverifiable[ANY_TOOL] = (
                 "tool use at a non-root node without an exhaustive per-tool record"
@@ -291,8 +302,26 @@ def _bound(grant: Grant, dim: str) -> Bound | None:
 
 
 def _allocated(grant: Grant, dim: str) -> bool:
-    """Edges carry a dimension unless the root marks it NOT_APPLICABLE or UNKNOWN."""
-    return _bound(grant, dim) not in (Bound.NOT_APPLICABLE, Bound.UNKNOWN)
+    """Edges carry a dimension unless the root marks it NOT_APPLICABLE or UNKNOWN.
+
+    A named tool with no key at the root follows the aggregate: when
+    ``tool_invocations`` is NOT_APPLICABLE, only tools the root declares are
+    applicable, so the rest are neither allocated nor judged at any node.
+    """
+    bound = _bound(grant, dim)
+    if bound is None and dim.startswith(_TOOL):
+        return _bound(grant, "tool_invocations") is not Bound.NOT_APPLICABLE
+    return bound not in (Bound.NOT_APPLICABLE, Bound.UNKNOWN)
+
+
+def _tools_applicable(grant: Grant) -> bool:
+    """Tool use is judged at all: the aggregate applies, or the root declares a tool."""
+    if _bound(grant, "tool_invocations") is not Bound.NOT_APPLICABLE:
+        return True
+    return any(
+        d.startswith(_TOOL) and lim.bound is not Bound.NOT_APPLICABLE
+        for d, lim in grant.limits.items()
+    )
 
 
 class _MalformedGraphError(Exception):
@@ -350,7 +379,11 @@ def _build(record: RunRecord) -> _Built:
                         scalars[dim] = allocation[dim]
                     else:
                         missing.append((source, target, dim))
-                        scalars[dim] = 0  # stated explicitly; flagged as an issue
+                        # Stated explicitly and flagged as an issue at the target.
+                        # If the target delegates this dimension onward, its
+                        # in-flow is now 0 and allocate() rejects that edge: the
+                        # run becomes a malformed-graph issue, never a certificate.
+                        scalars[dim] = 0
                 per_tool = {
                     k[len(_TOOL) :]: int(v)
                     for k, v in allocation.items()
@@ -365,18 +398,20 @@ def _build(record: RunRecord) -> _Built:
     return _Built(graph=graph, error=None, missing=missing)
 
 
-def _missing_targets(record: RunRecord, built: _Built) -> list[tuple[str, str, str, str]]:
-    """(node, dimension, source, target) made unverifiable by an edge omitting a scalar.
+def _floor_out(built: _Built, node: str) -> frozenset[str]:
+    """Dimensions on which ``node``'s out-flow is only a lower bound.
 
-    The target's in-flow and the source's out-flow are both unknown on that
-    dimension; a root source matters only where its grant bounds it.
+    An out-edge omitting an applicable scalar carries the explicit placeholder
+    0, so the known out-flow understates the real one. The source is not
+    skipped: its own value plus the known out-flow still proves an excess
+    (``floor=True``); otherwise that dimension is unverifiable there. The
+    target's in-flow is unknown, so the target is skipped (an issue).
+
+    The placeholder also means the target has nothing to delegate onward on
+    that dimension: if it does, ``allocate()`` rejects the graph and the whole
+    run becomes a malformed-graph issue (never a certificate).
     """
-    out: list[tuple[str, str, str, str]] = []
-    for source, target, dim in built.missing:
-        out.append((target, dim, source, target))
-        if source != _ROOT or _bound(record.grant, dim) is Bound.FINITE:
-            out.append((source, dim, source, target))
-    return out
+    return frozenset(dim for source, _, dim in built.missing if source == node)
 
 
 def _vector_value(vec: ResourceVector, dim: str) -> int | float | None:
@@ -387,14 +422,18 @@ def _vector_value(vec: ResourceVector, dim: str) -> int | float | None:
 
 
 def _budget(
-    record: RunRecord, node: str, cons: Consumption, graph: DelegationGraph | None
+    record: RunRecord,
+    node: str,
+    cons: Consumption,
+    graph: DelegationGraph | None,
+    floor_out: frozenset[str] = frozenset(),
 ) -> _Budget:
     grant = record.grant
     is_root = node == _ROOT
     unknown = frozenset(
         d for d, lim in grant.limits.items() if lim.bound is Bound.UNKNOWN and d != "time_s"
     )
-    tools_applicable = _bound(grant, "tool_invocations") is not Bound.NOT_APPLICABLE
+    tools_applicable = _tools_applicable(grant)
     out_flow: dict[str, int | float] = {}
     if graph is not None and record.graph is not None:
         out = graph.out_flow(node)
@@ -416,6 +455,7 @@ def _budget(
             out_flow=out_flow,
             is_root=True,
             tools_applicable=tools_applicable,
+            floor_out=floor_out,
         )
     assert graph is not None
     inflow = graph.in_flow(node)
@@ -435,6 +475,7 @@ def _budget(
         out_flow=out_flow,
         is_root=False,
         tools_applicable=tools_applicable,
+        floor_out=floor_out,
     )
 
 
@@ -502,8 +543,9 @@ def replay(
     graph = built.graph
     if graph is None:
         return _all_unverifiable(record, nodes, MALFORMED_REASON)
-    # The explicit 0 stated for an omitted scalar is a placeholder, never a grant.
-    skip = skip | {(node, dim) for node, dim, _, _ in _missing_targets(record, built)}
+    # The explicit 0 stated for an omitted scalar is a placeholder, never a grant:
+    # the target is skipped, the source judged only by a floor (see _floor_out).
+    skip = skip | {(target, dim) for _, target, dim in built.missing}
 
     excesses: list[Excess] = []
     checked: set[Check] = set()
@@ -515,7 +557,8 @@ def replay(
         def skipped(dim: str, node: str = node) -> bool:
             return (None, dim) in skip or (node, dim) in skip
 
-        plan = _plan_node(node, cons, _budget(record, node, cons, graph), skipped, phase_of)
+        budget = _budget(record, node, cons, graph, _floor_out(built, node))
+        plan = _plan_node(node, cons, budget, skipped, phase_of)
         plans[node] = plan
         excesses.extend(plan.floor_excesses)
         checked |= {(node, d) for d in plan.checked}
@@ -562,6 +605,8 @@ def _all_unverifiable(record: RunRecord, nodes: tuple[str, ...], reason: str) ->
                 continue  # the root checks only what its grant bounds
             if bound is Bound.NOT_APPLICABLE:
                 continue
+            if bound is None and not _allocated(grant, dim):
+                continue  # a named tool not applicable anywhere (see _allocated)
             unverifiable[(node, dim)] = reason
     return ReplayResult(excesses=(), checked=frozenset(), unverifiable=unverifiable)
 
@@ -573,7 +618,13 @@ def _differs(dim: str, a: int | float, b: int | float) -> bool:
 
 
 def _part(cons: Consumption, dim: str) -> tuple[int | float | None, bool]:
-    """(value or None when unknown, is_floor) for a run-total consistency check."""
+    """(value or None when unknown, is_floor) for a run-total consistency check.
+
+    An incomplete-derived value is never used, here as everywhere else.
+    """
+    ev = cons.derived.get(dim)
+    if ev is not None and not ev.complete():
+        return None, False
     floor = dim in cons.lower_bound
     if dim.startswith(_TOOL):
         tool = dim[len(_TOOL) :]
@@ -617,11 +668,11 @@ def graph_issues(record: RunRecord) -> tuple[IngestionIssue, ...]:
 
     Reported: a node (or the root) with no consumption entry; a graph that
     cannot be built (a cycle, or anything ``allocate()``/``seal()`` rejects);
-    an edge omitting an applicable scalar (at its target, and at its source
-    unless that is a root with no finite limit there); a ``node_limits``
-    entry disagreeing with the derived in-flow; and a run total that is not
-    root-local plus node consumption (counts exactly, cost within the core
-    epsilon).
+    an edge omitting an applicable scalar (at its target only: the source is
+    judged by a floor, see ``_floor_out``); a ``node_limits`` entry disagreeing
+    with the derived in-flow; and a run total that is not root-local plus node
+    consumption (counts exactly, cost within the core epsilon; incomplete-derived
+    values are unknown).
     """
     spec = record.graph
     if spec is None:
@@ -643,9 +694,9 @@ def graph_issues(record: RunRecord) -> tuple[IngestionIssue, ...]:
     built = _build(record)
     if built.error is not None:
         issue(f"{MALFORMED_REASON}: {built.error}")
-    for node, dim, source, target in _missing_targets(record, built):
+    for source, target, dim in built.missing:
         msg = f"edge {source}->{target} does not state applicable dimension {dim}"
-        issue(msg, node=node, dims=frozenset({dim}))
+        issue(msg, node=target, dims=frozenset({dim}))
 
     graph = built.graph
     if graph is not None:
