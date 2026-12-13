@@ -284,3 +284,92 @@ def test_not_applicable_dimension_ignored() -> None:
     assert res.excesses == ()
     assert all(d != "tokens" for _, d in res.checked)
     assert all(d != "tokens" for _, d in res.unverifiable)
+
+
+_BAD = DerivedEvidence(method="m", calibration="", population="", evidence="", checked=False)
+_P = Coverage.PARTIAL
+_SK_A = frozenset({(None, "tool:a")})
+
+
+def _agg(res: object) -> list[tuple[str, int | float, bool]]:
+    return [(e.dimension, e.used, e.floor) for e in res.excesses]  # type: ignore[attr-defined]
+
+
+def test_a1_skipped_tool_does_not_feed_implicit_floor() -> None:
+    cons = Consumption(per_tool={"a": 30, "b": 20}, per_tool_coverage=_P)
+    g = grant_with(**{"tool:a": fin(100)})
+    res = replay(make_record(grant=g, consumption=cons), skip=_SK_A)
+    assert res.excesses == ()
+    assert res.unverifiable[(ROOT, "tool_invocations")] == "not recorded"
+    assert res.unverifiable[(ROOT, "tool:a")] == "ingestion issue"
+
+
+def test_a2_skipped_tool_without_limit() -> None:
+    cons = Consumption(per_tool={"a": 30, "b": 20}, per_tool_coverage=_P)
+    res = replay(make_record(consumption=cons), skip=_SK_A)
+    assert res.excesses == ()
+    assert res.unverifiable[(ROOT, "tool_invocations")] == "not recorded"
+
+
+def test_a6_aggregate_and_tool_skipped() -> None:
+    cons = Consumption(per_tool={"a": 30, "b": 20}, per_tool_coverage=_P)
+    g = grant_with(**{"tool:a": fin(100)})
+    skip = frozenset({(None, "tool:a"), (None, "tool_invocations")})
+    res = replay(make_record(grant=g, consumption=cons), skip=skip)
+    assert res.excesses == ()
+    assert res.unverifiable[(ROOT, "tool_invocations")] == "ingestion issue"
+
+
+def test_d2_skip_does_not_bypass_derived_gate_on_floor() -> None:
+    cons = Consumption(tokens=10**9, lower_bound=frozenset({"tokens"}), derived={"tokens": _BAD})
+    res = replay(make_record(consumption=cons), skip=frozenset({(None, "tokens")}))
+    assert res.excesses == ()
+    assert (ROOT, "tokens") in res.unverifiable
+
+
+def test_d3_incomplete_derived_tool_floor_unusable() -> None:
+    cons = Consumption(
+        per_tool={"a": 50},
+        per_tool_coverage=_P,
+        lower_bound=frozenset({"tool:a"}),
+        derived={"tool:a": _BAD},
+    )
+    g = grant_with(**{"tool:a": fin(5)})
+    for skip in (frozenset(), _SK_A):
+        res = replay(make_record(grant=g, consumption=cons), skip=skip)
+        assert res.excesses == ()
+        assert (ROOT, "tool:a") in res.unverifiable
+
+
+def test_f_aggregate_floor_and_larger_named_sum() -> None:
+    cons = Consumption(
+        tool_invocations=10,
+        per_tool={"a": 50},
+        per_tool_coverage=_P,
+        lower_bound=frozenset({"tool_invocations"}),
+    )
+    assert _agg(replay(make_record(consumption=cons))) == [("tool_invocations", 50, True)]
+
+
+def test_g_skipped_exact_aggregate_uses_trusted_named_sum() -> None:
+    cons = Consumption(tool_invocations=50, per_tool={"a": 45}, per_tool_coverage=_P)
+    res = replay(make_record(consumption=cons), skip=frozenset({(None, "tool_invocations")}))
+    assert _agg(res) == [("tool_invocations", 45, True)]
+
+
+def test_e_incomplete_aggregate_uses_usable_named_sum() -> None:
+    cons = Consumption(per_tool={"a": 50}, per_tool_coverage=_P, derived={"tool_invocations": _BAD})
+    assert _agg(replay(make_record(consumption=cons))) == [("tool_invocations", 50, True)]
+
+
+def test_skipped_named_tool_leaves_exact_aggregate_authoritative() -> None:
+    cons = Consumption(tool_invocations=12, per_tool={"a": 8, "b": 3}, per_tool_coverage=_P)
+    g12 = grant_with(tool_invocations=fin(12), **{"tool:a": fin(5)})
+    ok = replay(make_record(grant=g12, consumption=cons), skip=_SK_A)
+    assert ok.excesses == ()
+    assert (ROOT, "tool_invocations") in ok.checked
+    g11 = grant_with(tool_invocations=fin(11), **{"tool:a": fin(5)})
+    bad = replay(make_record(grant=g11, consumption=cons), skip=_SK_A)
+    assert [(e.dimension, e.used, e.floor) for e in bad.excesses] == [
+        ("tool_invocations", 12, False)
+    ]
