@@ -596,5 +596,34 @@ def test_full_dabstep() -> None:
     )
     print("revised C3 vs manual_prompt: gap", c3[0].gap, "bound_gap", c3[0].bound_gap)
     print("legacy bound pp", ds["pp"], "-> revised C3 bound_gap pp", 100 * c3[0].bound_gap)
-    assert c4[0].ratio == pytest.approx(Fraction(21, 26))
+    # Revised C4 is per (reference, comparator) pair, on the tasks that pair shares
+    # (283); the pilot complete-cased on all four arms first (279 tasks). A third
+    # arm's unscored cell shrinks the pilot's set but not the pair's intersection.
+    assert c4[0].shared_tasks == 283
+    assert c4[0].ratio == Fraction(22, 27)
     assert c3[0].bound_gap < 0
+    assert c3[0].bound_gap == pytest.approx(-10 / 279)
+
+    # historical side, pinned: the pilot-style C4 on the four-arm complete-case task set
+    scored: dict[str, set[str]] = {}
+    for r in ds_data.records:
+        if r.score is not None:
+            scored.setdefault(r.task_id, set()).add(r.arm)
+    full = {t for t, arms in scored.items() if len(arms) == len(dabstep.ARMS)}
+    cc_data = IngestionResult(
+        records=tuple(r for r in ds_data.records if r.task_id in full),
+        issues=(),
+        source_counts=ds_data.source_counts,
+        adapters=ds_data.adapters,
+        recommended_time_tolerance_s=ds_data.recommended_time_tolerance_s,
+        notes=ds_data.notes,
+    )
+    cc_report = compare_arms(
+        cc_data, CertificationConfig(attempt="last", missing="complete_case", reference="contract")
+    )
+    assert cc_report.c4 is not None
+    cc4 = [c for c in cc_report.c4 if c.other == "manual_prompt"]
+    assert len(cc4) == 1
+    print("pilot-style C4 on the four-arm complete case:", cc4[0].shared_tasks, cc4[0].ratio)
+    assert cc4[0].shared_tasks == 279
+    assert cc4[0].ratio == Fraction(21, 26)
