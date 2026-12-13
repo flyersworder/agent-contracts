@@ -1,5 +1,8 @@
 # Spend certification: the JSONL record format
 
+See [spend-certification.md](spend-certification.md) for what certification is
+and what it asserts.
+
 `agent_contracts.certification` certifies recorded runs against the grant their
 harness applied. A harness that already records its grant, its stops and its
 consumption can write this format directly and skip the adapter layer:

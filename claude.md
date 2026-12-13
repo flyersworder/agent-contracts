@@ -90,7 +90,7 @@ This document tracks development progress and key decisions for the Agent Contra
   - Sidecar: `runs/m4-pilot.jsonl` (450 lines, kept for audit).
 
 **Metrics**:
-- **Tests**: 2342 passing / 10 skipped (chamber pillar ~250; delegation graphs ~150; spend certification ~470)
+- **Tests**: 2375 passing / 10 skipped (chamber pillar ~250; delegation graphs ~150; spend certification ~470)
 - **Coverage**: 81%+
 - **Integrations**: LiteLLM, LangChain, LangGraph, Google ADK, Claude Agent SDK, **Causal Chambers**
 
@@ -203,18 +203,18 @@ cancel) — meaning **no global lock and no central accountant**.
 - `core/delegation.py` — **untouched**; equivalence verified by cross-validation test
 - Whitepaper §4.6 for the proof and its scope
 
-### Spend Certification (Dec 13, unreleased) ⭐
+### Spend Certification (Dec 13, v0.6.0) ⭐
 **Value**: After the fact, from recorded data alone, checks that every run in a
 comparison stayed within the grant its harness applied, and whether that
 ceiling decided the result. Spec:
-`docs/superpowers/specs/2026-12-13-spend-certification-design.md`.
+`docs/spend-certification.md`.
 
 - **Module**: `agent_contracts.certification` (`certify_runs`, `compare_arms`,
   `to_markdown`/`to_json`, static graph `replay` through `DelegationGraph`).
   Imports no integration and no network.
 - **Adapters** (`evaluation/spend_certification/adapters/`, not shipped):
   `harbor`, `dabstep`, `chamber`. Each can emit its pilot's `legacy()` predicate;
-  reconciliation figures are in the spec's adapter section.
+  reconciliation figures are in that doc.
 - **Adapter-free entry point**: the generic JSONL record format,
   `docs/spend-certification-record-format.md` (`write_records`, `load_records`).
   A doc test loads its example, so the page cannot drift.
@@ -893,7 +893,7 @@ caveats in the results doc:
 ---
 
 *Last Updated: 2026-09-21 (System-One follow-up, $0: the Jev verdict re-scored under GES and JCI-PC — resolved below the rule in four of five estimator x cap cells, widest under GES (-0.105); the fifth, GES@300, resolves nothing for anyone. Jev-vs-loop re-measured BACKEND-MATCHED, replacing a cross-BLAS figure in retraction 2: -0.039 / -0.060 against the DeepSeek loop, -0.047 / -0.076 against the GLM loop at `high`. Nine arms fit one coverage line at +0.0121 F1/variable, r = +0.82. Retraction 1's overlap caveat extended to `jev_fanout_F1` and `jev_in_rule_F2`.)*
-*Status: Production-ready, v0.5.0 + unreleased spend certification, 2342 tests passing (10 skipped)*
+*Status: Production-ready, v0.6.0, 2375 tests passing (10 skipped)*
 *Integrations: LiteLLM, LangChain, LangGraph, Google ADK, Claude Agent SDK, Causal Chambers*
 *Features: SkillSpec, Per-Tool Limits, Indeterminacy Evaluator, Evaluation Pipelines, JSONL Checkpoint Sidecar, Delegation Graphs, Spend Certification*
 *Chamber corpus: two chambers, three arm models, 19,284 orchestrator cells / $158.58 — see `docs/chamber-results.md`*

@@ -1,0 +1,153 @@
+# Spend certification
+
+`agent_contracts.certification` checks, after the fact and from recorded data
+alone, whether every run in a comparison stayed within the budget it was
+declared to have, and how sensitive the headline gap is to that ceiling. Your
+eval framework scores the arms; this certifies they spent what they claim. It
+works on logs, so adoption costs nothing at run time.
+
+To certify a harness without writing an adapter, write the JSONL record format
+described in [spend-certification-record-format.md](spend-certification-record-format.md)
+and call `load_records` and `certify_runs`.
+
+## What certification is and is not
+
+> For each checkable dimension, the run's recorded executed consumption was
+> within the grant the harness applied, as derived by the named adapter, plus
+> the stated time tolerance. Dimensions that could not be checked are listed,
+> and a run with no checkable dimension is never certified.
+
+- The outputs are bounds, rates and mechanical re-scorings, not causal claims.
+  A re-scoring of recorded outcomes is not a prediction of performance if
+  re-run.
+- `certified` means within budget, with no exceptions. Any excess is a
+  violation, whoever caused it.
+- A certificate says nothing about whether the grant was the benchmark's
+  standard one (check R7, output C5) or what the run would have scored under
+  another grant.
+- The grant is only as good as the adapter's derivation of it. A wrong grant
+  certifies against the wrong ceiling.
+- Report text says "exceeded the grant as derived by <adapter>", never
+  "overran", until a human confirms a cause. The report lists unranked
+  candidate causes (grant mis-derived; stop failed or late; record wrong).
+
+## Verdicts and labels
+
+A run is `violated` if any dimension exceeds its grant (a proven violation
+stands even when other dimensions are unverifiable); else `unverifiable` if any
+dimension could not be checked; else `certified`, provided at least one
+dimension was checked (otherwise `unverifiable`, "nothing to certify").
+
+Each violation carries a label saying what the record shows about enforcement,
+chosen in order:
+
+1. **stopped late**: a recorded stop matches the exceeded dimension, phase and
+   node;
+2. **no stop recorded**: the source reports stops and none matches;
+3. **stop status unknown**: the source cannot say.
+
+A violated run's label is its most serious item's: no stop recorded > stop
+status unknown > stopped late. The label informs; it never excuses.
+
+## Decided rules
+
+- **Late stops are violations**, labelled "stopped late". A certificate must
+  mean within budget, a harness that depends on the agent cooperating with
+  cancellation would otherwise earn a free pass, and resources used after the
+  limit can change the score.
+- **A missing value is not recorded, never zero.** A dimension with a finite
+  limit and no recorded consumption is unverifiable.
+- **A floor above its limit is a proven violation**; a floor within its limit
+  is unverifiable. Floors are never used as a measured amount.
+- **Time** is checked per run as `elapsed_s <= time_s + time_tolerance_s`.
+  Timestamps must be present, timezone-aware and ordered; naive (timezone-less)
+  timestamps make time unverifiable. `time_tolerance_s` is the only tolerance
+  (default 0; the Harbor adapter recommends 60 s). Counts are compared exactly,
+  cost with a fixed 1e-9 epsilon.
+- **Per-tool limits** are checked exactly where the tool is recorded;
+  unverifiable where per-tool coverage is partial or absent. At a non-root
+  node, positive tool use without exhaustive coverage is unverifiable. An
+  omitted per-tool key means no limit, not zero.
+- **Static sealed graphs only.** Releases, abandonment and refunds make a run
+  unverifiable with that reason.
+- **Comparison**: one `comparison` per `compare_arms`; records unique on
+  `(comparison, arm, task_id, repeat, attempt)`; attempt selection (`last` or
+  `first`) required; scoring is task-weighted; `as_failure`, `exclude` and
+  `complete_case` define how unscored and absent cells count. Certification is
+  never filtered by the scoring choice. C3 and C5 change only outcomes of
+  cells the baseline already counted.
+- **The digest is an input identity**, not a type check. A report is verified
+  by deterministic re-computation.
+
+## Comparison outputs
+
+| # | Output | One line |
+|---|---|---|
+| C1 | Certification table | Per arm, over all selected runs: certified / unverifiable / violated, with violated split by label. |
+| C2 | Recorded-stop rate | Per arm: share of runs with an agent-phase stop among runs whose stop status is observed, with the not-reported count and accuracy on stopped runs. |
+| C3 | Recorded-stop sensitivity bound | Per arm pair: the gap if every stopped, unsolved run of the lower arm were solved. |
+| C4 | Concentration of the lead | Per pair, over the tasks both arms share: the reference arm's net lead on tasks where the comparator was stopped, beside its total lead. |
+| C5 | Mechanical re-scoring | Runs violating the applied grant (a), or measurably exceeding the standard grant (b), scored as failures and the arms re-ranked. |
+| C6 | Provenance diagnostic | Caller-named fields: per-arm distributions with missing counts; identical marginals do not establish comparability. |
+| C7 | Spend and utilisation | Per arm and dimension: recorded count and median spend, eligible and used counts, median utilisation; floors listed apart. |
+
+## Adapters
+
+The adapters live in `evaluation/spend_certification/adapters/` and are not
+shipped in the wheel. Each can also emit its pilot's legacy predicate
+(`legacy()`), which must reproduce the pilot exactly. Each refuses data outside
+its tested range unless `allow_untested=True`.
+
+| Adapter | Reads | Tested range |
+|---|---|---|
+| `harbor` | Terminal-Bench submission directories and task timeouts; applied grant by Harbor's own formula including its Python truthiness; `time_tolerance_s` 60 | Terminal-Bench 2.0 at revision `69671fbaac6d67a7ef0dfec016cc38a64ef7a77c`; grant formula read from Harbor `trial.py` at `741a57db87a46a5258a175ae916433e727f9dcf4` |
+| `dabstep` | Results JSONL plus gzipped traces; executed calls from `tool-return` parts | The four recorded model runs (`RUNS` in the adapter) |
+| `chamber` | Archived fan-in cells; tokens charged per node; per-tool checks unverifiable because per-scout tool use is not recorded | The `lt` and `wt` chambers |
+
+## Reconciliation (recorded 2026-12-13)
+
+Opt-in runs on the real data, one subsection per adapter. "Historical" asks
+whether `legacy()` reproduces the pilot; "revised" lists the new verdicts and
+why they differ.
+
+**Harbor (Terminal-Bench 2.0, 14 arms)**
+
+- *Historical:* `legacy()` equals the pilot on all 14 arms.
+- *Revised:*
+  - MAYA: 445 of 445 UNVERIFIABLE. 418 trials carry naive (timezone-less)
+    timestamps, which the Ingestion rule makes time-unverifiable, and 27 have
+    no timing. Its 12 pilot overruns are therefore unverifiable, not
+    violations. This is a ruling: the naive-timestamp rule outranks the plan's
+    earlier "MAYA 12" expectation.
+  - Terminus-KIRA: 5 VIOLATED, of which 3 have no stop recorded and 2 stopped
+    late.
+  - pilot-real: R7 (applied grant differs from the standard grant) on 445 of
+    445. No time excess beyond tolerance on the applied grant. The legacy
+    beyond-standard count is 69.
+  - C5 "standard" re-scoring of pilot-real gives score 0.7011, rank 8. The
+    pilot said rank 7.
+
+**DABStep (four models x four arms)**
+
+- *Historical:* legacy reproduces the pilot. Every model is 100% certified.
+  DeepSeek v4 Flash vs `manual_prompt` worst-case contrast numerator is -10
+  over 279 tasks = -3.6 pp.
+- *Revised:*
+  - C3 vs `manual_prompt`: gap 0.0932, bound_gap -10/279.
+  - C4 vs `manual_prompt`: 22/27 (about 0.815) over the 283 tasks the pair
+    shares. The pilot's 21/26 (about 0.808) used the 279 tasks scored in all
+    four arms; this is a ruling that C4 is per pair. Both figures are pinned by
+    the opt-in test.
+  - 3 retried attempts share a trace file with a later attempt and are
+    tool-unverifiable.
+
+**Chamber (WT ladder, the 300-cell fan-in cohort)**
+
+- *Historical:* `legacy()` equals the recorded `conservation_certified` on all
+  300.
+- *Revised:* 107 VIOLATED, exactly the cells whose recorded tokens exceed their
+  grant; legacy also failed these 107. 193 UNVERIFIABLE, all of which legacy
+  certified only via the reconstructed per-scout tool split, because per-scout
+  tool use is not recorded.
+
+See also the [record format](spend-certification-record-format.md).
