@@ -1,0 +1,1244 @@
+{
+  "causalchamber": {
+    "aliases": [
+      [
+        "agent_contracts.integrations:ContractedChain",
+        "agent_contracts:ContractedChain"
+      ],
+      [
+        "agent_contracts.integrations:ContractedChainLLM",
+        "agent_contracts.integrations:LangChainContractedLLM"
+      ],
+      [
+        "agent_contracts.integrations:ContractedLLM",
+        "agent_contracts:ContractedLLM"
+      ],
+      [
+        "agent_contracts.integrations:create_contracted_chain",
+        "agent_contracts:create_contracted_chain"
+      ]
+    ],
+    "names": {
+      "agent_contracts.integrations:CAUSAL_CHAMBER_AVAILABLE": {
+        "is_none": false,
+        "qualname": null,
+        "type": "bool",
+        "value": false
+      },
+      "agent_contracts.integrations:CLAUDE_AGENT_SDK_AVAILABLE": {
+        "is_none": false,
+        "qualname": null,
+        "type": "bool",
+        "value": true
+      },
+      "agent_contracts.integrations:ContractViolationError": {
+        "is_none": false,
+        "qualname": "agent_contracts.core.wrapper.ContractViolationError",
+        "type": "type",
+        "value": null
+      },
+      "agent_contracts.integrations:ContractedAdkAgent": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.google_adk.ContractedAdkAgent",
+        "type": "type",
+        "value": null
+      },
+      "agent_contracts.integrations:ContractedAdkMultiAgent": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.google_adk.ContractedAdkMultiAgent",
+        "type": "type",
+        "value": null
+      },
+      "agent_contracts.integrations:ContractedChain": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.langchain.ContractedChain",
+        "type": "type",
+        "value": null
+      },
+      "agent_contracts.integrations:ContractedChainLLM": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.langchain.ContractedChainLLM",
+        "type": "type",
+        "value": null
+      },
+      "agent_contracts.integrations:ContractedChamberAgent": {
+        "is_none": true,
+        "qualname": null,
+        "type": "NoneType",
+        "value": null
+      },
+      "agent_contracts.integrations:ContractedClaudeAgent": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.claude_agent_sdk.ContractedClaudeAgent",
+        "type": "type",
+        "value": null
+      },
+      "agent_contracts.integrations:ContractedGraph": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.langgraph.ContractedGraph",
+        "type": "type",
+        "value": null
+      },
+      "agent_contracts.integrations:ContractedLLM": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.litellm_wrapper.ContractedLLM",
+        "type": "type",
+        "value": null
+      },
+      "agent_contracts.integrations:DelegatingAdkAgent": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.google_adk.DelegatingAdkAgent",
+        "type": "type",
+        "value": null
+      },
+      "agent_contracts.integrations:GOOGLE_ADK_AVAILABLE": {
+        "is_none": false,
+        "qualname": null,
+        "type": "bool",
+        "value": true
+      },
+      "agent_contracts.integrations:LANGCHAIN_AVAILABLE": {
+        "is_none": false,
+        "qualname": null,
+        "type": "bool",
+        "value": true
+      },
+      "agent_contracts.integrations:LANGGRAPH_AVAILABLE": {
+        "is_none": false,
+        "qualname": null,
+        "type": "bool",
+        "value": true
+      },
+      "agent_contracts.integrations:LITELLM_AVAILABLE": {
+        "is_none": false,
+        "qualname": null,
+        "type": "bool",
+        "value": true
+      },
+      "agent_contracts.integrations:LangChainContractedLLM": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.langchain.ContractedChainLLM",
+        "type": "type",
+        "value": null
+      },
+      "agent_contracts.integrations:create_contracted_adk_agent": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.google_adk.create_contracted_adk_agent",
+        "type": "function",
+        "value": null
+      },
+      "agent_contracts.integrations:create_contracted_chain": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.langchain.create_contracted_chain",
+        "type": "function",
+        "value": null
+      },
+      "agent_contracts.integrations:create_contracted_chamber_agent": {
+        "is_none": true,
+        "qualname": null,
+        "type": "NoneType",
+        "value": null
+      },
+      "agent_contracts.integrations:create_contracted_graph": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.langgraph.create_contracted_graph",
+        "type": "function",
+        "value": null
+      },
+      "agent_contracts:ContractedChain": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.langchain.ContractedChain",
+        "type": "type",
+        "value": null
+      },
+      "agent_contracts:ContractedLLM": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.litellm_wrapper.ContractedLLM",
+        "type": "type",
+        "value": null
+      },
+      "agent_contracts:LANGCHAIN_AVAILABLE": {
+        "is_none": false,
+        "qualname": null,
+        "type": "bool",
+        "value": true
+      },
+      "agent_contracts:LITELLM_AVAILABLE": {
+        "is_none": false,
+        "qualname": null,
+        "type": "bool",
+        "value": true
+      },
+      "agent_contracts:create_contracted_chain": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.langchain.create_contracted_chain",
+        "type": "function",
+        "value": null
+      }
+    }
+  },
+  "claude_agent_sdk": {
+    "aliases": [
+      [
+        "agent_contracts.integrations:ContractedChain",
+        "agent_contracts:ContractedChain"
+      ],
+      [
+        "agent_contracts.integrations:ContractedChainLLM",
+        "agent_contracts.integrations:LangChainContractedLLM"
+      ],
+      [
+        "agent_contracts.integrations:ContractedLLM",
+        "agent_contracts:ContractedLLM"
+      ],
+      [
+        "agent_contracts.integrations:create_contracted_chain",
+        "agent_contracts:create_contracted_chain"
+      ]
+    ],
+    "names": {
+      "agent_contracts.integrations:CAUSAL_CHAMBER_AVAILABLE": {
+        "is_none": false,
+        "qualname": null,
+        "type": "bool",
+        "value": true
+      },
+      "agent_contracts.integrations:CLAUDE_AGENT_SDK_AVAILABLE": {
+        "is_none": false,
+        "qualname": null,
+        "type": "bool",
+        "value": false
+      },
+      "agent_contracts.integrations:ContractViolationError": {
+        "is_none": false,
+        "qualname": "agent_contracts.core.wrapper.ContractViolationError",
+        "type": "type",
+        "value": null
+      },
+      "agent_contracts.integrations:ContractedAdkAgent": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.google_adk.ContractedAdkAgent",
+        "type": "type",
+        "value": null
+      },
+      "agent_contracts.integrations:ContractedAdkMultiAgent": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.google_adk.ContractedAdkMultiAgent",
+        "type": "type",
+        "value": null
+      },
+      "agent_contracts.integrations:ContractedChain": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.langchain.ContractedChain",
+        "type": "type",
+        "value": null
+      },
+      "agent_contracts.integrations:ContractedChainLLM": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.langchain.ContractedChainLLM",
+        "type": "type",
+        "value": null
+      },
+      "agent_contracts.integrations:ContractedChamberAgent": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.causalchamber.ContractedChamberAgent",
+        "type": "type",
+        "value": null
+      },
+      "agent_contracts.integrations:ContractedClaudeAgent": {
+        "is_none": true,
+        "qualname": null,
+        "type": "NoneType",
+        "value": null
+      },
+      "agent_contracts.integrations:ContractedGraph": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.langgraph.ContractedGraph",
+        "type": "type",
+        "value": null
+      },
+      "agent_contracts.integrations:ContractedLLM": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.litellm_wrapper.ContractedLLM",
+        "type": "type",
+        "value": null
+      },
+      "agent_contracts.integrations:DelegatingAdkAgent": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.google_adk.DelegatingAdkAgent",
+        "type": "type",
+        "value": null
+      },
+      "agent_contracts.integrations:GOOGLE_ADK_AVAILABLE": {
+        "is_none": false,
+        "qualname": null,
+        "type": "bool",
+        "value": true
+      },
+      "agent_contracts.integrations:LANGCHAIN_AVAILABLE": {
+        "is_none": false,
+        "qualname": null,
+        "type": "bool",
+        "value": true
+      },
+      "agent_contracts.integrations:LANGGRAPH_AVAILABLE": {
+        "is_none": false,
+        "qualname": null,
+        "type": "bool",
+        "value": true
+      },
+      "agent_contracts.integrations:LITELLM_AVAILABLE": {
+        "is_none": false,
+        "qualname": null,
+        "type": "bool",
+        "value": true
+      },
+      "agent_contracts.integrations:LangChainContractedLLM": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.langchain.ContractedChainLLM",
+        "type": "type",
+        "value": null
+      },
+      "agent_contracts.integrations:create_contracted_adk_agent": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.google_adk.create_contracted_adk_agent",
+        "type": "function",
+        "value": null
+      },
+      "agent_contracts.integrations:create_contracted_chain": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.langchain.create_contracted_chain",
+        "type": "function",
+        "value": null
+      },
+      "agent_contracts.integrations:create_contracted_chamber_agent": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.causalchamber.create_contracted_chamber_agent",
+        "type": "function",
+        "value": null
+      },
+      "agent_contracts.integrations:create_contracted_graph": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.langgraph.create_contracted_graph",
+        "type": "function",
+        "value": null
+      },
+      "agent_contracts:ContractedChain": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.langchain.ContractedChain",
+        "type": "type",
+        "value": null
+      },
+      "agent_contracts:ContractedLLM": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.litellm_wrapper.ContractedLLM",
+        "type": "type",
+        "value": null
+      },
+      "agent_contracts:LANGCHAIN_AVAILABLE": {
+        "is_none": false,
+        "qualname": null,
+        "type": "bool",
+        "value": true
+      },
+      "agent_contracts:LITELLM_AVAILABLE": {
+        "is_none": false,
+        "qualname": null,
+        "type": "bool",
+        "value": true
+      },
+      "agent_contracts:create_contracted_chain": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.langchain.create_contracted_chain",
+        "type": "function",
+        "value": null
+      }
+    }
+  },
+  "google.adk": {
+    "aliases": [
+      [
+        "agent_contracts.integrations:ContractedChain",
+        "agent_contracts:ContractedChain"
+      ],
+      [
+        "agent_contracts.integrations:ContractedChainLLM",
+        "agent_contracts.integrations:LangChainContractedLLM"
+      ],
+      [
+        "agent_contracts.integrations:ContractedLLM",
+        "agent_contracts:ContractedLLM"
+      ],
+      [
+        "agent_contracts.integrations:create_contracted_chain",
+        "agent_contracts:create_contracted_chain"
+      ]
+    ],
+    "names": {
+      "agent_contracts.integrations:CAUSAL_CHAMBER_AVAILABLE": {
+        "is_none": false,
+        "qualname": null,
+        "type": "bool",
+        "value": true
+      },
+      "agent_contracts.integrations:CLAUDE_AGENT_SDK_AVAILABLE": {
+        "is_none": false,
+        "qualname": null,
+        "type": "bool",
+        "value": true
+      },
+      "agent_contracts.integrations:ContractViolationError": {
+        "is_none": false,
+        "qualname": "agent_contracts.core.wrapper.ContractViolationError",
+        "type": "type",
+        "value": null
+      },
+      "agent_contracts.integrations:ContractedAdkAgent": {
+        "is_none": true,
+        "qualname": null,
+        "type": "NoneType",
+        "value": null
+      },
+      "agent_contracts.integrations:ContractedAdkMultiAgent": {
+        "is_none": true,
+        "qualname": null,
+        "type": "NoneType",
+        "value": null
+      },
+      "agent_contracts.integrations:ContractedChain": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.langchain.ContractedChain",
+        "type": "type",
+        "value": null
+      },
+      "agent_contracts.integrations:ContractedChainLLM": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.langchain.ContractedChainLLM",
+        "type": "type",
+        "value": null
+      },
+      "agent_contracts.integrations:ContractedChamberAgent": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.causalchamber.ContractedChamberAgent",
+        "type": "type",
+        "value": null
+      },
+      "agent_contracts.integrations:ContractedClaudeAgent": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.claude_agent_sdk.ContractedClaudeAgent",
+        "type": "type",
+        "value": null
+      },
+      "agent_contracts.integrations:ContractedGraph": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.langgraph.ContractedGraph",
+        "type": "type",
+        "value": null
+      },
+      "agent_contracts.integrations:ContractedLLM": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.litellm_wrapper.ContractedLLM",
+        "type": "type",
+        "value": null
+      },
+      "agent_contracts.integrations:DelegatingAdkAgent": {
+        "is_none": true,
+        "qualname": null,
+        "type": "NoneType",
+        "value": null
+      },
+      "agent_contracts.integrations:GOOGLE_ADK_AVAILABLE": {
+        "is_none": false,
+        "qualname": null,
+        "type": "bool",
+        "value": false
+      },
+      "agent_contracts.integrations:LANGCHAIN_AVAILABLE": {
+        "is_none": false,
+        "qualname": null,
+        "type": "bool",
+        "value": true
+      },
+      "agent_contracts.integrations:LANGGRAPH_AVAILABLE": {
+        "is_none": false,
+        "qualname": null,
+        "type": "bool",
+        "value": true
+      },
+      "agent_contracts.integrations:LITELLM_AVAILABLE": {
+        "is_none": false,
+        "qualname": null,
+        "type": "bool",
+        "value": true
+      },
+      "agent_contracts.integrations:LangChainContractedLLM": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.langchain.ContractedChainLLM",
+        "type": "type",
+        "value": null
+      },
+      "agent_contracts.integrations:create_contracted_adk_agent": {
+        "is_none": true,
+        "qualname": null,
+        "type": "NoneType",
+        "value": null
+      },
+      "agent_contracts.integrations:create_contracted_chain": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.langchain.create_contracted_chain",
+        "type": "function",
+        "value": null
+      },
+      "agent_contracts.integrations:create_contracted_chamber_agent": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.causalchamber.create_contracted_chamber_agent",
+        "type": "function",
+        "value": null
+      },
+      "agent_contracts.integrations:create_contracted_graph": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.langgraph.create_contracted_graph",
+        "type": "function",
+        "value": null
+      },
+      "agent_contracts:ContractedChain": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.langchain.ContractedChain",
+        "type": "type",
+        "value": null
+      },
+      "agent_contracts:ContractedLLM": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.litellm_wrapper.ContractedLLM",
+        "type": "type",
+        "value": null
+      },
+      "agent_contracts:LANGCHAIN_AVAILABLE": {
+        "is_none": false,
+        "qualname": null,
+        "type": "bool",
+        "value": true
+      },
+      "agent_contracts:LITELLM_AVAILABLE": {
+        "is_none": false,
+        "qualname": null,
+        "type": "bool",
+        "value": true
+      },
+      "agent_contracts:create_contracted_chain": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.langchain.create_contracted_chain",
+        "type": "function",
+        "value": null
+      }
+    }
+  },
+  "langchain_core": {
+    "aliases": [
+      [
+        "agent_contracts.integrations:ContractedChain",
+        "agent_contracts:ContractedChain"
+      ],
+      [
+        "agent_contracts.integrations:ContractedChainLLM",
+        "agent_contracts.integrations:LangChainContractedLLM"
+      ],
+      [
+        "agent_contracts.integrations:ContractedLLM",
+        "agent_contracts:ContractedLLM"
+      ],
+      [
+        "agent_contracts.integrations:create_contracted_chain",
+        "agent_contracts:create_contracted_chain"
+      ]
+    ],
+    "names": {
+      "agent_contracts.integrations:CAUSAL_CHAMBER_AVAILABLE": {
+        "is_none": false,
+        "qualname": null,
+        "type": "bool",
+        "value": true
+      },
+      "agent_contracts.integrations:CLAUDE_AGENT_SDK_AVAILABLE": {
+        "is_none": false,
+        "qualname": null,
+        "type": "bool",
+        "value": true
+      },
+      "agent_contracts.integrations:ContractViolationError": {
+        "is_none": false,
+        "qualname": "agent_contracts.core.wrapper.ContractViolationError",
+        "type": "type",
+        "value": null
+      },
+      "agent_contracts.integrations:ContractedAdkAgent": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.google_adk.ContractedAdkAgent",
+        "type": "type",
+        "value": null
+      },
+      "agent_contracts.integrations:ContractedAdkMultiAgent": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.google_adk.ContractedAdkMultiAgent",
+        "type": "type",
+        "value": null
+      },
+      "agent_contracts.integrations:ContractedChain": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.langchain.ContractedChain",
+        "type": "type",
+        "value": null
+      },
+      "agent_contracts.integrations:ContractedChainLLM": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.langchain.ContractedChainLLM",
+        "type": "type",
+        "value": null
+      },
+      "agent_contracts.integrations:ContractedChamberAgent": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.causalchamber.ContractedChamberAgent",
+        "type": "type",
+        "value": null
+      },
+      "agent_contracts.integrations:ContractedClaudeAgent": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.claude_agent_sdk.ContractedClaudeAgent",
+        "type": "type",
+        "value": null
+      },
+      "agent_contracts.integrations:ContractedGraph": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.langgraph.ContractedGraph",
+        "type": "type",
+        "value": null
+      },
+      "agent_contracts.integrations:ContractedLLM": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.litellm_wrapper.ContractedLLM",
+        "type": "type",
+        "value": null
+      },
+      "agent_contracts.integrations:DelegatingAdkAgent": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.google_adk.DelegatingAdkAgent",
+        "type": "type",
+        "value": null
+      },
+      "agent_contracts.integrations:GOOGLE_ADK_AVAILABLE": {
+        "is_none": false,
+        "qualname": null,
+        "type": "bool",
+        "value": true
+      },
+      "agent_contracts.integrations:LANGCHAIN_AVAILABLE": {
+        "is_none": false,
+        "qualname": null,
+        "type": "bool",
+        "value": true
+      },
+      "agent_contracts.integrations:LANGGRAPH_AVAILABLE": {
+        "is_none": false,
+        "qualname": null,
+        "type": "bool",
+        "value": true
+      },
+      "agent_contracts.integrations:LITELLM_AVAILABLE": {
+        "is_none": false,
+        "qualname": null,
+        "type": "bool",
+        "value": true
+      },
+      "agent_contracts.integrations:LangChainContractedLLM": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.langchain.ContractedChainLLM",
+        "type": "type",
+        "value": null
+      },
+      "agent_contracts.integrations:create_contracted_adk_agent": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.google_adk.create_contracted_adk_agent",
+        "type": "function",
+        "value": null
+      },
+      "agent_contracts.integrations:create_contracted_chain": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.langchain.create_contracted_chain",
+        "type": "function",
+        "value": null
+      },
+      "agent_contracts.integrations:create_contracted_chamber_agent": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.causalchamber.create_contracted_chamber_agent",
+        "type": "function",
+        "value": null
+      },
+      "agent_contracts.integrations:create_contracted_graph": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.langgraph.create_contracted_graph",
+        "type": "function",
+        "value": null
+      },
+      "agent_contracts:ContractedChain": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.langchain.ContractedChain",
+        "type": "type",
+        "value": null
+      },
+      "agent_contracts:ContractedLLM": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.litellm_wrapper.ContractedLLM",
+        "type": "type",
+        "value": null
+      },
+      "agent_contracts:LANGCHAIN_AVAILABLE": {
+        "is_none": false,
+        "qualname": null,
+        "type": "bool",
+        "value": true
+      },
+      "agent_contracts:LITELLM_AVAILABLE": {
+        "is_none": false,
+        "qualname": null,
+        "type": "bool",
+        "value": true
+      },
+      "agent_contracts:create_contracted_chain": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.langchain.create_contracted_chain",
+        "type": "function",
+        "value": null
+      }
+    }
+  },
+  "langgraph": {
+    "aliases": [
+      [
+        "agent_contracts.integrations:ContractedChain",
+        "agent_contracts:ContractedChain"
+      ],
+      [
+        "agent_contracts.integrations:ContractedChainLLM",
+        "agent_contracts.integrations:LangChainContractedLLM"
+      ],
+      [
+        "agent_contracts.integrations:ContractedLLM",
+        "agent_contracts:ContractedLLM"
+      ],
+      [
+        "agent_contracts.integrations:create_contracted_chain",
+        "agent_contracts:create_contracted_chain"
+      ]
+    ],
+    "names": {
+      "agent_contracts.integrations:CAUSAL_CHAMBER_AVAILABLE": {
+        "is_none": false,
+        "qualname": null,
+        "type": "bool",
+        "value": true
+      },
+      "agent_contracts.integrations:CLAUDE_AGENT_SDK_AVAILABLE": {
+        "is_none": false,
+        "qualname": null,
+        "type": "bool",
+        "value": true
+      },
+      "agent_contracts.integrations:ContractViolationError": {
+        "is_none": false,
+        "qualname": "agent_contracts.core.wrapper.ContractViolationError",
+        "type": "type",
+        "value": null
+      },
+      "agent_contracts.integrations:ContractedAdkAgent": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.google_adk.ContractedAdkAgent",
+        "type": "type",
+        "value": null
+      },
+      "agent_contracts.integrations:ContractedAdkMultiAgent": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.google_adk.ContractedAdkMultiAgent",
+        "type": "type",
+        "value": null
+      },
+      "agent_contracts.integrations:ContractedChain": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.langchain.ContractedChain",
+        "type": "type",
+        "value": null
+      },
+      "agent_contracts.integrations:ContractedChainLLM": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.langchain.ContractedChainLLM",
+        "type": "type",
+        "value": null
+      },
+      "agent_contracts.integrations:ContractedChamberAgent": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.causalchamber.ContractedChamberAgent",
+        "type": "type",
+        "value": null
+      },
+      "agent_contracts.integrations:ContractedClaudeAgent": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.claude_agent_sdk.ContractedClaudeAgent",
+        "type": "type",
+        "value": null
+      },
+      "agent_contracts.integrations:ContractedGraph": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.langgraph.ContractedGraph",
+        "type": "type",
+        "value": null
+      },
+      "agent_contracts.integrations:ContractedLLM": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.litellm_wrapper.ContractedLLM",
+        "type": "type",
+        "value": null
+      },
+      "agent_contracts.integrations:DelegatingAdkAgent": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.google_adk.DelegatingAdkAgent",
+        "type": "type",
+        "value": null
+      },
+      "agent_contracts.integrations:GOOGLE_ADK_AVAILABLE": {
+        "is_none": false,
+        "qualname": null,
+        "type": "bool",
+        "value": true
+      },
+      "agent_contracts.integrations:LANGCHAIN_AVAILABLE": {
+        "is_none": false,
+        "qualname": null,
+        "type": "bool",
+        "value": true
+      },
+      "agent_contracts.integrations:LANGGRAPH_AVAILABLE": {
+        "is_none": false,
+        "qualname": null,
+        "type": "bool",
+        "value": true
+      },
+      "agent_contracts.integrations:LITELLM_AVAILABLE": {
+        "is_none": false,
+        "qualname": null,
+        "type": "bool",
+        "value": true
+      },
+      "agent_contracts.integrations:LangChainContractedLLM": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.langchain.ContractedChainLLM",
+        "type": "type",
+        "value": null
+      },
+      "agent_contracts.integrations:create_contracted_adk_agent": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.google_adk.create_contracted_adk_agent",
+        "type": "function",
+        "value": null
+      },
+      "agent_contracts.integrations:create_contracted_chain": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.langchain.create_contracted_chain",
+        "type": "function",
+        "value": null
+      },
+      "agent_contracts.integrations:create_contracted_chamber_agent": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.causalchamber.create_contracted_chamber_agent",
+        "type": "function",
+        "value": null
+      },
+      "agent_contracts.integrations:create_contracted_graph": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.langgraph.create_contracted_graph",
+        "type": "function",
+        "value": null
+      },
+      "agent_contracts:ContractedChain": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.langchain.ContractedChain",
+        "type": "type",
+        "value": null
+      },
+      "agent_contracts:ContractedLLM": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.litellm_wrapper.ContractedLLM",
+        "type": "type",
+        "value": null
+      },
+      "agent_contracts:LANGCHAIN_AVAILABLE": {
+        "is_none": false,
+        "qualname": null,
+        "type": "bool",
+        "value": true
+      },
+      "agent_contracts:LITELLM_AVAILABLE": {
+        "is_none": false,
+        "qualname": null,
+        "type": "bool",
+        "value": true
+      },
+      "agent_contracts:create_contracted_chain": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.langchain.create_contracted_chain",
+        "type": "function",
+        "value": null
+      }
+    }
+  },
+  "litellm": {
+    "aliases": [
+      [
+        "agent_contracts.integrations:ContractedChain",
+        "agent_contracts:ContractedChain"
+      ],
+      [
+        "agent_contracts.integrations:ContractedChainLLM",
+        "agent_contracts.integrations:LangChainContractedLLM"
+      ],
+      [
+        "agent_contracts.integrations:create_contracted_chain",
+        "agent_contracts:create_contracted_chain"
+      ]
+    ],
+    "names": {
+      "agent_contracts.integrations:CAUSAL_CHAMBER_AVAILABLE": {
+        "is_none": false,
+        "qualname": null,
+        "type": "bool",
+        "value": true
+      },
+      "agent_contracts.integrations:CLAUDE_AGENT_SDK_AVAILABLE": {
+        "is_none": false,
+        "qualname": null,
+        "type": "bool",
+        "value": true
+      },
+      "agent_contracts.integrations:ContractViolationError": {
+        "is_none": false,
+        "qualname": "agent_contracts.core.wrapper.ContractViolationError",
+        "type": "type",
+        "value": null
+      },
+      "agent_contracts.integrations:ContractedAdkAgent": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.google_adk.ContractedAdkAgent",
+        "type": "type",
+        "value": null
+      },
+      "agent_contracts.integrations:ContractedAdkMultiAgent": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.google_adk.ContractedAdkMultiAgent",
+        "type": "type",
+        "value": null
+      },
+      "agent_contracts.integrations:ContractedChain": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.langchain.ContractedChain",
+        "type": "type",
+        "value": null
+      },
+      "agent_contracts.integrations:ContractedChainLLM": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.langchain.ContractedChainLLM",
+        "type": "type",
+        "value": null
+      },
+      "agent_contracts.integrations:ContractedChamberAgent": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.causalchamber.ContractedChamberAgent",
+        "type": "type",
+        "value": null
+      },
+      "agent_contracts.integrations:ContractedClaudeAgent": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.claude_agent_sdk.ContractedClaudeAgent",
+        "type": "type",
+        "value": null
+      },
+      "agent_contracts.integrations:ContractedGraph": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.langgraph.ContractedGraph",
+        "type": "type",
+        "value": null
+      },
+      "agent_contracts.integrations:ContractedLLM": {
+        "is_none": true,
+        "qualname": null,
+        "type": "NoneType",
+        "value": null
+      },
+      "agent_contracts.integrations:DelegatingAdkAgent": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.google_adk.DelegatingAdkAgent",
+        "type": "type",
+        "value": null
+      },
+      "agent_contracts.integrations:GOOGLE_ADK_AVAILABLE": {
+        "is_none": false,
+        "qualname": null,
+        "type": "bool",
+        "value": true
+      },
+      "agent_contracts.integrations:LANGCHAIN_AVAILABLE": {
+        "is_none": false,
+        "qualname": null,
+        "type": "bool",
+        "value": true
+      },
+      "agent_contracts.integrations:LANGGRAPH_AVAILABLE": {
+        "is_none": false,
+        "qualname": null,
+        "type": "bool",
+        "value": true
+      },
+      "agent_contracts.integrations:LITELLM_AVAILABLE": {
+        "is_none": false,
+        "qualname": null,
+        "type": "bool",
+        "value": false
+      },
+      "agent_contracts.integrations:LangChainContractedLLM": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.langchain.ContractedChainLLM",
+        "type": "type",
+        "value": null
+      },
+      "agent_contracts.integrations:create_contracted_adk_agent": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.google_adk.create_contracted_adk_agent",
+        "type": "function",
+        "value": null
+      },
+      "agent_contracts.integrations:create_contracted_chain": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.langchain.create_contracted_chain",
+        "type": "function",
+        "value": null
+      },
+      "agent_contracts.integrations:create_contracted_chamber_agent": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.causalchamber.create_contracted_chamber_agent",
+        "type": "function",
+        "value": null
+      },
+      "agent_contracts.integrations:create_contracted_graph": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.langgraph.create_contracted_graph",
+        "type": "function",
+        "value": null
+      },
+      "agent_contracts:ContractedChain": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.langchain.ContractedChain",
+        "type": "type",
+        "value": null
+      },
+      "agent_contracts:ContractedLLM": {
+        "is_none": true,
+        "qualname": null,
+        "type": "NoneType",
+        "value": null
+      },
+      "agent_contracts:LANGCHAIN_AVAILABLE": {
+        "is_none": false,
+        "qualname": null,
+        "type": "bool",
+        "value": true
+      },
+      "agent_contracts:LITELLM_AVAILABLE": {
+        "is_none": false,
+        "qualname": null,
+        "type": "bool",
+        "value": false
+      },
+      "agent_contracts:create_contracted_chain": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.langchain.create_contracted_chain",
+        "type": "function",
+        "value": null
+      }
+    }
+  },
+  "none": {
+    "aliases": [
+      [
+        "agent_contracts.integrations:ContractedChain",
+        "agent_contracts:ContractedChain"
+      ],
+      [
+        "agent_contracts.integrations:ContractedChainLLM",
+        "agent_contracts.integrations:LangChainContractedLLM"
+      ],
+      [
+        "agent_contracts.integrations:ContractedLLM",
+        "agent_contracts:ContractedLLM"
+      ],
+      [
+        "agent_contracts.integrations:create_contracted_chain",
+        "agent_contracts:create_contracted_chain"
+      ]
+    ],
+    "names": {
+      "agent_contracts.integrations:CAUSAL_CHAMBER_AVAILABLE": {
+        "is_none": false,
+        "qualname": null,
+        "type": "bool",
+        "value": true
+      },
+      "agent_contracts.integrations:CLAUDE_AGENT_SDK_AVAILABLE": {
+        "is_none": false,
+        "qualname": null,
+        "type": "bool",
+        "value": true
+      },
+      "agent_contracts.integrations:ContractViolationError": {
+        "is_none": false,
+        "qualname": "agent_contracts.core.wrapper.ContractViolationError",
+        "type": "type",
+        "value": null
+      },
+      "agent_contracts.integrations:ContractedAdkAgent": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.google_adk.ContractedAdkAgent",
+        "type": "type",
+        "value": null
+      },
+      "agent_contracts.integrations:ContractedAdkMultiAgent": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.google_adk.ContractedAdkMultiAgent",
+        "type": "type",
+        "value": null
+      },
+      "agent_contracts.integrations:ContractedChain": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.langchain.ContractedChain",
+        "type": "type",
+        "value": null
+      },
+      "agent_contracts.integrations:ContractedChainLLM": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.langchain.ContractedChainLLM",
+        "type": "type",
+        "value": null
+      },
+      "agent_contracts.integrations:ContractedChamberAgent": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.causalchamber.ContractedChamberAgent",
+        "type": "type",
+        "value": null
+      },
+      "agent_contracts.integrations:ContractedClaudeAgent": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.claude_agent_sdk.ContractedClaudeAgent",
+        "type": "type",
+        "value": null
+      },
+      "agent_contracts.integrations:ContractedGraph": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.langgraph.ContractedGraph",
+        "type": "type",
+        "value": null
+      },
+      "agent_contracts.integrations:ContractedLLM": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.litellm_wrapper.ContractedLLM",
+        "type": "type",
+        "value": null
+      },
+      "agent_contracts.integrations:DelegatingAdkAgent": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.google_adk.DelegatingAdkAgent",
+        "type": "type",
+        "value": null
+      },
+      "agent_contracts.integrations:GOOGLE_ADK_AVAILABLE": {
+        "is_none": false,
+        "qualname": null,
+        "type": "bool",
+        "value": true
+      },
+      "agent_contracts.integrations:LANGCHAIN_AVAILABLE": {
+        "is_none": false,
+        "qualname": null,
+        "type": "bool",
+        "value": true
+      },
+      "agent_contracts.integrations:LANGGRAPH_AVAILABLE": {
+        "is_none": false,
+        "qualname": null,
+        "type": "bool",
+        "value": true
+      },
+      "agent_contracts.integrations:LITELLM_AVAILABLE": {
+        "is_none": false,
+        "qualname": null,
+        "type": "bool",
+        "value": true
+      },
+      "agent_contracts.integrations:LangChainContractedLLM": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.langchain.ContractedChainLLM",
+        "type": "type",
+        "value": null
+      },
+      "agent_contracts.integrations:create_contracted_adk_agent": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.google_adk.create_contracted_adk_agent",
+        "type": "function",
+        "value": null
+      },
+      "agent_contracts.integrations:create_contracted_chain": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.langchain.create_contracted_chain",
+        "type": "function",
+        "value": null
+      },
+      "agent_contracts.integrations:create_contracted_chamber_agent": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.causalchamber.create_contracted_chamber_agent",
+        "type": "function",
+        "value": null
+      },
+      "agent_contracts.integrations:create_contracted_graph": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.langgraph.create_contracted_graph",
+        "type": "function",
+        "value": null
+      },
+      "agent_contracts:ContractedChain": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.langchain.ContractedChain",
+        "type": "type",
+        "value": null
+      },
+      "agent_contracts:ContractedLLM": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.litellm_wrapper.ContractedLLM",
+        "type": "type",
+        "value": null
+      },
+      "agent_contracts:LANGCHAIN_AVAILABLE": {
+        "is_none": false,
+        "qualname": null,
+        "type": "bool",
+        "value": true
+      },
+      "agent_contracts:LITELLM_AVAILABLE": {
+        "is_none": false,
+        "qualname": null,
+        "type": "bool",
+        "value": true
+      },
+      "agent_contracts:create_contracted_chain": {
+        "is_none": false,
+        "qualname": "agent_contracts.integrations.langchain.create_contracted_chain",
+        "type": "function",
+        "value": null
+      }
+    }
+  }
+}

@@ -8,6 +8,9 @@ __version__ = "0.5.0"
 __author__ = "Qing Ye"
 __license__ = "Apache-2.0"
 
+from collections.abc import Callable
+from typing import TYPE_CHECKING
+
 # Core contract components
 from agent_contracts.core.capabilities import (
     AgentSpec,
@@ -81,16 +84,6 @@ from agent_contracts.core.wrapper import (
     ExecutionResult,
 )
 
-# Integrations
-# LiteLLM integration (optional, requires litellm package)
-try:
-    from agent_contracts.integrations.litellm_wrapper import ContractedLLM
-
-    LITELLM_AVAILABLE = True
-except ImportError:
-    LITELLM_AVAILABLE = False
-    ContractedLLM = None  # type: ignore
-
 # Contract templates
 from agent_contracts.templates import (
     CodeReviewContract,  # noqa: F401
@@ -100,18 +93,70 @@ from agent_contracts.templates import (
     get_template,  # noqa: F401
 )
 
-# LangChain integration (optional)
-try:
+# Integrations are optional and load lazily on first attribute access, so
+# importing agent_contracts loads no integration SDK and opens no socket.
+# Each loader reproduces the former eager try/except ImportError block.
+if TYPE_CHECKING:
     from agent_contracts.integrations.langchain import (
-        ContractedChain,
-        create_contracted_chain,
+        ContractedChain,  # noqa: F401
+        create_contracted_chain,  # noqa: F401
     )
+    from agent_contracts.integrations.litellm_wrapper import ContractedLLM
 
-    LANGCHAIN_AVAILABLE = True
-except ImportError:
-    LANGCHAIN_AVAILABLE = False
-    ContractedChain = None  # type: ignore
-    create_contracted_chain = None  # type: ignore
+    LANGCHAIN_AVAILABLE: bool
+    LITELLM_AVAILABLE: bool
+
+
+def _load_litellm() -> dict[str, object]:
+    try:
+        from agent_contracts.integrations.litellm_wrapper import ContractedLLM
+
+        return {"LITELLM_AVAILABLE": True, "ContractedLLM": ContractedLLM}
+    except ImportError:
+        return {"LITELLM_AVAILABLE": False, "ContractedLLM": None}
+
+
+def _load_langchain() -> dict[str, object]:
+    try:
+        from agent_contracts.integrations.langchain import (
+            ContractedChain,
+            create_contracted_chain,
+        )
+
+        return {
+            "LANGCHAIN_AVAILABLE": True,
+            "ContractedChain": ContractedChain,
+            "create_contracted_chain": create_contracted_chain,
+        }
+    except ImportError:
+        return {
+            "LANGCHAIN_AVAILABLE": False,
+            "ContractedChain": None,
+            "create_contracted_chain": None,
+        }
+
+
+_LOADERS: dict[str, Callable[[], dict[str, object]]] = {
+    "LITELLM_AVAILABLE": _load_litellm,
+    "ContractedLLM": _load_litellm,
+    "LANGCHAIN_AVAILABLE": _load_langchain,
+    "ContractedChain": _load_langchain,
+    "create_contracted_chain": _load_langchain,
+}
+
+
+def __getattr__(name: str) -> object:
+    loader = _LOADERS.get(name)
+    if loader is None:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    values = loader()
+    globals().update(values)
+    return values[name]
+
+
+def __dir__() -> list[str]:
+    return sorted(set(globals()) | set(_LOADERS))
+
 
 __all__ = [
     "LITELLM_AVAILABLE",
