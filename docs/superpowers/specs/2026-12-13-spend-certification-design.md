@@ -537,6 +537,10 @@ unattributable; non-finite literals, unknown or missing fields and invalid
 numerics are fatal; a record whose `grant.derivation.adapter` differs from the
 header's is fatal. The writer is responsible for the grant's derivation exactly
 as an adapter is: the format moves that responsibility, it does not remove it.
+Records carrying a static `GraphSpec` use the same format version: edges are
+`[source, target, allocation]` with typed values (counts as ints, cost as its
+`repr`), per-node consumption takes the record's consumption form, and decoding
+is equally strict, naming the field path.
 Emitting records natively from `ResourceMonitor` and `DelegationGraph` is a
 follow-up.
 

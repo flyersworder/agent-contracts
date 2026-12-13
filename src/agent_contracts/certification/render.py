@@ -199,8 +199,11 @@ def _finding_lines(cert: RunCertificate, finding: Finding) -> list[str]:
     lines = [f"{head}: {cell(finding.evidence)}"]
     if finding.excess is not None:
         ex = finding.excess
+        node = f"node {cell(ex.node)}: " if cert.record.graph is not None else ""
+        flow = f", out-flow {fmt(ex.out_flow)}" if ex.out_flow else ""
+        limit = "undeclared" if ex.limit is None else fmt(ex.limit)
         lines.append(
-            f"  - used {fmt(ex.used)}, limit {fmt(ex.limit)}, raw excess {fmt(ex.excess)}, "
+            f"  - {node}used {fmt(ex.used)}{flow}, limit {limit}, raw excess {fmt(ex.excess)}, "
             f"tolerance {fmt(ex.tolerance)}, beyond tolerance {fmt(ex.beyond_tolerance)}"
             + ("; proven from a lower bound" if ex.floor else "")
         )

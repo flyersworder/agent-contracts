@@ -277,12 +277,10 @@ def test_unknown_kind_and_non_object_fatal(tmp_path: Path) -> None:
         load_records(path)
 
 
-def test_graph_not_supported_yet() -> None:
-    with pytest.raises(TypeError):
-        record_to_dict(make_record(graph=object()))
+def test_malformed_graph_rejected() -> None:
     data = record_to_dict(make_record())
     data["graph"] = {"nodes": []}
-    with pytest.raises(IngestionError, match="graph"):
+    with pytest.raises(IngestionError, match=r"record\.graph.*missing field 'edges'"):
         record_from_dict(data)
 
 

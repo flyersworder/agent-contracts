@@ -1,0 +1,715 @@
+"""Static multi-node delegation graphs (Task 11; spec tests 5 and 11)."""
+
+from __future__ import annotations
+
+import dataclasses
+import json
+import math
+from typing import TYPE_CHECKING, Any
+
+import pytest
+
+from agent_contracts.certification import (
+    GraphSpec,
+    IngestionResult,
+    graph_issues,
+    load_records,
+    record_from_dict,
+    record_to_dict,
+    records_digest,
+    write_records,
+)
+from agent_contracts.certification.checks import Verdict, certify_run
+from agent_contracts.certification.model import (
+    Bound,
+    Consumption,
+    Coverage,
+    Grant,
+    IngestionIssue,
+    Limit,
+    Stop,
+    StopStatus,
+)
+from agent_contracts.certification.population import CertificationConfig, certify_runs
+from agent_contracts.certification.render import to_json, to_markdown
+from agent_contracts.certification.replay import Excess, replay
+from tests.certification.conftest import make_grant, make_record
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+ROOT = "root"
+NA = Limit(bound=Bound.NOT_APPLICABLE)
+UNB = Limit(bound=Bound.UNBOUNDED)
+UNK = Limit(bound=Bound.UNKNOWN)
+
+
+def grant_with(**limits: Limit) -> Grant:
+    base = make_grant()
+    merged = dict(base.limits)
+    merged.update(limits)
+    return dataclasses.replace(base, limits=merged)
+
+
+def alloc(**kw: Any) -> dict[str, Any]:
+    """An edge allocation stating every conserved scalar; keywords override."""
+    out: dict[str, Any] = {"tokens": 100, "cost_usd": 0.4, "tool_invocations": 10, "iterations": 4}
+    out.update(kw)
+    return {k: v for k, v in out.items() if v is not None}
+
+
+def spent(**kw: Any) -> Consumption:
+    """Fully recorded consumption, zero unless stated, per-tool EXHAUSTIVE."""
+    fields: dict[str, Any] = {
+        "tokens": 0,
+        "cost_usd": 0.0,
+        "tool_invocations": 0,
+        "iterations": 0,
+        "per_tool_coverage": Coverage.EXHAUSTIVE,
+    }
+    fields.update(kw)
+    return Consumption(**fields)
+
+
+def graph_record(
+    *,
+    nodes: tuple[str, ...] = ("a",),
+    edges: tuple[tuple[str, str, dict[str, Any]], ...] = ((ROOT, "a", alloc()),),
+    consumption: dict[str, Consumption] | None = None,
+    grant: Grant | None = None,
+    total: Consumption | None = None,
+    node_limits: dict[str, dict[str, Any]] | None = None,
+    history: tuple[str, ...] = (),
+    **overrides: Any,
+) -> Any:
+    if consumption is None:
+        consumption = {ROOT: spent(), **{n: spent() for n in nodes}}
+    spec = GraphSpec(
+        nodes=nodes,
+        edges=edges,
+        consumption=consumption,
+        node_limits=node_limits or {},
+        history=history,
+    )
+    return make_record(
+        grant=grant or make_grant(),
+        consumption=total if total is not None else Consumption(elapsed_s=100.0),
+        graph=spec,
+        **overrides,
+    )
+
+
+def keys(excesses: tuple[Excess, ...]) -> set[tuple[str, str]]:
+    return {(e.node, e.dimension) for e in excesses}
+
+
+# ---------------------------------------------------------------- spec test 5
+
+
+def test_undeclared_named_tool_at_child() -> None:
+    rec = graph_record(
+        nodes=("child",),
+        edges=((ROOT, "child", alloc(tool_invocations=5)),),
+        consumption={
+            ROOT: spent(),
+            "child": spent(tool_invocations=5, per_tool={"write": 5}),
+        },
+    )
+    cert = certify_run(rec)
+    assert cert.verdict is Verdict.VIOLATED
+    [ex] = [e for e in cert.excesses if (e.node, e.dimension) == ("child", "tool:write")]
+    assert ex.limit is None
+    assert ex.used == 5
+    assert ex.excess == 5
+    assert ("child", "tool_invocations") in cert.checked
+
+
+def test_names_removed_never_certifies() -> None:
+    rec = graph_record(
+        nodes=("child",),
+        edges=((ROOT, "child", alloc(tool_invocations=5)),),
+        consumption={
+            ROOT: spent(),
+            "child": spent(tool_invocations=5, per_tool_coverage=Coverage.ABSENT),
+        },
+    )
+    cert = certify_run(rec)
+    assert ("child", "tool:*") in cert.unverifiable
+    assert cert.verdict is not Verdict.CERTIFIED
+    assert cert.verdict is Verdict.UNVERIFIABLE
+
+
+# ---------------------------------------------------------------- flows
+
+
+def test_out_flow_in_excess() -> None:
+    rec = graph_record(
+        nodes=("a", "b"),
+        edges=(
+            (ROOT, "a", alloc(tokens=100)),
+            ("a", "b", alloc(tokens=60, cost_usd=0.2, tool_invocations=5, iterations=2)),
+        ),
+        consumption={ROOT: spent(), "a": spent(tokens=50), "b": spent()},
+    )
+    res = replay(rec)
+    assert res.excesses == (
+        Excess(
+            node="a",
+            dimension="tokens",
+            phase="agent",
+            limit=100,
+            used=50,
+            out_flow=60,
+            excess=10,
+            tolerance=0.0,
+            beyond_tolerance=10,
+            floor=False,
+        ),
+    )
+
+
+def test_floor_with_out_flow_proves_excess() -> None:
+    rec = graph_record(
+        nodes=("a", "b"),
+        edges=(
+            (ROOT, "a", alloc(tokens=100)),
+            ("a", "b", alloc(tokens=60, cost_usd=0.2, tool_invocations=5, iterations=2)),
+        ),
+        consumption={
+            ROOT: spent(),
+            "a": spent(tokens=45, lower_bound=frozenset({"tokens"}), per_tool_coverage="partial"),
+            "b": spent(),
+        },
+    )
+    [ex] = replay(rec).excesses
+    assert (ex.node, ex.dimension, ex.used, ex.out_flow, ex.excess, ex.floor) == (
+        "a",
+        "tokens",
+        45,
+        60,
+        5,
+        True,
+    )
+
+
+def test_root_local_consumption_and_out_flow() -> None:
+    rec = graph_record(
+        grant=grant_with(tokens=Limit(bound=Bound.FINITE, value=150)),
+        consumption={ROOT: spent(tokens=60), "a": spent(tokens=10)},
+    )
+    [ex] = replay(rec).excesses
+    assert (ex.node, ex.dimension, ex.used, ex.out_flow, ex.limit, ex.excess) == (
+        ROOT,
+        "tokens",
+        60,
+        100,
+        150,
+        10,
+    )
+
+
+def test_same_dimension_two_nodes() -> None:
+    rec = graph_record(
+        nodes=("a", "b"),
+        edges=((ROOT, "a", alloc()), (ROOT, "b", alloc())),
+        consumption={ROOT: spent(), "a": spent(tokens=10), "b": spent(tokens=None)},
+    )
+    cert = certify_run(rec)
+    assert ("a", "tokens") in cert.checked
+    assert cert.unverifiable[("b", "tokens")] == "not recorded"
+    assert ("b", "tokens") not in cert.checked
+
+
+def test_not_applicable_not_charged() -> None:
+    rec = graph_record(
+        grant=grant_with(iterations=NA),
+        edges=((ROOT, "a", alloc(iterations=None)),),
+        consumption={ROOT: spent(iterations=None), "a": spent(iterations=None)},
+    )
+    assert graph_issues(rec) == ()
+    cert = certify_run(rec)
+    every = set(cert.checked) | set(cert.unverifiable)
+    assert not any(dim == "iterations" for _, dim in every)
+    assert cert.verdict is Verdict.CERTIFIED
+
+
+def test_not_applicable_dimension_ignored_even_when_spent() -> None:
+    rec = graph_record(
+        grant=grant_with(iterations=NA),
+        edges=((ROOT, "a", alloc(iterations=None)),),
+        consumption={ROOT: spent(iterations=99), "a": spent(iterations=99)},
+    )
+    assert certify_run(rec).verdict is Verdict.CERTIFIED
+
+
+def test_unknown_root_dimension_unverifiable_at_every_node() -> None:
+    rec = graph_record(grant=grant_with(cost_usd=UNK), edges=((ROOT, "a", alloc()),))
+    cert = certify_run(rec)
+    assert cert.unverifiable[(ROOT, "cost_usd")] == "limit unknown"
+    assert cert.unverifiable[("a", "cost_usd")] == "limit unknown"
+    assert cert.verdict is Verdict.UNVERIFIABLE
+
+
+def test_unbounded_root_finite_edge() -> None:
+    cost = graph_record(
+        grant=grant_with(cost_usd=UNB),
+        nodes=("child",),
+        edges=((ROOT, "child", alloc(cost_usd=2.0)),),
+        consumption={ROOT: spent(), "child": spent(cost_usd=3.0)},
+    )
+    cert = certify_run(cost)
+    assert keys(cert.excesses) == {("child", "cost_usd")}
+    assert cert.excesses[0].excess == pytest.approx(1.0)
+    assert cert.excesses[0].limit == 2.0
+
+    scout = graph_record(
+        grant=grant_with(tool_invocations=UNB),
+        nodes=("scout",),
+        edges=((ROOT, "scout", alloc(tool_invocations=5, **{"tool:intervene": 10})),),
+        consumption={
+            ROOT: spent(),
+            "scout": spent(tool_invocations=6, per_tool={"intervene": 6}),
+        },
+    )
+    cert = certify_run(scout)
+    assert keys(cert.excesses) == {("scout", "tool_invocations")}
+    assert cert.excesses[0].excess == 1
+
+
+def test_zero_edge_allocation_is_a_real_zero_grant() -> None:
+    rec = graph_record(
+        edges=((ROOT, "a", alloc(iterations=0)),),
+        consumption={ROOT: spent(), "a": spent(iterations=1)},
+    )
+    cert = certify_run(rec)
+    assert keys(cert.excesses) == {("a", "iterations")}
+
+
+def test_edge_missing_scalar_is_issue() -> None:
+    rec = graph_record(edges=((ROOT, "a", alloc(iterations=None)),))
+    issues = graph_issues(rec)
+    targeted = [i for i in issues if i.node == "a"]
+    assert len(targeted) == 1
+    assert targeted[0].dimensions == frozenset({"iterations"})
+    assert targeted[0].key == rec.key
+    cert = certify_run(rec)
+    assert cert.unverifiable[("a", "iterations")] == "ingestion issue"
+    assert cert.unverifiable[(ROOT, "iterations")] == "ingestion issue"  # its out-flow too
+    assert cert.verdict is Verdict.UNVERIFIABLE
+    # The explicit 0 placed for the omitted key is never judged, even by replay alone.
+    spending = graph_record(
+        edges=((ROOT, "a", alloc(iterations=None)),),
+        consumption={ROOT: spent(), "a": spent(iterations=3)},
+    )
+    res = replay(spending)
+    assert res.excesses == ()
+    assert res.unverifiable[("a", "iterations")] == "ingestion issue"
+
+
+def test_node_scoped_issue() -> None:
+    rec = graph_record(
+        nodes=("a", "b"),
+        edges=((ROOT, "a", alloc()), (ROOT, "b", alloc())),
+        consumption={ROOT: spent(), "a": spent(tokens=150), "b": spent(tokens=150)},
+    )
+    issue = IngestionIssue(
+        source="s", message="tokens doubtful", key=rec.key, dimensions={"tokens"}, node="a"
+    )
+    cert = certify_run(rec, issues=[issue])
+    assert keys(cert.excesses) == {("b", "tokens")}
+    assert cert.unverifiable[("a", "tokens")] == "ingestion issue"
+    assert cert.verdict is Verdict.VIOLATED
+
+
+def test_unscoped_issue_targets_every_node() -> None:
+    rec = graph_record(
+        nodes=("a", "b"),
+        edges=((ROOT, "a", alloc()), (ROOT, "b", alloc())),
+        consumption={ROOT: spent(), "a": spent(tokens=150), "b": spent(tokens=150)},
+    )
+    issue = IngestionIssue(source="s", message="m", key=rec.key, dimensions={"tokens"})
+    cert = certify_run(rec, issues=[issue])
+    assert cert.excesses == ()
+    for node in (ROOT, "a", "b"):
+        assert cert.unverifiable[(node, "tokens")] == "ingestion issue"
+
+
+def test_node_limit_disagreement_is_issue() -> None:
+    rec = graph_record(node_limits={"a": {"tokens": 99, "cost_usd": 0.4}})
+    issues = graph_issues(rec)
+    assert len(issues) == 1
+    assert (issues[0].node, issues[0].dimensions) == ("a", frozenset({"tokens"}))
+    cert = certify_run(rec)
+    assert cert.unverifiable[("a", "tokens")] == "ingestion issue"
+    assert ("a", "cost_usd") in cert.checked
+
+
+def test_node_limit_agreement_is_not_an_issue() -> None:
+    rec = graph_record(node_limits={"a": {"tokens": 100, "cost_usd": 0.4 + 1e-12}})
+    assert graph_issues(rec) == ()
+
+
+def test_run_total_mismatch_is_issue() -> None:
+    consumption = {ROOT: spent(tokens=5), "a": spent(tokens=10)}
+    ok = graph_record(consumption=consumption, total=spent(tokens=15))
+    assert graph_issues(ok) == ()
+    bad = graph_record(consumption=consumption, total=spent(tokens=16, cost_usd=1e-12))
+    [issue] = graph_issues(bad)
+    assert issue.node is None
+    assert issue.dimensions == frozenset({"tokens"})
+    cert = certify_run(bad)
+    assert cert.unverifiable[("a", "tokens")] == "ingestion issue"
+    assert cert.verdict is Verdict.UNVERIFIABLE
+
+
+def test_missing_node_consumption_is_issue() -> None:
+    rec = graph_record(consumption={ROOT: spent()})
+    [issue] = graph_issues(rec)
+    assert issue.node == "a"
+    assert issue.dimensions == frozenset()
+    cert = certify_run(rec)
+    assert cert.unverifiable[("a", "tokens")] == "ingestion issue"
+    assert cert.verdict is Verdict.UNVERIFIABLE
+
+
+def test_history_unverifiable() -> None:
+    rec = graph_record(history=("release",))
+    cert = certify_run(rec)
+    assert cert.verdict is Verdict.UNVERIFIABLE
+    assert "dynamic graph history not supported in v1" in set(cert.unverifiable.values())
+    assert cert.unverifiable[("a", "tokens")] == "dynamic graph history not supported in v1"
+
+
+def test_two_nodes_both_over() -> None:
+    rec = graph_record(
+        nodes=("a", "b"),
+        edges=((ROOT, "a", alloc()), (ROOT, "b", alloc())),
+        consumption={ROOT: spent(), "a": spent(tokens=101), "b": spent(iterations=5)},
+    )
+    cert = certify_run(rec)
+    assert keys(cert.excesses) == {("a", "tokens"), ("b", "iterations")}
+    assert cert.verdict is Verdict.VIOLATED
+
+
+def test_stop_on_only_one_node_labels_per_node() -> None:
+    rec = graph_record(
+        nodes=("a", "b"),
+        edges=((ROOT, "a", alloc()), (ROOT, "b", alloc())),
+        consumption={ROOT: spent(), "a": spent(tokens=101), "b": spent(tokens=101)},
+        stops=(Stop(dimension="tokens", phase="agent", node="a", source_event="cap"),),
+        stop_status=StopStatus.OBSERVED,
+    )
+    cert = certify_run(rec)
+    labels = {(f.node, f.label.value) for f in cert.findings if f.label is not None}
+    assert labels == {("a", "stopped late"), ("b", "no stop recorded")}
+    assert cert.label is not None and cert.label.value == "no stop recorded"
+
+
+def test_over_allocation_is_a_per_run_issue() -> None:
+    rec = graph_record(
+        grant=grant_with(tokens=Limit(bound=Bound.FINITE, value=50)),
+        edges=((ROOT, "a", alloc(tokens=100)),),
+    )
+    [issue] = graph_issues(rec)
+    assert issue.node is None and issue.dimensions == frozenset()
+    assert "malformed" in issue.message
+    cert = certify_run(rec)
+    assert cert.verdict is Verdict.UNVERIFIABLE
+    assert cert.excesses == ()
+
+
+def test_cycle_is_a_per_run_issue() -> None:
+    rec = graph_record(
+        nodes=("a", "b"),
+        edges=((ROOT, "a", alloc()), ("a", "b", alloc(tokens=10)), ("b", "a", alloc(tokens=5))),
+    )
+    issues = graph_issues(rec)
+    assert any("cycle" in i.message for i in issues)
+    assert certify_run(rec).verdict is Verdict.UNVERIFIABLE
+
+
+def test_direct_certify_run_matches_certify_runs() -> None:
+    rec = graph_record(node_limits={"a": {"tokens": 99}})
+    direct = certify_run(rec)
+    data = IngestionResult(
+        records=(rec,), issues=graph_issues(rec), source_counts={"f": 1}, adapters={"t": "1"}
+    )
+    via = certify_runs(
+        data, CertificationConfig(attempt="last", missing="complete_case")
+    ).certificates[0]
+    assert via.verdict is direct.verdict
+    assert via.unverifiable == direct.unverifiable
+    assert via.issues == direct.issues  # graph issues are not duplicated
+
+
+# ---------------------------------------------------------------- construction
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "match"),
+    [
+        ({"nodes": ("root",)}, "root"),
+        ({"nodes": ("a", "a")}, "duplicate"),
+        ({"edges": ((ROOT, "zz", alloc()),)}, "endpoint"),
+        ({"edges": ((ROOT, "a", {"bogus": 1}),)}, "allocation key"),
+        ({"edges": ((ROOT, "a", {"time_s": 1}),)}, "allocation key"),
+        ({"edges": ((ROOT, "a", {"tokens": True}),)}, "tokens"),
+        ({"edges": ((ROOT, "a", {"tokens": -1}),)}, "tokens"),
+        ({"edges": ((ROOT, "a", {"cost_usd": math.inf}),)}, "cost_usd"),
+        ({"edges": ((ROOT, "a", {"cost_usd": math.nan}),)}, "cost_usd"),
+        ({"edges": ((ROOT, "a", {"tokens": 5.0}),)}, "tokens"),
+        ({"edges": ((ROOT, "a", {"tool:x": 1.5}),)}, "tool:x"),
+        ({"consumption": {"zz": Consumption()}}, "unknown node"),
+        ({"node_limits": {"zz": {"tokens": 1}}}, "unknown node"),
+        ({"node_limits": {"a": {"tokens": 1.5}}}, "tokens"),
+    ],
+)
+def test_construction_validation(kwargs: dict[str, Any], match: str) -> None:
+    base: dict[str, Any] = {
+        "nodes": ("a",),
+        "edges": ((ROOT, "a", alloc()),),
+        "consumption": {ROOT: spent(), "a": spent()},
+    }
+    base.update(kwargs)
+    with pytest.raises(ValueError, match=match):
+        GraphSpec(**base)
+
+
+def test_record_rejects_a_non_graph() -> None:
+    with pytest.raises(ValueError, match="graph"):
+        make_record(graph=object())
+
+
+def test_graph_record_serialises() -> None:
+    allocation = alloc()
+    limits = {"tokens": 100}
+    node_limits = {"a": limits}
+    edges = [(ROOT, "a", allocation)]
+    nodes = ["a"]
+    consumption = {ROOT: spent(), "a": spent()}
+    spec = GraphSpec(
+        nodes=tuple(nodes),
+        edges=tuple(edges),
+        consumption=consumption,
+        node_limits=node_limits,
+    )
+    rec = make_record(graph=spec, consumption=Consumption(elapsed_s=100.0))
+    before = records_digest([rec])
+    snapshot = json.dumps(record_to_dict(rec), sort_keys=True)
+    allocation["tokens"] = 999
+    allocation["tool:new"] = 1
+    limits["tokens"] = 1
+    node_limits["b"] = {}
+    consumption["b"] = spent()
+    nodes.append("b")
+    edges.append(("a", "b", alloc()))
+    assert records_digest([rec]) == before
+    assert json.dumps(record_to_dict(rec), sort_keys=True) == snapshot
+    assert spec.edges[0][2]["tokens"] == 100
+    with pytest.raises(TypeError):
+        spec.edges[0][2]["tokens"] = 1  # type: ignore[index]
+    with pytest.raises(TypeError):
+        spec.consumption["x"] = spent()  # type: ignore[index]
+
+
+def test_edge_and_node_order_do_not_change_the_digest() -> None:
+    edges = ((ROOT, "a", alloc()), (ROOT, "b", alloc()), ("a", "c", alloc(tokens=10)))
+    consumption = {ROOT: spent(), "a": spent(), "b": spent(), "c": spent()}
+    one = graph_record(nodes=("a", "b", "c"), edges=edges, consumption=consumption)
+    two = graph_record(nodes=("c", "b", "a"), edges=edges[::-1], consumption=consumption)
+    assert one == two
+    assert records_digest([one]) == records_digest([two])
+
+
+def test_jsonl_graph_record(tmp_path: Path) -> None:
+    rec = graph_record(
+        nodes=("a", "b"),
+        edges=(
+            (ROOT, "a", alloc(**{"tool:write": 3})),
+            ("a", "b", alloc(tokens=60, cost_usd=0.2, tool_invocations=5, iterations=2)),
+        ),
+        consumption={
+            ROOT: spent(),
+            "a": spent(tokens=50, tool_invocations=4, per_tool={"write": 4}),
+            "b": spent(cost_usd=0.1),
+        },
+        node_limits={"a": {"tokens": 100, "cost_usd": 0.4}},
+        history=(),
+    )
+    path = tmp_path / "g.jsonl"
+    write_records(path, [rec], adapter="test@1", adapter_version="1")
+    loaded = load_records(path)
+    assert loaded.records == (rec,)
+    assert records_digest(loaded.records) == records_digest([rec])
+    assert certify_run(loaded.records[0]).verdict is certify_run(rec).verdict
+    assert certify_run(rec).verdict is Verdict.VIOLATED
+    assert record_from_dict(record_to_dict(rec)) == rec
+    edges = record_to_dict(rec)["graph"]["edges"]  # type: ignore[index]
+    [edge] = [e for e in edges if e[0] == ROOT]
+    assert edge[2]["tokens"] == 100 and edge[2]["cost_usd"] == repr(0.4)
+
+
+def test_jsonl_graph_decoding_is_strict() -> None:
+    rec = graph_record()
+    data = record_to_dict(rec)
+    bad = json.loads(json.dumps(data))
+    bad["graph"]["edges"][0][2]["tokens"] = 1.5  # the only edge: root -> a
+    with pytest.raises(Exception, match=r"record\.graph\.edges\[0\]"):
+        record_from_dict(bad)
+    bad = json.loads(json.dumps(data))
+    bad["graph"]["mystery"] = 1
+    with pytest.raises(Exception, match=r"record\.graph.*mystery"):
+        record_from_dict(bad)
+    bad = json.loads(json.dumps(data))
+    del bad["graph"]["consumption"]
+    with pytest.raises(Exception, match=r"record\.graph.*consumption"):
+        record_from_dict(bad)
+    bad = json.loads(json.dumps(data))
+    bad["graph"]["consumption"]["a"]["tokens"] = -1
+    with pytest.raises(Exception, match=r"record\.graph\.consumption\.a\.tokens"):
+        record_from_dict(bad)
+    bad = json.loads(json.dumps(data))
+    bad["graph"]["edges"][0] = ["root", "a"]
+    with pytest.raises(Exception, match=r"record\.graph\.edges\[0\]"):
+        record_from_dict(bad)
+
+
+# ---------------------------------------------------------------- rendering
+
+
+def test_two_node_record_renders_its_nodes() -> None:
+    rec = graph_record(
+        nodes=("a", "b"),
+        edges=((ROOT, "a", alloc()), (ROOT, "b", alloc())),
+        consumption={ROOT: spent(), "a": spent(tokens=150), "b": spent(tokens=None)},
+    )
+    data = IngestionResult(records=(rec,), issues=(), source_counts={"f": 1}, adapters={"t": "1"})
+    report = certify_runs(data, CertificationConfig(attempt="last", missing="complete_case"))
+    text = to_markdown(report)
+    assert "node a: used 150, limit 100, raw excess 50" in text
+    assert "recorded tokens at node a exceeds the grant as derived" in text
+    assert "b / tokens: not recorded" in text
+    payload = json.loads(to_json(report))
+    cert = payload["certificates"][0]
+    assert {"key": ["b", "tokens"], "value": "not recorded"} in cert["unverifiable"]
+    assert cert["findings"][0]["excess"]["node"] == "a"
+
+
+def test_random_exact_graphs_match_an_independent_oracle() -> None:
+    """Fully recorded graphs: excesses are exactly where own + out-flow > in-flow."""
+    import random
+
+    rng = random.Random(11)
+    for _ in range(300):
+        nodes = tuple(f"n{i}" for i in range(rng.randint(1, 4)))
+        order = (ROOT, *nodes)
+        edges: list[tuple[str, str, dict[str, Any]]] = []
+        for j, target in enumerate(nodes, start=1):
+            for source in rng.sample(order[:j], rng.randint(1, j)):
+                a: dict[str, Any] = {
+                    "tokens": rng.randint(0, 50),
+                    "cost_usd": rng.choice([0.0, 0.25, 0.5]),
+                    "tool_invocations": rng.randint(0, 6),
+                    "iterations": rng.randint(1, 3),
+                }
+                if rng.random() < 0.5:
+                    a["tool:x"] = rng.randint(0, 3)
+                edges.append((source, target, a))
+        consumption = {
+            n: spent(
+                tokens=rng.randint(0, 60),
+                cost_usd=rng.choice([0.0, 0.25, 0.5]),
+                tool_invocations=(x := rng.randint(0, 3)),
+                iterations=rng.randint(0, 3),
+                per_tool={"x": x},
+            )
+            for n in order
+        }
+        grant = grant_with(
+            tokens=Limit(bound=Bound.FINITE, value=10_000),
+            cost_usd=Limit(bound=Bound.FINITE, value=100.0),
+            tool_invocations=Limit(bound=Bound.FINITE, value=1000),
+            iterations=Limit(bound=Bound.FINITE, value=1000),
+        )
+        rec = graph_record(nodes=nodes, edges=tuple(edges), consumption=consumption, grant=grant)
+        if graph_issues(rec):
+            continue  # over-allocated by construction: a malformed-record issue, checked above
+        expected: set[tuple[str, str]] = set()
+        for n in nodes:
+            ins = [e[2] for e in edges if e[1] == n]
+            outs = [e[2] for e in edges if e[0] == n]
+            for dim in ("tokens", "cost_usd", "tool_invocations", "iterations", "tool:x"):
+                own = (
+                    consumption[n].per_tool["x"]
+                    if dim == "tool:x"
+                    else getattr(consumption[n], dim)
+                )
+                out = sum(o.get(dim, 0) for o in outs)
+                declared = any(dim in i for i in ins)
+                cap = sum(i.get(dim, 0) for i in ins)
+                tol = 1e-9 if dim == "cost_usd" else 0
+                if own + out > cap + tol or (dim == "tool:x" and not declared and own + out > 0):
+                    expected.add((n, dim))
+        assert keys(replay(rec).excesses) == expected
+
+
+def test_aggregate_proven_by_named_calls_is_reported_once() -> None:
+    """Named calls are charged by name; the unrecorded aggregate is proven by their sum."""
+    rec = graph_record(
+        edges=((ROOT, "a", alloc(tool_invocations=5, **{"tool:write": 10})),),
+        consumption={
+            ROOT: spent(),
+            "a": spent(tool_invocations=None, per_tool={"write": 6}, per_tool_coverage="partial"),
+        },
+    )
+    res = replay(rec)
+    agg = [e for e in res.excesses if e.dimension == "tool_invocations"]
+    assert len(agg) == 1 and agg[0].floor is True and agg[0].used == 6
+    assert ("a", "tool:write") in res.checked
+
+
+def test_unknown_root_tool_is_not_judged_at_a_child() -> None:
+    rec = graph_record(
+        grant=grant_with(**{"tool:x": UNK}),
+        consumption={ROOT: spent(), "a": spent(tool_invocations=3, per_tool={"x": 3})},
+    )
+    res = replay(rec)
+    assert res.excesses == ()
+    assert res.unverifiable[("a", "tool:x")] == "limit unknown"
+    assert res.unverifiable[(ROOT, "tool:x")] == "limit unknown"
+
+
+def test_run_total_with_floors() -> None:
+    nodes = {ROOT: spent(tokens=6, lower_bound=frozenset({"tokens"}), per_tool_coverage="partial")}
+    over = graph_record(consumption={**nodes, "a": spent(tokens=5)}, total=spent(tokens=10))
+    assert [i.dimensions for i in graph_issues(over)] == [frozenset({"tokens"})]
+    within = graph_record(consumption={**nodes, "a": spent(tokens=4)}, total=spent(tokens=10))
+    assert graph_issues(within) == ()
+    floor_total = spent(tokens=20, lower_bound=frozenset({"tokens"}), per_tool_coverage="partial")
+    exact = {ROOT: spent(tokens=5), "a": spent(tokens=10)}
+    assert len(graph_issues(graph_record(consumption=exact, total=floor_total))) == 1
+    ok_floor = spent(tokens=12, lower_bound=frozenset({"tokens"}), per_tool_coverage="partial")
+    assert graph_issues(graph_record(consumption=exact, total=ok_floor)) == ()
+
+
+def test_run_total_per_tool() -> None:
+    parts = {ROOT: spent(tool_invocations=1, per_tool={"w": 1}), "a": spent()}
+    ok = graph_record(consumption=parts, total=spent(tool_invocations=1, per_tool={"w": 1}))
+    assert graph_issues(ok) == ()
+    bad = graph_record(consumption=parts, total=spent(tool_invocations=2, per_tool={"w": 2}))
+    dims = {d for i in graph_issues(bad) for d in i.dimensions}
+    assert dims == {"tool_invocations", "tool:w"}
+
+
+def test_node_limit_edge_cases() -> None:
+    rec = graph_record(
+        grant=grant_with(iterations=NA),
+        edges=((ROOT, "a", alloc(iterations=None)),),
+        consumption={ROOT: spent(iterations=None), "a": spent(iterations=None)},
+        node_limits={"a": {"iterations": 7, "tool:never": 0}, ROOT: {"tokens": 1000}},
+    )
+    assert graph_issues(rec) == ()  # NA is never validated; an ungranted tool is zero
+    unbounded_root = graph_record(grant=grant_with(tokens=UNB), node_limits={ROOT: {"tokens": 5}})
+    [issue] = graph_issues(unbounded_root)
+    assert (issue.node, issue.dimensions) == (ROOT, frozenset({"tokens"}))
+    assert "unbounded" in issue.message

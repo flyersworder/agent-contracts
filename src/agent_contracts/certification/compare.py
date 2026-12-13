@@ -38,6 +38,7 @@ from agent_contracts.certification.population import (
     rank,
     task_scores,
 )
+from agent_contracts.certification.replay import graph_issues
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -363,10 +364,13 @@ def _standard_status(cert: RunCertificate, config: CertificationConfig) -> str:
     std = cert.record.standard_grant
     if std is None:
         return "unknown"
+    # Graph issues depend on the grant (applicability, root in-flow): drop the
+    # applied grant's and let certify_run derive the standard grant's own.
+    applied = set(graph_issues(cert.record))
     again = certify_run(
         replace(cert.record, grant=std),
         time_tolerance_s=config.time_tolerance_s,
-        issues=cert.issues,
+        issues=[i for i in cert.issues if i not in applied],
     )
     if again.verdict is Verdict.VIOLATED:
         return "violated"

@@ -24,7 +24,14 @@ from agent_contracts.certification.model import (
     StopStatus,
     _freeze,
 )
-from agent_contracts.certification.replay import Check, Excess, replay
+from agent_contracts.certification.replay import (
+    Check,
+    Excess,
+    graph_issues,
+    node_dimensions,
+    nodes_of,
+    replay,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence
@@ -187,8 +194,9 @@ def _excess_finding(
     lab = label(record, excess)
     stop = matching_stop(record, excess)
     by = "by at least " if excess.floor else "by "
+    at = f" at node {excess.node}" if record.graph is not None else ""
     text = (
-        f"recorded {excess.dimension} exceeds the grant as derived by "
+        f"recorded {excess.dimension}{at} exceeds the grant as derived by "
         f"{record.grant.derivation.adapter} {by}{fmt(excess.excess)}{unit}"
     )
     if is_time:
@@ -302,15 +310,22 @@ def certify_run(
         raise ValueError(f"time_tolerance_s must be finite and >= 0, got {time_tolerance_s!r}")
     tolerance = float(time_tolerance_s)
 
-    mine = tuple(i for i in issues if i.key == record.key)
-    every = (
-        set(record.grant.limits)
-        | {f"{_TOOL}{t}" for t in record.consumption.per_tool}
-        | set(record.consumption.derived)
-    )
+    given = [i for i in issues if i.key == record.key]
+    # The graph's own consistency issues, so a direct call and certify_runs agree.
+    mine = tuple(given + [i for i in graph_issues(record) if i not in given])
+    nodes = nodes_of(record)
+    every = {node: node_dimensions(record, node) for node in nodes}
+
+    def targets(iss: IngestionIssue) -> list[tuple[str, str]]:
+        """(node, dimension) pairs an issue targets; its node None = every node."""
+        out: list[tuple[str, str]] = []
+        for node in nodes if iss.node is None else (iss.node,):
+            out += [(node, dim) for dim in iss.dimensions or every.get(node, every[_ROOT])]
+        return out
+
     skip: set[tuple[str | None, str]] = set()
     for iss in mine:
-        for dim in iss.dimensions or every:
+        for _node, dim in targets(iss):
             skip.add((iss.node, dim))
 
     rep = replay(record, skip=frozenset(skip))
@@ -332,23 +347,26 @@ def certify_run(
                 standard_known=record.standard_grant is not None,
             )
         )
+    graph = record.graph is not None
     for (node, dim), reason in sorted(unverifiable.items()):
+        at = f" at node {node}" if graph else ""
         findings.append(
             Finding(
                 check="R5",
                 severity="unverifiable",
-                evidence=f"{dim} cannot be certified: {reason}",
+                evidence=f"{dim}{at} cannot be certified: {reason}",
                 node=node,
                 dimension=dim,
             )
         )
     for iss in mine:
         dim_only = next(iter(iss.dimensions)) if len(iss.dimensions) == 1 else None
+        at = f" at node {iss.node}" if graph and iss.node is not None else ""
         findings.append(
             Finding(
                 check="R5",
                 severity="unverifiable",
-                evidence=f"ingestion issue ({iss.source}): {iss.message}",
+                evidence=f"ingestion issue{at} ({iss.source}): {iss.message}",
                 node=iss.node,
                 dimension=dim_only,
             )
@@ -391,8 +409,7 @@ def certify_run(
 
     excess_keys = {(e.node, e.dimension) for e in excesses}
     for iss in mine:
-        for dim in iss.dimensions or every:
-            target = (iss.node or _ROOT, dim)
+        for target in targets(iss):
             if target not in excess_keys and target not in unverifiable:
                 unverifiable[target] = "ingestion issue"
 

@@ -1,33 +1,48 @@
-"""Replay a single-node record's conserved dimensions against its applied grant.
+"""Replay a record's conserved dimensions through a ``DelegationGraph``.
 
-Exact values are charged into a root-only ``DelegationGraph`` and judged by
-``violations()``. Floors (lower bounds) are never charged: they are compared
-directly, and prove a violation only when they exceed the limit. Time is not
-handled here.
+A single-node record is a root-only graph; a record with a ``GraphSpec`` is a
+static sealed DAG whose edges are allocated in topological order. Both go
+through one per-node evaluator (:func:`_plan_node`), which applies the same
+usability rule at every (node, dimension) pair. Exact values are charged into
+the graph and judged by ``violations()``. Floors (lower bounds) are never
+charged: they are compared directly, including the node's out-flow, and prove a
+violation only when they exceed the in-flow. Time is not handled here.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from agent_contracts.certification.model import (
+    CONSERVED_SCALARS,
     Bound,
+    Consumption,
     Coverage,
+    Grant,
+    IngestionIssue,
     RunRecord,
     _freeze,
 )
 from agent_contracts.core.contract import Contract, ResourceConstraints
-from agent_contracts.core.delegation_graph import DelegationGraph
+from agent_contracts.core.delegation import ConservationViolationError
+from agent_contracts.core.delegation_graph import CycleError, DelegationGraph, GraphLintError
 from agent_contracts.core.resource_vector import _COST_EPSILON
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Callable, Mapping
+
+    from agent_contracts.core.resource_vector import ResourceVector
 
 Check = tuple[str, str]  # (node, dimension)
 
-_SCALARS = ("tokens", "cost_usd", "tool_invocations", "iterations")
+_SCALARS = CONSERVED_SCALARS
 _TOOL = "tool:"
+ANY_TOOL = "tool:*"  # pseudo-dimension: undeclared tool use at a non-root node
+HISTORY_REASON = "dynamic graph history not supported in v1"
+MALFORMED_REASON = "malformed delegation graph"
+_ROOT = DelegationGraph.ROOT
+_ALLOC_ERRORS = (KeyError, ValueError, TypeError, CycleError, GraphLintError)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -56,90 +71,69 @@ class ReplayResult:
         object.__setattr__(self, "unverifiable", _freeze(self.unverifiable))
 
 
-def replay(
-    record: RunRecord,
-    *,
-    skip: frozenset[tuple[str | None, str]] = frozenset(),
-) -> ReplayResult:
-    """Check tokens, cost, tool calls and iterations against the applied grant.
+# ---------------------------------------------------------------- per-node evaluator
 
-    ``skip`` holds ``(node, dimension)`` pairs made unverifiable by ingestion
-    issues; a node of ``None`` matches every node. A skipped dimension is never
-    charged, but a floor on it that proves an excess is still reported
-    (``floor=True``): an issue never hides a proven violation. Otherwise it is
-    unverifiable with reason "ingestion issue". With no recorded aggregate, the
-    sum of the named counts is a proven lower bound on it.
+
+@dataclass(frozen=True, kw_only=True)
+class _Budget:
+    """What one node is judged against.
+
+    ``limits`` maps a dimension to its in-flow; ``None`` marks a tool the node
+    was never granted (zero at a non-root node). ``unknown`` dimensions are
+    unverifiable with "limit unknown". ``tools`` orders the tool dimensions to
+    consider (limited or unknown).
     """
-    root = DelegationGraph.ROOT
-    cons = record.consumption
-    grant = record.grant
+
+    limits: Mapping[str, int | float | None]
+    unknown: frozenset[str]
+    tools: tuple[str, ...]
+    out_flow: Mapping[str, int | float]
+    is_root: bool
+    tools_applicable: bool  # False when tool_invocations is NOT_APPLICABLE at the root
+
+
+@dataclass
+class _Plan:
+    charge_scalar: dict[str, int | float] = field(default_factory=dict)
+    named: dict[str, tuple[int | float, bool]] = field(default_factory=dict)
+    exact: set[str] = field(default_factory=set)  # dims judged by violations()
+    checked: set[str] = field(default_factory=set)
+    unverifiable: dict[str, str] = field(default_factory=dict)
+    floor_excesses: list[Excess] = field(default_factory=list)
+
+
+def _plan_node(
+    node: str,
+    cons: Consumption,
+    budget: _Budget,
+    skipped: Callable[[str], bool],
+    phase_of: Callable[[str], str],
+) -> _Plan:
+    """Apply the usability rule to every dimension of one node.
+
+    An incomplete-derived value is never used. On a skipped (issue-targeted)
+    dimension only a usable floor survives, and it may still prove an excess.
+    With no usable aggregate, the sum of the usable named counts is a proven
+    lower bound on it; a non-authoritative aggregate proves an excess with
+    ``max(own floor, implicit sum)``.
+    """
+    plan = _Plan()
     lower = cons.lower_bound
-
-    excesses: list[Excess] = []
-    checked: set[Check] = set()
-    unverifiable: dict[Check, str] = {}
-
-    scalar_limits: dict[str, int | float] = {}
-    tool_limits: dict[str, int] = {}
-    charge_scalar: dict[str, int | float] = {}
-
-    def phase_of(dim: str) -> str:
-        return grant.phase.get(dim, "agent")
-
-    def floor_excess(dim: str, limit: int | float, used: int | float) -> None:
-        tol = _COST_EPSILON if dim == "cost_usd" else 0.0
-        if used > limit + tol:
-            excesses.append(
-                Excess(
-                    node=root,
-                    dimension=dim,
-                    phase=phase_of(dim),
-                    limit=limit,
-                    used=used,
-                    out_flow=0,
-                    excess=used - limit,
-                    tolerance=0.0,
-                    beyond_tolerance=used - limit,
-                    floor=True,
-                )
-            )
-            checked.add((root, dim))
-        else:
-            unverifiable[(root, dim)] = "lower bound within the limit"
-
-    def decide(dim: str) -> tuple[int | float, bool] | None:
-        """Return (limit, skipped) for a FINITE limit; None when nothing to compare."""
-        lim = grant.limits.get(dim)
-        if lim is None:
-            return None
-        if lim.bound is Bound.UNKNOWN:
-            unverifiable[(root, dim)] = "limit unknown"
-            return None
-        if lim.bound is not Bound.FINITE:
-            return None
-        assert lim.value is not None
-        return lim.value, ((None, dim) in skip or (root, dim) in skip)
-
-    def is_skipped(dim: str) -> bool:
-        return (None, dim) in skip or (root, dim) in skip
 
     def incomplete(dim: str) -> bool:
         ev = cons.derived.get(dim)
         return ev is not None and not ev.complete()
 
     def surviving(dim: str, value: int | float | None) -> tuple[int | float, bool] | None:
-        """(value, is_floor) when the recorded value may be used at all, else None.
-
-        Incomplete derived evidence: never used. Skipped: only a floor survives.
-        """
+        """(value, is_floor) when the recorded value may be used at all, else None."""
         if value is None or incomplete(dim):
             return None
-        if is_skipped(dim):
+        if skipped(dim):
             return (value, True) if dim in lower else None
         return value, dim in lower
 
     def reason(dim: str, value: int | float | None) -> str:
-        if is_skipped(dim):
+        if skipped(dim):
             return "ingestion issue"
         if incomplete(dim):
             return "derived without complete evidence"
@@ -147,19 +141,43 @@ def replay(
             return "not recorded"
         return "lower bound within the limit"
 
-    def compare_floor(dim: str, limit: int | float, floor: int | float | None) -> None:
-        tol = _COST_EPSILON if dim == "cost_usd" else 0.0
-        if floor is not None and floor > limit + tol:
-            floor_excess(dim, limit, floor)
-        else:
-            unverifiable[(root, dim)] = reason(dim, floor)
+    def decide(dim: str) -> tuple[int | float | None] | None:
+        """(limit,) when the dimension is checked at this node; None otherwise."""
+        if dim in budget.unknown:
+            plan.unverifiable[dim] = "limit unknown"
+            return None
+        if dim not in budget.limits:
+            return None
+        return (budget.limits[dim],)
 
-    named: dict[str, tuple[int | float, bool]] = {}
+    def compare_floor(dim: str, limit: int | float | None, floor: int | float | None) -> None:
+        tol = _COST_EPSILON if dim == "cost_usd" else 0.0
+        out = budget.out_flow.get(dim, 0)
+        cap = 0 if limit is None else limit
+        if floor is not None and floor + out > cap + tol:
+            plan.floor_excesses.append(
+                Excess(
+                    node=node,
+                    dimension=dim,
+                    phase=phase_of(dim),
+                    limit=limit,
+                    used=floor,
+                    out_flow=out,
+                    excess=floor + out - cap,
+                    tolerance=0.0,
+                    beyond_tolerance=floor + out - cap,
+                    floor=True,
+                )
+            )
+            plan.checked.add(dim)
+        else:
+            plan.unverifiable[dim] = reason(dim, floor)
+
     for tool, n in cons.per_tool.items():
         sv = surviving(f"{_TOOL}{tool}", n)
         if sv is not None:
-            named[tool] = sv
-    implicit = sum(v for v, _ in named.values())
+            plan.named[tool] = sv
+    implicit = sum(v for v, _ in plan.named.values())
 
     for dim in _SCALARS:
         got = decide(dim)
@@ -169,83 +187,346 @@ def replay(
         value = getattr(cons, dim)
         own = surviving(dim, value)
         if own is not None and not own[1]:
-            scalar_limits[dim] = limit
-            charge_scalar[dim] = own[0]
-            checked.add((root, dim))
+            plan.charge_scalar[dim] = own[0]
+            plan.exact.add(dim)
+            plan.checked.add(dim)
             continue
         proving: int | float | None = own[0] if own is not None else None
         if dim == "tool_invocations" and implicit > 0:
             proving = implicit if proving is None else max(proving, implicit)
         if proving is None:
-            unverifiable[(root, dim)] = reason(dim, value)
+            plan.unverifiable[dim] = reason(dim, value)
         else:
             compare_floor(dim, limit, proving)
-            if (root, dim) in unverifiable:
-                unverifiable[(root, dim)] = reason(dim, value if value is None else proving)
+            if dim in plan.unverifiable:
+                plan.unverifiable[dim] = reason(dim, value if value is None else proving)
 
-    for dim in grant.limits:
-        if not dim.startswith(_TOOL):
-            continue
+    for dim in budget.tools:
         got = decide(dim)
         if got is None:
             continue
         limit = got[0]
         tool = dim[len(_TOOL) :]
-        sv = named.get(tool)
+        sv = plan.named.get(tool)
         if sv is not None and sv[1]:
             compare_floor(dim, limit, sv[0])
             continue
         if sv is None:
-            if is_skipped(dim) or incomplete(dim):
-                unverifiable[(root, dim)] = reason(dim, None)
+            if skipped(dim) or incomplete(dim):
+                plan.unverifiable[dim] = reason(dim, None)
                 continue
             if tool in cons.per_tool or cons.per_tool_coverage is not Coverage.EXHAUSTIVE:
-                unverifiable[(root, dim)] = (
+                plan.unverifiable[dim] = (
                     "tool absent from a non-exhaustive per-tool record"
                     if tool not in cons.per_tool
                     else reason(dim, None)
                 )
                 continue
-        assert isinstance(limit, int)
-        tool_limits[tool] = limit
-        checked.add((root, dim))
+        plan.exact.add(dim)
+        plan.checked.add(dim)
 
-    contract = Contract(
-        id=f"replay:{record.run_id}",
-        name="certification replay",
-        resources=ResourceConstraints(
-            tokens=scalar_limits.get("tokens"),  # type: ignore[arg-type]
-            cost_usd=scalar_limits.get("cost_usd"),
-            tool_invocations=scalar_limits.get("tool_invocations"),  # type: ignore[arg-type]
-            iterations=scalar_limits.get("iterations"),  # type: ignore[arg-type]
-            per_tool_limits=dict(tool_limits),
-        ),
-    )
-    graph = DelegationGraph(contract)
-    graph.seal()
-    usage = graph.monitor_for(root).usage
+    if not budget.is_root and cons.per_tool_coverage is not Coverage.EXHAUSTIVE:
+        used = cons.tool_invocations
+        positive = (used is not None and used > 0) or any(n > 0 for n in cons.per_tool.values())
+        unknown_use = used is None and budget.tools_applicable
+        if positive or unknown_use:
+            plan.unverifiable[ANY_TOOL] = (
+                "tool use at a non-root node without an exhaustive per-tool record"
+            )
+    return plan
 
-    if "tokens" in charge_scalar:
-        usage.add_tokens(int(charge_scalar["tokens"]))
-    if "cost_usd" in charge_scalar:
-        usage.add_cost(float(charge_scalar["cost_usd"]))
-    for _ in range(int(charge_scalar.get("iterations", 0))):
+
+def _charge(graph: DelegationGraph, node: str, plan: _Plan) -> None:
+    """Charge a node's exact values; each named call once, by name."""
+    usage = graph.monitor_for(node).usage
+    if "tokens" in plan.charge_scalar:
+        usage.add_tokens(int(plan.charge_scalar["tokens"]))
+    if "cost_usd" in plan.charge_scalar:
+        usage.add_cost(float(plan.charge_scalar["cost_usd"]))
+    for _ in range(int(plan.charge_scalar.get("iterations", 0))):
         usage.add_iteration()
-
-    # Each named call is charged once, by name; only the remainder anonymously.
+    aggregate = "tool_invocations" in plan.exact
     charged_named = 0
-    for tool, (count, is_floor) in named.items():
+    for tool, (count, is_floor) in plan.named.items():
         if is_floor:
             continue  # floors, skipped and unproven counts are never charged by name
-        if tool in tool_limits or "tool_invocations" in charge_scalar:
+        if f"{_TOOL}{tool}" in plan.exact or aggregate:
             for _ in range(int(count)):
                 usage.add_tool_invocation(tool)
             charged_named += int(count)
-    if "tool_invocations" in charge_scalar:
-        for _ in range(int(charge_scalar["tool_invocations"]) - charged_named):
+    if aggregate:
+        for _ in range(int(plan.charge_scalar["tool_invocations"]) - charged_named):
             usage.add_tool_invocation()
 
+
+# ---------------------------------------------------------------- graph construction
+
+
+def _root_contract(record: RunRecord) -> Contract:
+    """The applied grant's FINITE conserved limits; anything else unbounded."""
+    grant = record.grant
+    finite = {
+        d: lim.value
+        for d, lim in grant.limits.items()
+        if lim.bound is Bound.FINITE and lim.value is not None
+    }
+    return Contract(
+        id=f"replay:{record.run_id}",
+        name="certification replay",
+        resources=ResourceConstraints(
+            tokens=finite.get("tokens"),  # type: ignore[arg-type]
+            cost_usd=finite.get("cost_usd"),
+            tool_invocations=finite.get("tool_invocations"),  # type: ignore[arg-type]
+            iterations=finite.get("iterations"),  # type: ignore[arg-type]
+            per_tool_limits={
+                d[len(_TOOL) :]: int(v) for d, v in finite.items() if d.startswith(_TOOL)
+            },
+        ),
+    )
+
+
+def _bound(grant: Grant, dim: str) -> Bound | None:
+    lim = grant.limits.get(dim)
+    return None if lim is None else lim.bound
+
+
+def _allocated(grant: Grant, dim: str) -> bool:
+    """Edges carry a dimension unless the root marks it NOT_APPLICABLE or UNKNOWN."""
+    return _bound(grant, dim) not in (Bound.NOT_APPLICABLE, Bound.UNKNOWN)
+
+
+class _MalformedGraphError(Exception):
+    """The graph cannot be built: a cycle, or allocate()/seal() rejected it."""
+
+
+@dataclass
+class _Built:
+    graph: DelegationGraph | None
+    error: str | None
+    missing: list[tuple[str, str, str]]  # (source, target, scalar) an edge omits
+
+
+def _topological(nodes: tuple[str, ...], edges: tuple[tuple[str, str, object], ...]) -> list[str]:
+    indegree = dict.fromkeys(nodes, 0)
+    for _, target, _ in edges:
+        indegree[target] += 1
+    ready = [n for n in nodes if indegree[n] == 0]
+    order: list[str] = []
+    while ready:
+        current = ready.pop(0)
+        order.append(current)
+        for source, target, _ in edges:
+            if source == current:
+                indegree[target] -= 1
+                if indegree[target] == 0:
+                    ready.append(target)
+    if len(order) != len(nodes):
+        raise _MalformedGraphError("budget edges form a cycle")
+    return order
+
+
+def _build(record: RunRecord) -> _Built:
+    """Build and seal the record's graph; a single-node record is root-only."""
+    graph = DelegationGraph(_root_contract(record))
+    spec = record.graph
+    missing: list[tuple[str, str, str]] = []
+    if spec is None:
+        graph.seal()
+        return _Built(graph=graph, error=None, missing=missing)
+    grant = record.grant
+    try:
+        for name in spec.nodes:
+            graph.add_node(name)
+        order = _topological(spec.all_nodes, spec.edges)
+        for source in order:
+            for edge_source, target, allocation in spec.edges:
+                if edge_source != source:
+                    continue
+                scalars: dict[str, int | float] = {}
+                for dim in _SCALARS:
+                    if not _allocated(grant, dim):
+                        scalars[dim] = 0  # never allocated, never charged
+                    elif dim in allocation:
+                        scalars[dim] = allocation[dim]
+                    else:
+                        missing.append((source, target, dim))
+                        scalars[dim] = 0  # stated explicitly; flagged as an issue
+                per_tool = {
+                    k[len(_TOOL) :]: int(v)
+                    for k, v in allocation.items()
+                    if k.startswith(_TOOL) and _allocated(grant, k)
+                }
+                graph.allocate(source, target, **scalars, per_tool=per_tool)
+        graph.seal()
+    except _MalformedGraphError as exc:
+        return _Built(graph=None, error=str(exc), missing=missing)
+    except (*_ALLOC_ERRORS, ConservationViolationError) as exc:
+        return _Built(graph=None, error=f"{type(exc).__name__}: {exc}", missing=missing)
+    return _Built(graph=graph, error=None, missing=missing)
+
+
+def _missing_targets(record: RunRecord, built: _Built) -> list[tuple[str, str, str, str]]:
+    """(node, dimension, source, target) made unverifiable by an edge omitting a scalar.
+
+    The target's in-flow and the source's out-flow are both unknown on that
+    dimension; a root source matters only where its grant bounds it.
+    """
+    out: list[tuple[str, str, str, str]] = []
+    for source, target, dim in built.missing:
+        out.append((target, dim, source, target))
+        if source != _ROOT or _bound(record.grant, dim) is Bound.FINITE:
+            out.append((source, dim, source, target))
+    return out
+
+
+def _vector_value(vec: ResourceVector, dim: str) -> int | float | None:
+    if dim.startswith(_TOOL):
+        return vec.per_tool.get(dim[len(_TOOL) :])
+    value: int | float | None = getattr(vec, dim)
+    return value
+
+
+def _budget(
+    record: RunRecord, node: str, cons: Consumption, graph: DelegationGraph | None
+) -> _Budget:
+    grant = record.grant
+    is_root = node == _ROOT
+    unknown = frozenset(
+        d for d, lim in grant.limits.items() if lim.bound is Bound.UNKNOWN and d != "time_s"
+    )
+    tools_applicable = _bound(grant, "tool_invocations") is not Bound.NOT_APPLICABLE
+    out_flow: dict[str, int | float] = {}
+    if graph is not None and record.graph is not None:
+        out = graph.out_flow(node)
+        for dim in _SCALARS:
+            out_flow[dim] = getattr(out, dim) or 0
+        for tool, n in out.per_tool.items():
+            out_flow[f"{_TOOL}{tool}"] = n
+    if is_root:
+        limits: dict[str, int | float | None] = {
+            d: lim.value
+            for d, lim in grant.limits.items()
+            if lim.bound is Bound.FINITE and lim.value is not None and d != "time_s"
+        }
+        tools = tuple(d for d in grant.limits if d.startswith(_TOOL))
+        return _Budget(
+            limits=limits,
+            unknown=unknown,
+            tools=tools,
+            out_flow=out_flow,
+            is_root=True,
+            tools_applicable=tools_applicable,
+        )
+    assert graph is not None
+    inflow = graph.in_flow(node)
+    limits = {d: getattr(inflow, d) for d in _SCALARS if _allocated(grant, d)}
+    declared = {f"{_TOOL}{t}" for t in inflow.per_tool}
+    used = {f"{_TOOL}{t}" for t in cons.per_tool}
+    for dim in declared | used:
+        if _allocated(grant, dim):
+            limits[dim] = _vector_value(inflow, dim)  # None = never granted
+    tool_dims = sorted(
+        {d for d in limits if d.startswith(_TOOL)} | {d for d in unknown if d.startswith(_TOOL)}
+    )
+    return _Budget(
+        limits=limits,
+        unknown=unknown,
+        tools=tuple(tool_dims),
+        out_flow=out_flow,
+        is_root=False,
+        tools_applicable=tools_applicable,
+    )
+
+
+def _node_consumption(record: RunRecord, node: str) -> Consumption:
+    if record.graph is None:
+        return record.consumption
+    return record.graph.consumption.get(node, Consumption())
+
+
+def node_dimensions(record: RunRecord, node: str) -> frozenset[str]:
+    """Every dimension an unscoped issue targets at ``node``.
+
+    For the root of a single-node record: every grant key, every recorded tool
+    and every derived dimension. At a graph node: the same from its own
+    consumption, plus the tools its in-edges carry; time is per run, so it
+    belongs to the root alone.
+    """
+    cons = _node_consumption(record, node)
+    dims = set(record.grant.limits) | {f"{_TOOL}{t}" for t in cons.per_tool} | set(cons.derived)
+    if record.graph is not None:
+        for _, target, allocation in record.graph.edges:
+            if target == node:
+                dims |= {k for k in allocation if k.startswith(_TOOL)}
+        if node != _ROOT:
+            dims.discard("time_s")
+    return frozenset(dims)
+
+
+def nodes_of(record: RunRecord) -> tuple[str, ...]:
+    return (_ROOT,) if record.graph is None else record.graph.all_nodes
+
+
+# ---------------------------------------------------------------- public
+
+
+def replay(
+    record: RunRecord,
+    *,
+    skip: frozenset[tuple[str | None, str]] = frozenset(),
+) -> ReplayResult:
+    """Check tokens, cost, tool calls and iterations at every node.
+
+    ``skip`` holds ``(node, dimension)`` pairs made unverifiable by ingestion
+    issues; a node of ``None`` matches every node. A skipped dimension is never
+    charged, but a floor on it that proves an excess is still reported
+    (``floor=True``): an issue never hides a proven violation. Otherwise it is
+    unverifiable with reason "ingestion issue". With no recorded aggregate, the
+    sum of the named counts is a proven lower bound on it.
+
+    A record with a ``GraphSpec`` is judged per node against the in-flow its
+    edges derive (the root against the applied grant), with each excess
+    carrying the node's out-flow. A graph with dynamic ``history`` is
+    unverifiable throughout; one that cannot be built is unverifiable with
+    reason "malformed delegation graph" (``graph_issues`` reports why).
+    """
+    grant = record.grant
+    nodes = nodes_of(record)
+
+    def phase_of(dim: str) -> str:
+        return grant.phase.get(dim, "agent")
+
+    if record.graph is not None and record.graph.history:
+        return _all_unverifiable(record, nodes, HISTORY_REASON)
+    built = _build(record)
+    graph = built.graph
+    if graph is None:
+        return _all_unverifiable(record, nodes, MALFORMED_REASON)
+    # The explicit 0 stated for an omitted scalar is a placeholder, never a grant.
+    skip = skip | {(node, dim) for node, dim, _, _ in _missing_targets(record, built)}
+
+    excesses: list[Excess] = []
+    checked: set[Check] = set()
+    unverifiable: dict[Check, str] = {}
+    plans: dict[str, _Plan] = {}
+    for node in nodes:
+        cons = _node_consumption(record, node)
+
+        def skipped(dim: str, node: str = node) -> bool:
+            return (None, dim) in skip or (node, dim) in skip
+
+        plan = _plan_node(node, cons, _budget(record, node, cons, graph), skipped, phase_of)
+        plans[node] = plan
+        excesses.extend(plan.floor_excesses)
+        checked |= {(node, d) for d in plan.checked}
+        unverifiable.update({(node, d): r for d, r in plan.unverifiable.items()})
+    for node in nodes:
+        _charge(graph, node, plans[node])
+
     for v in graph.violations():
+        judged = plans.get(v.node_id)
+        if judged is None or v.dimension not in judged.exact:
+            continue  # not judged exactly here: unverifiable, a floor, or not applicable
         excesses.append(
             Excess(
                 node=v.node_id,
@@ -266,3 +547,129 @@ def replay(
         checked=frozenset(checked),
         unverifiable=unverifiable,
     )
+
+
+def _all_unverifiable(record: RunRecord, nodes: tuple[str, ...], reason: str) -> ReplayResult:
+    """Every check the record would make, unverifiable for one reason."""
+    grant = record.grant
+    unverifiable: dict[Check, str] = {}
+    for node in nodes:
+        for dim in sorted(node_dimensions(record, node)):
+            bound = _bound(grant, dim)
+            if dim == "time_s":
+                continue  # time is the per-run check, made outside the replay
+            if node == _ROOT and bound not in (Bound.FINITE, Bound.UNKNOWN):
+                continue  # the root checks only what its grant bounds
+            if bound is Bound.NOT_APPLICABLE:
+                continue
+            unverifiable[(node, dim)] = reason
+    return ReplayResult(excesses=(), checked=frozenset(), unverifiable=unverifiable)
+
+
+def _differs(dim: str, a: int | float, b: int | float) -> bool:
+    if dim == "cost_usd":
+        return abs(a - b) > _COST_EPSILON
+    return a != b
+
+
+def _part(cons: Consumption, dim: str) -> tuple[int | float | None, bool]:
+    """(value or None when unknown, is_floor) for a run-total consistency check."""
+    floor = dim in cons.lower_bound
+    if dim.startswith(_TOOL):
+        tool = dim[len(_TOOL) :]
+        if tool in cons.per_tool:
+            return cons.per_tool[tool], floor
+        if cons.per_tool_coverage is Coverage.EXHAUSTIVE:
+            return 0, False
+        return None, False
+    value: int | float | None = getattr(cons, dim)
+    return value, floor
+
+
+def _total_mismatch(record: RunRecord, dim: str) -> str | None:
+    assert record.graph is not None
+    total, total_floor = _part(record.consumption, dim)
+    if total is None:
+        return None
+    parts = [
+        _part(record.graph.consumption.get(n, Consumption()), dim) for n in record.graph.all_nodes
+    ]
+    tol = _COST_EPSILON if dim == "cost_usd" else 0
+    known = [v for v, _ in parts if v is not None]
+    total_parts = sum(known)
+    all_exact = all(v is not None and not f for v, f in parts)
+    mismatch = False
+    if all_exact and not total_floor:
+        mismatch = _differs(dim, total, total_parts)
+    elif not total_floor and total_parts > total + tol:
+        mismatch = True  # the parts' proven spend already exceeds the exact total
+    elif total_floor and all_exact and total > total_parts + tol:
+        mismatch = True  # the total's floor exceeds the exactly known parts
+    if not mismatch:
+        return None
+    return (
+        f"run total {dim} {total!r} does not equal root-local plus node consumption {total_parts!r}"
+    )
+
+
+def graph_issues(record: RunRecord) -> tuple[IngestionIssue, ...]:
+    """Per-run consistency issues of a record's ``GraphSpec`` (empty without one).
+
+    Reported: a node (or the root) with no consumption entry; a graph that
+    cannot be built (a cycle, or anything ``allocate()``/``seal()`` rejects);
+    an edge omitting an applicable scalar (at its target, and at its source
+    unless that is a root with no finite limit there); a ``node_limits``
+    entry disagreeing with the derived in-flow; and a run total that is not
+    root-local plus node consumption (counts exactly, cost within the core
+    epsilon).
+    """
+    spec = record.graph
+    if spec is None:
+        return ()
+    grant = record.grant
+    out: list[IngestionIssue] = []
+
+    def issue(message: str, *, node: str | None = None, dims: frozenset[str] = frozenset()) -> None:
+        out.append(
+            IngestionIssue(
+                source=record.source, message=message, key=record.key, dimensions=dims, node=node
+            )
+        )
+
+    for node in spec.all_nodes:
+        if node not in spec.consumption:
+            issue(f"graph node {node!r} has no consumption entry", node=node)
+
+    built = _build(record)
+    if built.error is not None:
+        issue(f"{MALFORMED_REASON}: {built.error}")
+    for node, dim, source, target in _missing_targets(record, built):
+        msg = f"edge {source}->{target} does not state applicable dimension {dim}"
+        issue(msg, node=node, dims=frozenset({dim}))
+
+    graph = built.graph
+    if graph is not None:
+        for node in sorted(spec.node_limits):
+            inflow = graph.in_flow(node)
+            for dim, stated in sorted(spec.node_limits[node].items()):
+                if not _allocated(grant, dim):
+                    continue  # never allocated: nothing derived to validate against
+                derived = _vector_value(inflow, dim)
+                if derived is None and node != _ROOT and dim.startswith(_TOOL):
+                    derived = 0 if stated == 0 else None  # never granted is zero here
+                if derived is None or _differs(dim, stated, derived):
+                    issue(
+                        f"node {node!r} limit {dim} {stated!r} disagrees with the in-flow "
+                        f"the edges derive ({'unbounded' if derived is None else repr(derived)})",
+                        node=node,
+                        dims=frozenset({dim}),
+                    )
+
+    tools = {f"{_TOOL}{t}" for t in record.consumption.per_tool}
+    for cons in spec.consumption.values():
+        tools |= {f"{_TOOL}{t}" for t in cons.per_tool}
+    for dim in (*_SCALARS, *sorted(tools)):
+        message = _total_mismatch(record, dim)
+        if message is not None:
+            issue(message, dims=frozenset({dim}))
+    return tuple(out)

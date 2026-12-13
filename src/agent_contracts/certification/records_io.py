@@ -39,6 +39,7 @@ from agent_contracts.certification.model import (
     Derivation,
     DerivedEvidence,
     Grant,
+    GraphSpec,
     IngestionError,
     IngestionIssue,
     IngestionResult,
@@ -48,6 +49,7 @@ from agent_contracts.certification.model import (
     Stop,
     StopStatus,
     as_count,
+    is_count,
     is_dimension,
 )
 
@@ -272,6 +274,56 @@ def _consumption(data: object, where: str) -> Consumption:
     )
 
 
+def _allocation(data: object, where: str) -> dict[str, int | float]:
+    """Typed allocation values: counts as ints, cost as a number or its repr."""
+    out: dict[str, int | float] = {}
+    for k, v in _obj(data, where).items():
+        if not is_dimension(k):
+            _fail(f"{where}.{k}", "not a dimension name")
+        if is_count(k):
+            n = _count(v, f"{where}.{k}")
+            if n is None:
+                _fail(f"{where}.{k}", "expected a count")
+            out[k] = n
+        else:
+            out[k] = _num(v, f"{where}.{k}")
+    return out
+
+
+def _graph(data: object, where: str) -> GraphSpec:
+    d = _obj(data, where)
+    _check_fields(d, where, ("nodes", "edges", "consumption"), ("node_limits", "history"))
+    edges_raw = d["edges"]
+    if not isinstance(edges_raw, (list, tuple)):
+        _fail(f"{where}.edges", "expected a list")
+    edges: list[tuple[str, str, dict[str, int | float]]] = []
+    for i, edge in enumerate(edges_raw):
+        at = f"{where}.edges[{i}]"
+        if not isinstance(edge, (list, tuple)) or len(edge) != 3:
+            _fail(at, "expected a [source, target, allocation] triple")
+        edges.append(
+            (_str(edge[0], f"{at}[0]"), _str(edge[1], f"{at}[1]"), _allocation(edge[2], f"{at}[2]"))
+        )
+    consumption = {
+        k: _consumption(v, f"{where}.consumption.{k}")
+        for k, v in _obj(d["consumption"], f"{where}.consumption").items()
+    }
+    node_limits = {
+        k: _allocation(v, f"{where}.node_limits.{k}")
+        for k, v in _obj(d.get("node_limits", {}), f"{where}.node_limits").items()
+    }
+    try:
+        return GraphSpec(
+            nodes=tuple(_str_list(d["nodes"], f"{where}.nodes")),
+            edges=tuple(edges),
+            consumption=consumption,
+            node_limits=node_limits,
+            history=tuple(_str_list(d.get("history", []), f"{where}.history")),
+        )
+    except ValueError as exc:
+        _fail(where, str(exc))
+
+
 def _stop(data: object, where: str) -> Stop:
     d = _obj(data, where)
     _check_fields(d, where, ("dimension", "phase", "source_event"), ("node",))
@@ -302,9 +354,12 @@ def _key(data: object, where: str) -> RecordKey:
 
 
 def record_to_dict(record: RunRecord) -> dict[str, object]:
-    """The canonical JSON-ready form of ``record``."""
-    if record.graph is not None:
-        raise TypeError("a record carrying a delegation graph cannot be serialised yet")
+    """The canonical JSON-ready form of ``record``.
+
+    A ``GraphSpec`` takes the same canonical form: each edge is
+    ``[source, target, allocation]`` with count values as JSON ints and cost as
+    its ``repr`` string.
+    """
     out = canonical(record)
     assert isinstance(out, dict)
     out["grant"]["derivation"]["inputs"] = _native(record.grant.derivation.inputs, "grant.inputs")
@@ -336,8 +391,7 @@ def record_from_dict(data: Mapping[str, object]) -> RunRecord:
         ),
         ("attempt", "standard_grant", "stops", "provenance", "graph"),
     )
-    if d.get("graph") is not None:
-        _fail("record.graph", "delegation graphs are not supported by this format version")
+    graph = d.get("graph")
     stops = d.get("stops", [])
     if not isinstance(stops, (list, tuple)):
         _fail("record.stops", "expected a list")
@@ -360,6 +414,7 @@ def record_from_dict(data: Mapping[str, object]) -> RunRecord:
             stops=tuple(_stop(s, f"record.stops[{i}]") for i, s in enumerate(stops)),
             stop_status=StopStatus(_str(d["stop_status"], "record.stop_status")),
             provenance=_str_map(d.get("provenance", {}), "record.provenance"),
+            graph=None if graph is None else _graph(graph, "record.graph"),
             source=_str(d["source"], "record.source"),
         )
     except IngestionError:

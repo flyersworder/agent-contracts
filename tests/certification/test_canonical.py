@@ -36,8 +36,8 @@ def test_frozensets_sorted_and_proxies_serialise() -> None:
 def test_unknown_type_raises() -> None:
     with pytest.raises(TypeError):
         canonical(object())
-    with pytest.raises(TypeError):
-        records_digest([make_record(graph=object())])
+    with pytest.raises(ValueError, match="graph"):
+        make_record(graph=object())  # graph is typed now: rejected at construction
 
 
 def test_digest_order_independent_with_repeated_keys() -> None:

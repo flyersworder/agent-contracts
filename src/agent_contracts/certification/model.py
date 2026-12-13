@@ -260,6 +260,118 @@ class Stop:
             raise ValueError(f"unknown stop phase {self.phase!r}")
 
 
+GRAPH_ROOT = "root"
+CONSERVED_SCALARS: tuple[str, ...] = ("tokens", "cost_usd", "tool_invocations", "iterations")
+
+
+def _check_allocation(values: object, where: str) -> dict[str, int | float]:
+    """Validate one edge allocation or node-limit mapping and return a copy."""
+    if not isinstance(values, Mapping):
+        raise ValueError(f"{where} must be a mapping, got {values!r}")
+    out: dict[str, int | float] = {}
+    for key, value in values.items():
+        if not isinstance(key, str) or not (
+            key in CONSERVED_SCALARS or (key.startswith(_TOOL_PREFIX) and is_dimension(key))
+        ):
+            raise ValueError(
+                f"{where}: allocation key {key!r} is not a conserved dimension or a tool:<name>"
+            )
+        if is_count(key):
+            _check_count(value, f"{where}[{key!r}]")
+        else:
+            _check_float(value, f"{where}[{key!r}]")
+        out[key] = value
+    return out
+
+
+def _edge_sort_key(edge: tuple[str, str, Mapping[str, int | float]]) -> tuple[object, ...]:
+    source, target, allocation = edge
+    return (source, target, sorted((k, repr(v)) for k, v in allocation.items()))
+
+
+@dataclass(frozen=True, kw_only=True)
+class GraphSpec:
+    """A static, sealed delegation DAG: nodes, edge allocations, per-node spend.
+
+    ``nodes`` excludes ``"root"``. Each edge is ``(source, target, allocation)``
+    with keys ``tokens``, ``cost_usd``, ``tool_invocations``, ``iterations`` or
+    ``tool:<name>`` (count values are ``int``). ``consumption["root"]`` is the
+    root's own LOCAL spend; the run total stays on ``RunRecord.consumption``.
+    ``node_limits`` are optional node-level limits an adapter could also read:
+    they are only validated against the in-flow the edges derive. ``history``
+    names dynamic events seen in the source (release, abandon, refund), which v1
+    cannot replay.
+
+    Nodes and edges are stored sorted: a static sealed graph's flows do not
+    depend on declaration order (replay allocates in topological order), so two
+    records describing the same graph are equal and share a digest.
+    Cycles and anything else ``DelegationGraph.allocate()``/``seal()`` rejects
+    are per-run ingestion issues (see ``graph_issues``), not construction errors.
+    """
+
+    nodes: tuple[str, ...]
+    edges: tuple[tuple[str, str, Mapping[str, int | float]], ...]
+    consumption: Mapping[str, Consumption]
+    node_limits: Mapping[str, Mapping[str, int | float]] = field(default_factory=dict)
+    history: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        nodes = tuple(self.nodes)
+        for name in nodes:
+            if not isinstance(name, str) or not name:
+                raise ValueError(f"graph node names must be non-empty strings, got {name!r}")
+            if name == GRAPH_ROOT:
+                raise ValueError('"root" is implicit and must not be listed in nodes')
+        if len(set(nodes)) != len(nodes):
+            dup = sorted({n for n in nodes if nodes.count(n) > 1})
+            raise ValueError(f"duplicate graph nodes: {dup}")
+        known = {GRAPH_ROOT, *nodes}
+
+        edges: list[tuple[str, str, Mapping[str, int | float]]] = []
+        for i, edge in enumerate(self.edges):
+            if not isinstance(edge, (tuple, list)) or len(edge) != 3:
+                raise ValueError(f"edge {i} must be (source, target, allocation), got {edge!r}")
+            source, target, allocation = edge
+            for end in (source, target):
+                if end not in known:
+                    raise ValueError(f"edge {i}: endpoint {end!r} is not root or a declared node")
+            copied = _check_allocation(allocation, f"edge {source}->{target}")
+            edges.append((source, target, MappingProxyType(copied)))
+        edges.sort(key=_edge_sort_key)
+
+        if not isinstance(self.consumption, Mapping):
+            raise ValueError("graph consumption must be a mapping of node -> Consumption")
+        for name, cons in self.consumption.items():
+            if name not in known:
+                raise ValueError(f"graph consumption names unknown node {name!r}")
+            if not isinstance(cons, Consumption):
+                raise ValueError(f"graph consumption for {name!r} must be a Consumption")
+
+        if not isinstance(self.node_limits, Mapping):
+            raise ValueError("node_limits must be a mapping of node -> limits")
+        limits: dict[str, Mapping[str, int | float]] = {}
+        for name, values in self.node_limits.items():
+            if name not in known:
+                raise ValueError(f"node_limits names unknown node {name!r}")
+            limits[name] = MappingProxyType(_check_allocation(values, f"node_limits[{name!r}]"))
+
+        history = tuple(self.history)
+        for event in history:
+            if not isinstance(event, str) or not event:
+                raise ValueError(f"history events must be non-empty strings, got {event!r}")
+
+        _set(self, "nodes", tuple(sorted(nodes)))
+        _set(self, "edges", tuple(edges))
+        _set(self, "consumption", MappingProxyType(dict(self.consumption)))
+        _set(self, "node_limits", MappingProxyType(limits))
+        _set(self, "history", history)
+
+    @property
+    def all_nodes(self) -> tuple[str, ...]:
+        """``"root"`` followed by the declared nodes."""
+        return (GRAPH_ROOT, *self.nodes)
+
+
 class RecordKey(NamedTuple):
     comparison: str
     arm: str
@@ -283,10 +395,12 @@ class RunRecord:
     stops: tuple[Stop, ...] = ()
     stop_status: StopStatus
     provenance: Mapping[str, str] = field(default_factory=dict)
-    graph: object | None = None  # GraphSpec | None once Task 11 lands
+    graph: GraphSpec | None = None  # None = single node (consumption is the root's)
     source: str
 
     def __post_init__(self) -> None:
+        if self.graph is not None and not isinstance(self.graph, GraphSpec):
+            raise ValueError(f"graph must be a GraphSpec or None, got {type(self.graph).__name__}")
         if not isinstance(self.repeat, str):
             raise ValueError(f"repeat must be a str, got {self.repeat!r}")
         if not _is_int(self.attempt) or self.attempt < 1:

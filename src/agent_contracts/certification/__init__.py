@@ -34,6 +34,7 @@ from agent_contracts.certification.model import (
     Derivation,
     DerivedEvidence,
     Grant,
+    GraphSpec,
     IngestionError,
     IngestionIssue,
     IngestionResult,
@@ -66,7 +67,13 @@ from agent_contracts.certification.records_io import (
     write_records,
 )
 from agent_contracts.certification.render import to_json, to_markdown
-from agent_contracts.certification.replay import Check, Excess, ReplayResult, replay
+from agent_contracts.certification.replay import (
+    Check,
+    Excess,
+    ReplayResult,
+    graph_issues,
+    replay,
+)
 
 __all__ = [
     "COUNT_DIMENSIONS",
@@ -88,6 +95,7 @@ __all__ = [
     "Excess",
     "Finding",
     "Grant",
+    "GraphSpec",
     "IngestionError",
     "IngestionIssue",
     "IngestionResult",
@@ -114,6 +122,7 @@ __all__ = [
     "compare_arms",
     "decode_keyed",
     "describe_stop",
+    "graph_issues",
     "is_count",
     "issue_from_dict",
     "issue_to_dict",
