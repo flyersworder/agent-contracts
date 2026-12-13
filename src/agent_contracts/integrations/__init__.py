@@ -3,12 +3,12 @@
 This module contains adapters for popular frameworks and LLM providers.
 """
 
-from collections.abc import Callable
-from typing import TYPE_CHECKING
+import typing as _typing
+from collections.abc import Callable as _Callable
 
 from agent_contracts.core.wrapper import ContractViolationError
 
-if TYPE_CHECKING:
+if _typing.TYPE_CHECKING:
     from agent_contracts.integrations.causalchamber import (
         CAUSAL_CHAMBER_AVAILABLE,
         ContractedChamberAgent,
@@ -178,7 +178,7 @@ def _load_causalchamber() -> dict[str, object]:
         }
 
 
-_LOADERS: dict[str, Callable[[], dict[str, object]]] = {
+_LOADERS: dict[str, _Callable[[], dict[str, object]]] = {
     "LITELLM_AVAILABLE": _load_litellm,
     "ContractedLLM": _load_litellm,
     "LANGCHAIN_AVAILABLE": _load_langchain,

@@ -25,7 +25,10 @@ BLOCK = textwrap.dedent(
     """
     import socket
 
+    ATTEMPTS = []
+
     def _no_net(*args, **kwargs):
+        ATTEMPTS.append(args)
         raise RuntimeError("network")
 
     socket.socket.connect = _no_net
@@ -47,6 +50,7 @@ def test_core_import_loads_no_integration() -> None:
             import agent_contracts.core.delegation_graph
             bad = [m for m in sys.modules if m.startswith("agent_contracts.integrations")]
             assert not bad, bad
+            assert not ATTEMPTS, ATTEMPTS
             """
         )
     )
@@ -62,6 +66,29 @@ def test_top_level_import_opens_no_socket() -> None:
             import agent_contracts
             bad = [m for m in sys.modules if m.startswith("agent_contracts.integrations")]
             assert not bad, bad
+            assert not ATTEMPTS, ATTEMPTS
+            """
+        )
+    )
+    assert proc.returncode == 0, proc.stderr
+
+
+def test_integrations_attribute_reachable_without_loading_wrappers() -> None:
+    proc = _run(
+        BLOCK
+        + textwrap.dedent(
+            """
+            import sys
+            import agent_contracts
+            m = agent_contracts.integrations
+            assert m.__name__ == "agent_contracts.integrations"
+            wrappers = [
+                k for k in sys.modules
+                if k.startswith("agent_contracts.integrations.")
+                and not k.split(".")[2].startswith("_")
+            ]
+            assert not wrappers, wrappers
+            assert not ATTEMPTS, ATTEMPTS
             """
         )
     )
@@ -82,6 +109,7 @@ def test_single_integration_loads_only_itself() -> None:
                 and m.count(".") == 2
             }
             assert wrappers == {"agent_contracts.integrations.langgraph"}, wrappers
+            assert not ATTEMPTS, ATTEMPTS
             """
         )
     )

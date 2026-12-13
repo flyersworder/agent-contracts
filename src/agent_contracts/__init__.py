@@ -8,8 +8,9 @@ __version__ = "0.5.0"
 __author__ = "Qing Ye"
 __license__ = "Apache-2.0"
 
-from collections.abc import Callable
-from typing import TYPE_CHECKING
+import importlib as _importlib
+import typing as _typing
+from collections.abc import Callable as _Callable
 
 # Core contract components
 from agent_contracts.core.capabilities import (
@@ -96,7 +97,7 @@ from agent_contracts.templates import (
 # Integrations are optional and load lazily on first attribute access, so
 # importing agent_contracts loads no integration SDK and opens no socket.
 # Each loader reproduces the former eager try/except ImportError block.
-if TYPE_CHECKING:
+if _typing.TYPE_CHECKING:
     from agent_contracts.integrations.langchain import (
         ContractedChain,  # noqa: F401
         create_contracted_chain,  # noqa: F401
@@ -136,7 +137,7 @@ def _load_langchain() -> dict[str, object]:
         }
 
 
-_LOADERS: dict[str, Callable[[], dict[str, object]]] = {
+_LOADERS: dict[str, _Callable[[], dict[str, object]]] = {
     "LITELLM_AVAILABLE": _load_litellm,
     "ContractedLLM": _load_litellm,
     "LANGCHAIN_AVAILABLE": _load_langchain,
@@ -146,6 +147,8 @@ _LOADERS: dict[str, Callable[[], dict[str, object]]] = {
 
 
 def __getattr__(name: str) -> object:
+    if name == "integrations":  # reachable as an attribute, as it was when eager
+        return _importlib.import_module("agent_contracts.integrations")
     loader = _LOADERS.get(name)
     if loader is None:
         raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
@@ -155,7 +158,7 @@ def __getattr__(name: str) -> object:
 
 
 def __dir__() -> list[str]:
-    return sorted(set(globals()) | set(_LOADERS))
+    return sorted(set(globals()) | set(_LOADERS) | {"integrations"})
 
 
 __all__ = [
