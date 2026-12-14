@@ -159,10 +159,16 @@ def _task_key(name: str) -> str:
 def _number(value: Any, name: str, *, allow_none: bool = True) -> float | None:
     if value is None and allow_none:
         return None
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise IngestionError(f"{name}: not a finite number")
-    if value < 0:
+    if value < 0:  # before finiteness, so a negative of any size reads "negative"
         raise IngestionError(f"{name}: negative")
+    try:
+        finite = math.isfinite(value)
+    except OverflowError:  # an int beyond float range
+        finite = False
+    if not finite:
+        raise IngestionError(f"{name}: not a finite number")
     return value
 
 
@@ -176,6 +182,21 @@ def _out_of_range(value: Any) -> bool:
 
 
 _NOT_BINARY64 = "is an int beyond 2**53, not exactly representable as a binary64 float"
+_APPLIED_NOT_BINARY64 = (
+    "applied timeout grant (base x multiplier) is not exactly representable as a "
+    "finite binary64 float"
+)
+
+
+def _applied_in_range(base: Any, inputs: Mapping[str, Any]) -> bool:
+    """Whether the applied grant from in-range inputs is itself a finite binary64 value."""
+    try:
+        applied = harbor_timeout(base, inputs)
+    except OverflowError:
+        return False
+    if isinstance(applied, int) and not isinstance(applied, bool):
+        return abs(applied) <= BINARY64_EXACT_INT_BOUND
+    return math.isfinite(applied)
 
 
 def _cost(value: Any) -> tuple[float | None, str | None]:
@@ -403,7 +424,8 @@ def load(
         # A raw timeout input a binary64 float cannot hold is kept verbatim in
         # the derivation (legacy() reads it) but never converted: time is
         # unknown on this trial and an issue says why.
-        wide = [name for name, value in wl.items() if _out_of_range(value)]
+        # Only a non-negative value is "wide"; a negative one is fatal in _number.
+        wide = [name for name, value in wl.items() if _out_of_range(value) and value >= 0]
         if _out_of_range(base):
             wide.append("agent_timeout_sec")
         inputs = {
@@ -411,7 +433,8 @@ def load(
         }
         if inputs["timeout_multiplier"] is None:
             inputs["timeout_multiplier"] = 1.0
-        if wide:
+        applied_wide = not wide and not _applied_in_range(base, inputs)
+        if wide or applied_wide:
             grant = _unknown_time(inputs, base, commit, version)
         else:
             grant = _grant(base, inputs, commit, version)
@@ -460,6 +483,15 @@ def load(
                 IngestionIssue(
                     source=source,
                     message=f"timeout input(s) {', '.join(sorted(wide))} {_NOT_BINARY64}",
+                    key=key,
+                    dimensions=frozenset({"time_s"}),
+                )
+            )
+        if applied_wide:
+            issues.append(
+                IngestionIssue(
+                    source=source,
+                    message=_APPLIED_NOT_BINARY64,
                     key=key,
                     dimensions=frozenset({"time_s"}),
                 )
@@ -560,6 +592,14 @@ def _sibling_differs(path: Path, embedded: dict[str, Any]) -> str | None:
     return "sibling config.json differs from the embedded config on: " + ", ".join(names)
 
 
+def _beyond(sec: float, limit: Any) -> bool:
+    """The pilot's ``sec > limit + TIME_TOLERANCE_S``; a limit beyond float range is never exceeded."""
+    try:
+        return bool(sec > limit + TIME_TOLERANCE_S)
+    except OverflowError:
+        return False
+
+
 def legacy(data: IngestionResult) -> dict[str, dict[str, int]]:
     """The pilot's per-arm predicates, from the adapter's records.
 
@@ -595,13 +635,16 @@ def legacy(data: IngestionResult) -> dict[str, dict[str, int]]:
         limit = override if override is not None else base
         if cap is not None:
             limit = min(limit, cap)
-        grant = limit * mult
+        try:
+            grant = limit * mult
+        except OverflowError:  # beyond float range: no recorded elapsed time exceeds it
+            grant = math.inf
         timed_out = rec.provenance.get("legacy_timed_out") == "true"
         raw_s = rec.provenance.get("legacy_elapsed_s")
         sec = float(raw_s) if raw_s is not None else None
         row["trials"] += 1
         row["solved"] += int(rec.score is not None and rec.score >= 1.0)
         if sec is not None and not timed_out:
-            row["overran_unstopped"] += int(sec > grant + TIME_TOLERANCE_S)
-            row["beyond_standard"] += int(sec > base + TIME_TOLERANCE_S)
+            row["overran_unstopped"] += int(_beyond(sec, grant))
+            row["beyond_standard"] += int(_beyond(sec, base))
     return out

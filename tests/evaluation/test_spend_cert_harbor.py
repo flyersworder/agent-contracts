@@ -914,3 +914,42 @@ def test_out_of_range_timeout_input_is_an_issue(tmp_path: Path, where: str, valu
     [issue] = [i for i in data.issues if "time_s" in i.dimensions]
     assert issue.key == rec.key and str(value) not in issue.message
     certify_runs(data, cfg())  # and it certifies without raising
+
+
+# ---------------------------------------------------------------- 0.6.1 (#142)
+# An applied grant (base x multiplier) a binary64 float cannot hold is an issue
+# on time_s, like an out-of-range input; legacy() never raises; and a negative
+# config number is fatal whatever its size.
+
+
+@pytest.mark.parametrize(
+    ("base", "mult"),
+    [(2**52 + 1, 3), (1e308, 10.0)],
+    ids=["int-product-beyond-2**53", "float-product-overflows"],
+)
+def test_out_of_range_applied_grant_is_an_issue(tmp_path: Path, base: Any, mult: Any) -> None:
+    write_trial(tmp_path, cfg={"agent_timeout_multiplier": mult})
+    data = load(tmp_path, timeouts(alpha=base))
+    [rec] = data.records
+    assert rec.grant.limits["time_s"].bound is Bound.UNKNOWN
+    [issue] = [i for i in data.issues if "time_s" in i.dimensions]
+    assert issue.key == rec.key and "applied" in issue.message
+    assert str(base) not in issue.message
+    certify_runs(data, cfg())
+    assert harbor.legacy(data)["sub-a"]["overran_unstopped"] == 0
+
+
+@pytest.mark.parametrize("base", [10**400, _B + 1], ids=["10**400", "2**53+1"])
+def test_legacy_survives_an_absurd_base(tmp_path: Path, base: int) -> None:
+    write_trial(tmp_path, agent_sec=2000.0)
+    data = load(tmp_path, timeouts(alpha=base))
+    row = harbor.legacy(data)["sub-a"]
+    assert row["overran_unstopped"] == 0 and row["beyond_standard"] == 0
+
+
+@pytest.mark.parametrize("value", [-1, -(_B + 1), -(10**400)], ids=["-1", "-(2**53+1)", "-10**400"])
+def test_negative_override_is_fatal_whatever_its_size(tmp_path: Path, value: int) -> None:
+    write_trial(tmp_path, agent_cfg={"override_timeout_sec": value})
+    with pytest.raises(IngestionError, match="negative") as info:
+        load(tmp_path)
+    assert str(value) not in str(info.value)
