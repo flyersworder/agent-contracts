@@ -175,16 +175,32 @@ def test_le_large_integer_counts_equal_is_within():
     assert ResourceVector(iterations=big + 1) <= ResourceVector(iterations=big + 1)
 
 
-# --------------------------------------------------------------- large integer costs
-# Spend-certification fix wave 2, item 3: an int cost compared through
-# `b + 1e-9` is rounded to a float, so 2**53 + 4 <= 2**53 + 3 came out True.
+# --------------------------------------------------------------- representable costs
+# Spend-certification fix wave 5: a cost must be exactly representable as a
+# binary64 float, a float or an int with abs(x) <= 2**53. Waves 2-4 made mixed
+# int/float cost arithmetic exact above 2**53 and kept finding another path that
+# rounded; the input rule removes the whole class. Counts stay unbounded ints.
+
+BIG = 2**53
 
 
-def test_le_large_integer_costs_compare_exactly():
-    big = 2**53
-    assert not (ResourceVector(cost_usd=big + 4) <= ResourceVector(cost_usd=big + 3))
-    assert ResourceVector(cost_usd=big + 3) <= ResourceVector(cost_usd=big + 3)
-    assert ResourceVector(cost_usd=big + 1) <= ResourceVector(cost_usd=big + 1)
+@pytest.mark.parametrize("cost", [BIG, -BIG, float(BIG), 2.0**60, 0, 0.5])
+def test_representable_cost_is_accepted(cost):
+    assert ResourceVector(cost_usd=cost).cost_usd == cost
+
+
+@pytest.mark.parametrize("cost", [BIG + 1, -(BIG + 1), BIG + 3, 10 * BIG, 10**400])
+def test_unrepresentable_int_cost_is_rejected(cost):
+    with pytest.raises(ValueError, match=r"cost_usd .*2\*\*53") as info:
+        ResourceVector(cost_usd=cost)
+    assert str(cost) not in str(info.value)  # the bound is named, never the value
+
+
+def test_wave_2_to_4_cost_scenarios_are_rejected_at_input():
+    """CX2-3 (int cost 2**53+3 vs +4), CX3-1 single node, and the wave-4 sums."""
+    for cost in (BIG + 4, BIG + 3, BIG + 2):
+        with pytest.raises(ValueError, match="2\\*\\*53"):
+            ResourceVector(cost_usd=cost)
 
 
 def test_le_float_costs_keep_the_epsilon():
@@ -193,59 +209,27 @@ def test_le_float_costs_keep_the_epsilon():
     assert not (ResourceVector(cost_usd=1.0 + 2e-9) <= ResourceVector(cost_usd=1))
 
 
+def test_representable_int_costs_compare_and_sum_as_at_418714d():
+    assert not (ResourceVector(cost_usd=BIG) <= ResourceVector(cost_usd=BIG - 2))
+    assert ResourceVector(cost_usd=BIG) <= ResourceVector(cost_usd=float(BIG))
+    total = ResourceVector(cost_usd=1) + ResourceVector(cost_usd=0.1)
+    assert type(total.cost_usd) is float and total.cost_usd == 1 + 0.1
+    floats = ResourceVector(cost_usd=0.1) + ResourceVector(cost_usd=0.2)
+    assert floats.cost_usd == 0.1 + 0.2
+
+
 def test_zero_vector_keeps_an_int_cost_int():
     """The additive identity must not turn an int cost into a float."""
-    big = 2**53
-    total = ResourceVector.ZERO + ResourceVector(cost_usd=big + 3)
-    assert total.cost_usd == big + 3
+    total = ResourceVector.ZERO + ResourceVector(cost_usd=7)
+    assert total.cost_usd == 7
     assert isinstance(total.cost_usd, int)
-
-
-# --------------------------------------------------------------- mixed int/float costs
-# Spend-certification fix wave 3, item 1: a mixed comparison or sum is exact.
-
-
-def test_le_mixed_int_float_cost_is_exact():
-    from fractions import Fraction
-
-    big = 2**53
-    assert not (ResourceVector(cost_usd=float(big + 4)) <= ResourceVector(cost_usd=big + 3))
-    assert ResourceVector(cost_usd=big + 4) <= ResourceVector(cost_usd=float(big + 4))
-    assert ResourceVector(cost_usd=Fraction(1, 3)) <= ResourceVector(cost_usd=1)
-
-
-def test_mixed_vector_sum_is_a_plain_number():
-    """Fix wave 4 item 4 (RR3-N1): a public sum never carries a Fraction.
-
-    Exactness is for decisions only; a public value is a float when a float
-    took part and an int when every operand was an int.
-    """
-    from fractions import Fraction
-
-    big = 2**53
-    total = ResourceVector(cost_usd=big + 2) + ResourceVector(cost_usd=0.5)
-    assert type(total.cost_usd) is float and total.cost_usd == (big + 2) + 0.5
-    back = total - ResourceVector(cost_usd=0.5)
-    assert type(back.cost_usd) is float
-    ints = ResourceVector(cost_usd=big + 2) + ResourceVector(cost_usd=1)
-    assert ints.cost_usd == big + 3 and type(ints.cost_usd) is int
-    floats = ResourceVector(cost_usd=0.1) + ResourceVector(cost_usd=0.2)
-    assert floats.cost_usd == 0.1 + 0.2 and isinstance(floats.cost_usd, float)
     same = ResourceVector(cost_usd=0.5) + ResourceVector.ZERO
     assert same.cost_usd == 0.5 and isinstance(same.cost_usd, float)
-    mixed = ResourceVector(cost_usd=1) + ResourceVector(cost_usd=0.1)
-    assert not isinstance(mixed.cost_usd, Fraction) and mixed.cost_usd == 1 + 0.1
 
 
-def test_display_helper_never_raises_on_overflow():
-    """Fix wave 4 item 3 (CX4-R2): a huge exact excess displays as a truncated int."""
-    from fractions import Fraction
+def test_mixed_exact_helpers_are_gone():
+    """Wave 5 reverts core cost arithmetic to 418714d: no mixed-exact helpers remain."""
+    import agent_contracts.core.resource_vector as rv
 
-    from agent_contracts.core.resource_vector import _display
-
-    huge = Fraction(10**400) + Fraction(1, 2)
-    assert _display(huge, 0.5) == 10**400  # float() overflows: truncate toward zero
-    assert _display(Fraction(3, 2), 0.5) == 1.5 and type(_display(Fraction(3, 2), 0.5)) is float
-    assert _display(Fraction(6, 2), 1.5) == 3.0 and type(_display(Fraction(6, 2), 1.5)) is float
-    assert _display(Fraction(6, 2), 1, 2) == 3 and type(_display(Fraction(6, 2), 1, 2)) is int
-    assert _display(7, 1) == 7 and _display(0.25, 0.25) == 0.25
+    for name in ("_exact_add", "_exact_sub", "_is_mixed", "_display"):
+        assert not hasattr(rv, name), name

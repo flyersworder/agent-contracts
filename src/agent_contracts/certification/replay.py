@@ -11,9 +11,10 @@ violation only when they exceed the in-flow. Time is not handled here.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from fractions import Fraction
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from agent_contracts.certification.canonical import OMIT_IF_DEFAULT
 from agent_contracts.certification.model import (
@@ -29,15 +30,7 @@ from agent_contracts.certification.model import (
 from agent_contracts.core.contract import Contract, ResourceConstraints
 from agent_contracts.core.delegation import ConservationViolationError
 from agent_contracts.core.delegation_graph import CycleError, DelegationGraph, GraphLintError
-from agent_contracts.core.resource_vector import (
-    _COST_EPSILON,
-    ResourceVector,
-    _display,
-    _exact_add,
-    _exact_sub,
-    _is_mixed,
-    _le,
-)
+from agent_contracts.core.resource_vector import _COST_EPSILON, ResourceVector, _le
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -183,9 +176,8 @@ def _plan_node(
         cap = 0 if limit is None else limit
         if floor is None:
             return
-        committed = _exact_add(floor, out)  # exact when types mix
-        if _exceeds(dim, committed, cap):
-            over = _display(_exact_sub(committed, cap), floor, out, cap)
+        if _exceeds(dim, floor + out, cap):
+            over = floor + out - cap
             plan.floor_excesses.append(
                 Excess(
                     node=node,
@@ -697,6 +689,57 @@ def _exceeds(dim: str, used: int | float | Fraction, cap: int | float | Fraction
     rationals; two floats keep the float path (see ``resource_vector._le``).
     """
     return not _le(used, cap, _COST_EPSILON if dim == "cost_usd" else 0.0)
+
+
+def _is_mixed(*values: object) -> bool:
+    """True when an int (or a ``Fraction``) meets a float: exact arithmetic applies.
+
+    A non-finite float always takes the plain float path. Since wave 5 every
+    cost and time input is exactly representable as binary64 (an int is at most
+    2**53), so this matters only where a sum of several values can round: the
+    run boundary, the total-mismatch check and the time comparison.
+    """
+    if any(isinstance(v, float) and not math.isfinite(v) for v in values):
+        return False
+    if any(isinstance(v, Fraction) for v in values):
+        return True
+    return any(isinstance(v, float) for v in values) and any(isinstance(v, int) for v in values)
+
+
+def _exact_sub(a: int | float | Fraction, b: int | float | Fraction) -> int | float | Fraction:
+    """``a - b``, exact when an int or a ``Fraction`` meets a float."""
+    if _is_mixed(a, b):
+        return Fraction(a) - Fraction(b)
+    return a - b
+
+
+def _exact_le(a: int | float, b: int | float, tolerance: float) -> bool:
+    """``a <= b + tolerance``: two floats on the float path, else exactly."""
+    if not tolerance:
+        return bool(a <= b)  # Python compares int, float and Fraction exactly
+    if _is_mixed(a, b, tolerance) and not (isinstance(a, float) and isinstance(b, float)):
+        return Fraction(a) <= Fraction(b) + Fraction(tolerance)
+    return bool(a <= b + tolerance)
+
+
+def _display(value: object, *operands: object) -> Any:
+    """A decision value as it is reported: never a ``Fraction``, never raises.
+
+    A float when any operand is a float, an int when every operand is an int
+    (a non-integral exact value of int operands is shown as a float). A value
+    too large for a float is the int truncated toward zero, which stays a lower
+    bound on a positive excess. Anything that is not a ``Fraction`` passes
+    through unchanged.
+    """
+    if not isinstance(value, Fraction):
+        return value
+    as_int = int(value)  # truncates toward zero
+    if value.denominator == 1 and not any(isinstance(o, float) for o in operands):
+        return as_int
+    try:
+        return float(value)
+    except OverflowError:
+        return as_int
 
 
 def _rational_sum(values: list[int | float]) -> int | Fraction:

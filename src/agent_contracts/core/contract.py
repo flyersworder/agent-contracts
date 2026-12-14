@@ -87,6 +87,29 @@ class ContractMode(Enum):
     ECONOMICAL = "economical"
 
 
+# Cost and time values must be exactly representable as an IEEE binary64 float:
+# a float, or an int with abs(value) <= 2**53. Above 2**53 an int no longer
+# converts to a float exactly, so int/float arithmetic on it rounds and a
+# conservation check can certify an overspend. Rejecting such inputs keeps every
+# cost and time computation ordinary float arithmetic, governed by the existing
+# epsilon or tolerance. Counts (tokens, tool calls, iterations) are unbounded ints
+# compared exactly and never pass through float, so they are not bounded here.
+BINARY64_EXACT_INT_BOUND = 2**53
+
+
+def _require_binary64(value: object, name: str) -> None:
+    """Raise ``ValueError`` naming ``name`` and the bound (never the value)."""
+    if (
+        isinstance(value, int)
+        and not isinstance(value, bool)
+        and abs(value) > BINARY64_EXACT_INT_BOUND
+    ):
+        raise ValueError(
+            f"{name} must be exactly representable as a binary64 float: "
+            "a float, or an int with abs(value) <= 2**53"
+        )
+
+
 @dataclass(frozen=True)
 class ResourceConstraints:
     """Multi-dimensional resource budget (Section 2.2 of whitepaper).
@@ -182,6 +205,9 @@ class ResourceConstraints:
                 raise ValueError(f"{field_name} must be numeric, not a boolean")
             if value is not None and isinstance(value, (int, float)) and value < 0:
                 raise ValueError(f"{field_name} must be non-negative, got {value}")
+        # Cost and time must be exactly representable as binary64 (see above).
+        _require_binary64(self.cost_usd, "cost_usd")
+        _require_binary64(self.compute_seconds, "compute_seconds")
 
         # Validate per_tool_limits values are non-negative integers
         for tool_name, limit in self.per_tool_limits.items():

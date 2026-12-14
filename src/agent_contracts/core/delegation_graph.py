@@ -52,16 +52,7 @@ from typing import Any, cast
 from agent_contracts.core.contract import Contract
 from agent_contracts.core.delegation import ConservationViolationError
 from agent_contracts.core.monitor import ResourceMonitor
-from agent_contracts.core.resource_vector import (
-    _COST_EPSILON,
-    ResourceVector,
-    _display,
-    _exact_add,
-    _exact_sub,
-    _le,
-)
-
-_SCALAR_DIMENSIONS = ("tokens", "cost_usd", "tool_invocations", "iterations")
+from agent_contracts.core.resource_vector import _COST_EPSILON, ResourceVector, _le
 
 
 def _synchronized[Method: Callable[..., Any]](method: Method) -> Method:
@@ -578,20 +569,9 @@ class DelegationGraph:
         otherwise be *vacuously* compliant, and a node could consume an
         experiment budget nobody granted it. Undeclared means zero for every
         node except the root, whose budget is exogenous.
-
-        The scalar commitment is summed exactly (``_exact_add``) for this
-        decision only: ``consumed + out_flow`` as a public vector rounds an int
-        plus a float above 2**53.
         """
-        for dimension in _SCALAR_DIMENSIONS:
-            committed = _exact_add(getattr(consumed, dimension), getattr(out_flow, dimension))
-            tolerance = _COST_EPSILON if dimension == "cost_usd" else 0.0
-            if not _le(committed, getattr(in_flow, dimension), tolerance):
-                return True
         commitment = consumed + out_flow
-        if not all(
-            commitment.per_tool.get(tool, 0) <= limit for tool, limit in in_flow.per_tool.items()
-        ):
+        if not commitment <= in_flow:
             return True
         if name == self.ROOT:
             return False
@@ -643,7 +623,7 @@ class DelegationGraph:
         ``"unknown"``, matching the historic catch-all.
         """
         found: list[FlowViolation] = []
-        for dimension in _SCALAR_DIMENSIONS:
+        for dimension in ("tokens", "cost_usd", "tool_invocations", "iterations"):
             limit = getattr(in_flow, dimension)
             used = getattr(consumed, dimension) or 0
             allocated = getattr(out_flow, dimension) or 0
@@ -657,11 +637,11 @@ class DelegationGraph:
             if limit is None:
                 continue
             tolerance = _COST_EPSILON if dimension == "cost_usd" else 0.0
-            committed = _exact_add(used, allocated)  # exact when int and float mix
-            if not _le(committed, limit, tolerance):
-                # Decided exactly; reported as a plain number, never a Fraction.
-                deficit = _display(_exact_sub(committed, limit), used, allocated, limit)
-                found.append(FlowViolation(name, dimension, limit, used, allocated, deficit))
+            over = not _le(used + allocated, limit, tolerance)
+            if over:
+                found.append(
+                    FlowViolation(name, dimension, limit, used, allocated, used + allocated - limit)
+                )
         tools = set(in_flow.per_tool) | set(consumed.per_tool) | set(out_flow.per_tool)
         for tool in sorted(tools):
             used = consumed.per_tool.get(tool, 0)

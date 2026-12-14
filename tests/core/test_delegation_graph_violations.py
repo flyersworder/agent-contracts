@@ -361,16 +361,22 @@ def test_large_integer_token_spend_at_the_grant_is_within():
     g.verify()
 
 
-def test_large_integer_cost_excess_is_attributed_exactly():
-    """Spend-certification fix wave 2, item 3: no float rounding of int costs."""
+def test_large_integer_cost_grant_is_rejected():
+    """Wave 2 item 3 (CX2-3) as of wave 5: an int cost above 2**53 is not accepted."""
     big = 2**53
-    g = _graph(cost_usd=big + 3)
+    with pytest.raises(ValueError, match=r"cost_usd .*2\*\*53"):
+        _graph(cost_usd=big + 3)
+
+
+def test_representable_int_cost_excess_is_attributed():
+    big = 2**53
+    g = _graph(cost_usd=big - 2)
     g.seal()
     usage = g.monitor_for("root").usage
-    usage.cost_usd = 0  # an int zero: 0.0 + int would round
-    usage.add_cost(big + 4)
+    usage.cost_usd = 0
+    usage.add_cost(big)
     [v] = g.violations()
-    assert (v.node_id, v.dimension, v.deficit) == ("root", "cost_usd", 1)
+    assert (v.node_id, v.dimension, v.deficit) == ("root", "cost_usd", 2)
 
 
 # ------------------------------------------------- spend certification fix wave 4
@@ -447,20 +453,49 @@ def test_public_flow_values_carry_no_fraction_at_ordinary_scale() -> None:
     assert type(g2.residual("root").cost_usd) is float
 
 
-def test_mixed_int_float_decision_is_exact_in_core() -> None:
-    """The CX3-1 graph variant at the core: 2**53+2 delegated, 0.5 spent at the root."""
-    big = 2**53
-    g = _Graph(_root(cost_usd=big + 2))
+@_pytest.mark.parametrize(
+    "build",
+    [
+        # CX3-1 graph variant: 2**53+2 delegated, 0.5 spent at the root.
+        lambda: _Graph(_root(cost_usd=2**53 + 2)),
+        # RR4 fan-out: an int grant 2**53+2 split into 2**53+1 and 2.0.
+        lambda: _Graph(_root(cost_usd=2**53 + 2)),
+        # RR4 fan-in and release: a 10 * 2**53 root grant.
+        lambda: _Graph(_root(cost_usd=10 * 2**53)),
+    ],
+)
+def test_wave_3_4_core_scenarios_are_rejected_at_input(build: object) -> None:
+    with _pytest.raises(ValueError, match=r"cost_usd .*2\*\*53"):
+        build()  # type: ignore[operator]
+
+
+def test_unrepresentable_allocation_is_rejected() -> None:
+    """Codex's wave-4 regression: allocate 2**53+2 then 0.5 from a 2**53+2 grant."""
+    g = _Graph(_root(cost_usd=2**53))
     g.add_node("a")
-    g.allocate("root", "a", cost_usd=big + 2)
+    with _pytest.raises(ValueError, match=r"cost_usd .*2\*\*53"):
+        g.allocate("root", "a", cost_usd=2**53 + 2)
+    g.allocate("root", "a", cost_usd=2**53)  # the bound itself is representable
+
+
+def test_unrepresentable_spend_is_rejected_when_read() -> None:
+    """RR4 release probe: a monitor holding an int cost above 2**53 cannot be judged."""
+    g = _Graph(_root(cost_usd=2**53))
     g.seal()
-    g.monitor_for("root").usage.cost_usd = 0
-    g.monitor_for("root").usage.add_cost(0.5)
-    [v] = [x for x in g.violations() if x.node_id == "root"]
-    assert (v.dimension, v.deficit) == ("cost_usd", 0.5)
-    _plain(v.deficit)
-    with _pytest.raises(_FlowError):
-        g.check_node("root")
+    usage = g.monitor_for("root").usage
+    usage.cost_usd = 0
+    usage.add_cost(2**53 + 4)
+    with _pytest.raises(ValueError, match=r"cost_usd .*2\*\*53"):
+        g.violations()
+
+
+@_pytest.mark.parametrize("field", ["cost_usd", "compute_seconds"])
+def test_constraints_require_representable_cost_and_time(field: str) -> None:
+    assert getattr(_Resources(**{field: 2**53}), field) == 2**53
+    assert getattr(_Resources(**{field: 1e300}), field) == 1e300
+    with _pytest.raises(ValueError, match=field + r" .*2\*\*53") as info:
+        _Resources(**{field: 2**53 + 1})
+    assert str(2**53 + 1) not in str(info.value)
 
 
 def test_inf_cost_grant_behaves_as_before() -> None:
