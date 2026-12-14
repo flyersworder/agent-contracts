@@ -101,37 +101,47 @@ _TOOL_RETURN = "tool-return"
 _RETRY_PROMPT = "retry-prompt"
 _TOOL_CALL = "tool-call"
 _ANSWERS = (_TOOL_RETURN, _RETRY_PROMPT)
+_REQUEST = "request"  # pydantic-ai ModelRequest: carries tool returns and retries
+_RESPONSE = "response"  # pydantic-ai ModelResponse: carries tool calls
 
 
 class _TraceError(Exception):
     """A trace that cannot give an executed count (never carries trace content)."""
 
 
-def _read_trace(path: Path) -> tuple[int, bool]:
+def _read_trace(path: Path, *, cap: int) -> tuple[int, bool]:
     """(executed count, floor). Raises ``_TraceError`` with a content-free reason.
 
     ``tool_invocations`` counts SUCCESSFUL tool calls, as the grant does:
     pydantic-ai's ``_usage_attribution.record_tool_call`` counts "one successful
     tool call", and ``tool_calls_limit`` counts successful calls only. A call
-    answered by a ``retry-prompt`` (a ``ModelRetry`` or an argument-validation
-    failure) is answered but not counted.
+    answered by a tool ``retry-prompt`` (a ``ModelRetry`` or an argument-
+    validation failure) is answered but not counted. A ``retry-prompt`` with no
+    ``tool_name`` is an OUTPUT-validation retry, which answers no tool call: it
+    is ignored entirely.
 
     Calls and answers are matched by ``tool_call_id`` across the WHOLE trace. The
     count is the number of distinct call ids with a ``tool-return``. It is exact
-    only when every call and every answer (``tool-return`` or ``retry-prompt``)
-    carries a non-empty string id, no call id repeats, every answer id belongs to
-    a call, and every call is answered exactly once, by one part, with one
-    exception: unanswered calls are allowed when they ALL sit in the LAST message
-    and that message holds no answer part. That is the cap-tripped batch, which
-    never ran: pydantic-ai's ``_tool_execution`` checks ``tool_calls_limit``
-    against the PROJECTED usage before executing a batch, and the harness's
-    ``dce/agent.py`` ``_trim_dangling_tool_calls`` says "A cap trips mid-turn, so
-    the captured transcript usually ends with a ModelResponse carrying
-    ToolCallParts that never ran" (it treats both answer kinds as answers).
-    Anything else (an unanswered call in an earlier message; a final message
-    mixing answers with an unanswered call; a part with no id; a duplicate or
-    orphan answer; a repeated call id) leaves executions unaccounted for, so the
-    count is a floor.
+    only when:
+
+    - every call and every answer (``tool-return`` or tool ``retry-prompt``)
+      carries a non-empty string id, no call id repeats, every answer id belongs
+      to a call, and every call is answered at most once, by one part;
+    - every call sits in a message of ``kind`` ``"response"`` and every answer
+      in a ``"request"`` message AFTER its call's message;
+    - every call is answered, with one exception: the batch that provably
+      tripped the cap. Unanswered calls are allowed when they ALL sit in the
+      LAST message, that message is a ``"response"`` holding no answer, and
+      ``count + len(batch) > cap`` (``cap`` is the run's derived
+      ``tool_invocations`` limit). pydantic-ai's ``_tool_execution`` checks
+      ``tool_calls_limit`` against the PROJECTED usage before executing a batch,
+      so only a batch that would exceed the cap is proven never to have run; the
+      harness's ``dce/agent.py`` ``_trim_dangling_tool_calls`` says "A cap trips
+      mid-turn, so the captured transcript usually ends with a ModelResponse
+      carrying ToolCallParts that never ran". A final batch within the cap may
+      have been stopped by a token or request guard instead, after running.
+
+    Anything else leaves executions unaccounted for, so the count is a floor.
     """
     try:
         with gzip.open(path, "rt", encoding="utf-8") as fh:
@@ -147,44 +157,69 @@ def _read_trace(path: Path) -> tuple[int, bool]:
     if not messages:
         raise _TraceError("trace has no messages")
     calls: Counter[str] = Counter()
-    answers: Counter[str] = Counter()  # tool-return and retry-prompt parts by id
+    call_at: dict[str, int] = {}  # call id -> index of its (first) message
+    answers: Counter[str] = Counter()  # tool-return and tool retry-prompt parts by id
+    answered_at: list[tuple[str, int]] = []
     returned: set[str] = set()  # ids answered by a tool-return: successful calls
-    anonymous = False  # a call or answer with no usable id
+    sound = True  # no part without an id, none in the wrong kind of message
+    last_index = len(messages) - 1
     last_calls: set[str] = set()  # call ids in the last message
     last_answers = False  # whether the last message holds an answer part
+    last_kind: object = None
     for index, msg in enumerate(messages):
         parts = msg.get("parts") if isinstance(msg, dict) else None
         if not isinstance(parts, list):
             raise _TraceError("trace has a message without a parts list")
-        last = index == len(messages) - 1
+        assert isinstance(msg, dict)
+        kind = msg.get("kind")
+        last = index == last_index
+        if last:
+            last_kind = kind
         for part in parts:
-            kind = part.get("part_kind") if isinstance(part, dict) else None
-            if not isinstance(kind, str):
+            part_kind = part.get("part_kind") if isinstance(part, dict) else None
+            if not isinstance(part_kind, str):
                 raise _TraceError("trace has a part without a string part_kind")
-            if kind != _TOOL_CALL and kind not in _ANSWERS:
+            if part_kind != _TOOL_CALL and part_kind not in _ANSWERS:
                 continue
-            if last and kind in _ANSWERS:
-                last_answers = True
+            assert isinstance(part, dict)
+            if part_kind == _RETRY_PROMPT and part.get("tool_name") is None:
+                continue  # an output-validation retry: no tool call is answered
             call_id = part.get("tool_call_id")
-            if not isinstance(call_id, str) or not call_id:
-                anonymous = True
-            elif kind == _TOOL_CALL:
+            if part_kind == _TOOL_CALL:
+                sound = sound and kind == _RESPONSE
+                if not isinstance(call_id, str) or not call_id:
+                    sound = False
+                    continue
                 calls[call_id] += 1
+                call_at.setdefault(call_id, index)
                 if last:
                     last_calls.add(call_id)
-            else:
-                answers[call_id] += 1
-                if kind == _TOOL_RETURN:
-                    returned.add(call_id)
+                continue
+            sound = sound and kind == _REQUEST
+            if last:
+                last_answers = True
+            if not isinstance(call_id, str) or not call_id:
+                sound = False
+                continue
+            answers[call_id] += 1
+            answered_at.append((call_id, index))
+            if part_kind == _TOOL_RETURN:
+                returned.add(call_id)
     executed = len(set(calls) & returned)
     unanswered = set(calls) - set(answers)
+    cap_tripped = (
+        unanswered <= last_calls
+        and not last_answers
+        and last_kind == _RESPONSE
+        and executed + len(unanswered) > cap
+    )
     exact = (
-        not anonymous
+        sound
         and all(n == 1 for n in calls.values())
         and all(n == 1 for n in answers.values())
         and set(answers) <= set(calls)
-        and unanswered <= last_calls
-        and not (unanswered and last_answers)
+        and all(index > call_at[i] for i, index in answered_at if i in call_at)
+        and (not unanswered or cap_tripped)
     )
     return executed, not exact
 
@@ -226,12 +261,17 @@ def _check_trace_identity(
         )
 
 
+def _tool_cap() -> int:
+    """The run's derived ``tool_invocations`` limit: the value ``_grant`` applies."""
+    return MAX_TOOL_CALLS
+
+
 def _grant(token_cap: int, request_limit: int) -> Grant:
     return Grant(
         limits={
             "tokens": Limit(bound=Bound.FINITE, value=token_cap),
             "cost_usd": Limit(bound=Bound.UNBOUNDED),
-            "tool_invocations": Limit(bound=Bound.FINITE, value=MAX_TOOL_CALLS),
+            "tool_invocations": Limit(bound=Bound.FINITE, value=_tool_cap()),
             "iterations": Limit(bound=Bound.FINITE, value=request_limit),
             "time_s": Limit(bound=Bound.NOT_APPLICABLE),
         },
@@ -373,7 +413,7 @@ def load(
                 problem = "trace is shared with a later attempt of the same run and was overwritten"
             else:
                 try:
-                    executed, floor = _read_trace(full)
+                    executed, floor = _read_trace(full, cap=_tool_cap())
                 except _TraceError as exc:
                     problem = str(exc)
         if problem is not None:

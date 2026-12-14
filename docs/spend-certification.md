@@ -178,19 +178,26 @@ pilots defined them:
 **DABStep executed tool calls.** For DABStep, `tool_invocations` means
 SUCCESSFUL tool calls, matching pydantic-ai's `tool_calls_limit`
 (`_usage_attribution.record_tool_call` counts "one successful tool call"). A
-call answered by a `retry-prompt` part (a `ModelRetry` or an argument-validation
-failure) is answered but not counted. Calls and answers (`tool-return`,
-`retry-prompt`) are matched by `tool_call_id` across the whole trace. The count
-is exact only when every call and answer carries an id, no call id repeats,
-every answer belongs to a call, and every call is answered exactly once, with
-one exception. Unanswered calls are allowed when they all sit in the last
-message and that message holds no answer part: the batch that tripped the cap
-and never ran. pydantic-ai's `_tool_execution` checks `tool_calls_limit` against
-projected usage before it executes a batch, and the harness's
+call answered by a tool `retry-prompt` (a `ModelRetry` or an argument-validation
+failure) is answered but not counted. A `retry-prompt` with no `tool_name` is
+an output-validation retry, which answers no tool call, and is ignored. Calls
+and answers (`tool-return`, tool `retry-prompt`) are matched by `tool_call_id`
+across the whole trace. The count is exact only when every call and answer
+carries an id, no call id repeats, every answer belongs to a call, every call
+is answered at most once, every call sits in a `response` message and every
+answer in a later `request` message, and every call is answered, with one
+exception: the batch that provably tripped the cap. Unanswered calls are
+allowed when they all sit in the last message, that message is a `response`
+holding no answer, and the successful count plus the batch size exceeds the
+run's derived `tool_invocations` limit (40). pydantic-ai's `_tool_execution`
+checks `tool_calls_limit` against projected usage before it executes a batch,
+so only such a batch is proven never to have run; the harness's
 `_trim_dangling_tool_calls` (`dce/agent.py`) documents the transcript ending
-"with a ModelResponse carrying ToolCallParts that never ran". Anything else,
-such as an unanswered call in an earlier message or a final message that mixes
-answers with an unanswered call, makes the count a floor.
+"with a ModelResponse carrying ToolCallParts that never ran". A final batch
+within the cap may have been stopped by a token or request guard after it ran,
+which the trace cannot show. Anything else, such as an unanswered call in an
+earlier message or a final message that mixes answers with an unanswered call,
+makes the count a floor.
 
 The metadata an adapter copies from its source is held to a controlled
 vocabulary, because a format check cannot tell a pasted credential from a

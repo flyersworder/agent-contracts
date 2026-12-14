@@ -62,18 +62,33 @@ def ret(i: object) -> dict[str, Any]:
 
 
 def retry(i: object) -> dict[str, Any]:
-    return {"part_kind": "retry-prompt", "tool_call_id": f"call-{i}"}
+    """A tool retry: pydantic-ai names the tool it answers."""
+    return {"part_kind": "retry-prompt", "tool_call_id": f"call-{i}", "tool_name": "run_query"}
+
+
+def output_retry(i: object) -> dict[str, Any]:
+    """An OUTPUT-validation retry: it carries an id but no tool name."""
+    return {"part_kind": "retry-prompt", "tool_call_id": f"out-{i}", "tool_name": None}
+
+
+def resp(*parts: dict[str, Any]) -> dict[str, Any]:
+    return {"kind": "response", "parts": list(parts)}
+
+
+def req(*parts: dict[str, Any]) -> dict[str, Any]:
+    return {"kind": "request", "parts": list(parts)}
 
 
 def trace_messages(returns: int, *, trailing_request: bool = False) -> list[dict[str, Any]]:
-    """A pydantic-ai-shaped trace: every call and return carries its ``tool_call_id``."""
-    msgs: list[dict[str, Any]] = [{"parts": [{"part_kind": "user-prompt"}]}]
+    """A pydantic-ai-shaped trace: every call and return carries its ``tool_call_id``,
+    calls sit in ``response`` messages and returns in ``request`` messages."""
+    msgs: list[dict[str, Any]] = [req({"part_kind": "user-prompt"})]
     for i in range(returns):
-        msgs.append({"parts": [call(i)]})
-        msgs.append({"parts": [ret(i)]})
-    msgs.append({"parts": [{"part_kind": "text"}]})
+        msgs.append(resp(call(i)))
+        msgs.append(req(ret(i)))
+    msgs.append(resp({"part_kind": "text"}))
     if trailing_request:
-        msgs.append({"parts": [call("trailing")]})
+        msgs.append(resp(call("trailing")))
     return msgs
 
 
@@ -306,7 +321,7 @@ def test_forced_with_40_returns_and_a_cap_tripped_batch_is_a_tool_stop(fx: Fixtu
 
 def test_forced_with_40_returns_and_a_mid_trace_unanswered_call_is_unknown(fx: Fixture) -> None:
     msgs = trace_messages(40)
-    msgs.insert(-1, {"parts": [call(40)]})
+    msgs.insert(-1, resp(call(40)))
     fx.row("t1", "contract", returns=40, forced_answer=True, trace_payload=msgs)
     data = fx.load()
     rec = only(data)
@@ -328,12 +343,12 @@ def trace_issue_dims(data: IngestionResult) -> list[frozenset[str]]:
     return [i.dimensions for i in data.issues if i.key is not None]
 
 
-def test_trailing_unanswered_request_is_a_cap_tripped_batch(fx: Fixture) -> None:
-    """Wave 3 item 3 amendment: a final message of unanswered calls only never ran."""
+def test_trailing_request_below_the_cap_is_a_lower_bound(fx: Fixture) -> None:
+    """Wave 4 item 1 (CX4-3): 7 returns + 1 unanswered call cannot have tripped 40."""
     fx.row("t1", "contract", returns=7, trace_payload=trace_messages(7, trailing_request=True))
     data = fx.load()
     c = only(data).consumption
-    assert c.tool_invocations == 7 and c.lower_bound == frozenset()
+    assert c.tool_invocations == 7 and c.lower_bound == frozenset({"tool_invocations"})
     assert data.issues == ()
 
 
@@ -346,107 +361,195 @@ def _executed(fx: Fixture, payload: Any) -> tuple[int | None, bool]:
 def test_unmatched_call_mid_trace_is_a_floor(fx: Fixture) -> None:
     """Fix wave 3 item 3 (CX3-3): 40 returns, a later unanswered call, a final text."""
     msgs = trace_messages(40)
-    msgs.insert(-1, {"parts": [call(40)]})
+    msgs.insert(-1, resp(call(40)))
     assert _executed(fx, msgs) == (40, True)
 
 
 def test_unmatched_call_in_a_final_answered_message_is_a_floor(fx: Fixture) -> None:
     """CX3-3's second shape: the final message holds a return AND an unmatched call."""
     msgs = trace_messages(39)[:-1]  # drop the final text
-    msgs.append({"parts": [call(39)]})
-    msgs.append({"parts": [ret(39), call(40)]})
+    msgs.append(resp(call(39)))
+    msgs.append({"kind": "request", "parts": [ret(39), call(40)]})
     assert _executed(fx, msgs) == (40, True)
 
 
 def test_call_without_an_id_is_a_floor(fx: Fixture) -> None:
     msgs = trace_messages(3)
-    msgs.insert(-1, {"parts": [{"part_kind": "tool-call"}]})
+    msgs.insert(-1, resp({"part_kind": "tool-call"}))
     assert _executed(fx, msgs) == (3, True)
 
 
 def test_duplicate_return_ids_count_once_as_a_floor(fx: Fixture) -> None:
     msgs = trace_messages(3)
-    msgs.insert(-1, {"parts": [ret(2)]})
+    msgs.insert(-1, req(ret(2)))
     assert _executed(fx, msgs) == (3, True)
 
 
 def test_returns_without_a_matching_call_are_a_floor(fx: Fixture) -> None:
     orphan = trace_messages(3)
-    orphan.insert(-1, {"parts": [ret("nobody")]})
+    orphan.insert(-1, req(ret("nobody")))
     assert _executed(fx, orphan) == (3, True)
 
 
 def test_return_without_an_id_is_a_floor(fx: Fixture) -> None:
     msgs = trace_messages(2)
-    msgs.insert(-1, {"parts": [{"part_kind": "tool-return"}]})
+    msgs.insert(-1, req({"part_kind": "tool-return"}))
     assert _executed(fx, msgs) == (2, True)
 
 
 def test_every_call_answered_by_id_is_exact(fx: Fixture) -> None:
     msgs = trace_messages(0)[:-1]
-    msgs.append({"parts": [call(0), call(1)]})  # parallel calls in one response
-    msgs.append({"parts": [ret(1), ret(0)]})
-    msgs.append({"parts": [{"part_kind": "text"}]})
+    msgs.append(resp(call(0), call(1)))  # parallel calls in one response
+    msgs.append(req(ret(1), ret(0)))
+    msgs.append(resp({"part_kind": "text"}))
     assert _executed(fx, msgs) == (2, False)
 
 
 def test_retry_prompt_answers_a_call_without_counting_it(fx: Fixture) -> None:
     """Amendment: a retry-prompt is an answer, not a successful (counted) tool call."""
     msgs = trace_messages(0)[:-1]
-    msgs += [{"parts": [call(0)]}, {"parts": [ret(0)]}]
-    msgs += [{"parts": [call(1)]}, {"parts": [retry(1)]}]
-    msgs += [{"parts": [call(2), call(3)]}, {"parts": [retry(3), ret(2)]}]
-    msgs.append({"parts": [{"part_kind": "text"}]})
+    msgs += [resp(call(0)), req(ret(0))]
+    msgs += [resp(call(1)), req(retry(1))]
+    msgs += [resp(call(2), call(3)), req(retry(3), ret(2))]
+    msgs.append(resp({"part_kind": "text"}))
     assert _executed(fx, msgs) == (2, False)
 
 
-def test_cap_tripped_final_batch_is_exact(fx: Fixture) -> None:
-    """Amendment: unanswered calls all in the LAST message, which holds no answer."""
-    msgs = trace_messages(3)[:-1]  # the run ends on the model response, no text
-    msgs.append({"parts": [{"part_kind": "text"}, call(3), call(4)]})
-    assert _executed(fx, msgs) == (3, False)
+# Wave 4 item 1 (CX4-3): a final unanswered batch is exact only when it provably
+# tripped the cap, returns + len(batch) > 40 (pydantic-ai checks projected usage
+# before the batch runs).
+
+
+def _final_batch(returns: int, batch: int) -> list[dict[str, Any]]:
+    msgs = trace_messages(returns)[:-1]  # the run ends on the model response
+    msgs.append(resp({"part_kind": "text"}, *(call(f"b{i}") for i in range(batch))))
+    return msgs
+
+
+def test_final_batch_far_below_the_cap_is_a_floor(fx: Fixture) -> None:
+    """Codex's shape: 3 returns + 2 unanswered calls against a cap of 40."""
+    assert _executed(fx, _final_batch(3, 2)) == (3, True)
+
+
+def test_final_batch_crossing_the_cap_is_exact(fx: Fixture) -> None:
+    assert _executed(fx, _final_batch(39, 2)) == (39, False)
+
+
+def test_final_batch_after_40_returns_is_exact(fx: Fixture) -> None:
+    assert _executed(fx, _final_batch(40, 1)) == (40, False)
+
+
+def test_final_batch_reaching_but_not_crossing_the_cap_is_a_floor(fx: Fixture) -> None:
+    """38 + 2 = 40 is not greater than 40: the batch was allowed to run."""
+    assert _executed(fx, _final_batch(38, 2)) == (38, True)
 
 
 def test_cap_tripped_batch_after_a_retry_is_exact(fx: Fixture) -> None:
-    msgs = trace_messages(2)[:-1]
-    msgs += [{"parts": [call(2)]}, {"parts": [retry(2)]}, {"parts": [call(3)]}]
-    assert _executed(fx, msgs) == (2, False)
+    msgs = trace_messages(39)[:-1]
+    msgs += [resp(call("r")), req(retry("r")), resp(call("b0"), call("b1"))]
+    assert _executed(fx, msgs) == (39, False)
+
+
+def test_retried_calls_do_not_count_toward_crossing_the_cap(fx: Fixture) -> None:
+    """39 successful returns + 1 unanswered = 40, not > 40, however many retries."""
+    msgs = trace_messages(39)[:-1]
+    msgs += [resp(call("r")), req(retry("r")), resp(call("b0"))]
+    assert _executed(fx, msgs) == (39, True)
 
 
 def test_final_batch_with_a_retry_answer_and_an_unanswered_call_is_a_floor(fx: Fixture) -> None:
-    msgs = trace_messages(2)[:-1]
-    msgs += [{"parts": [call(2)]}, {"parts": [retry(2), call(3)]}]
-    assert _executed(fx, msgs) == (2, True)
+    msgs = trace_messages(40)[:-1]
+    msgs += [resp(call(40)), {"kind": "request", "parts": [retry(40), call(41)]}]
+    assert _executed(fx, msgs) == (40, True)
 
 
 def test_unanswered_calls_split_across_messages_are_a_floor(fx: Fixture) -> None:
-    msgs = trace_messages(2)[:-1]
-    msgs += [{"parts": [call(2)]}, {"parts": [call(3)]}]
-    assert _executed(fx, msgs) == (2, True)
+    msgs = trace_messages(40)[:-1]
+    msgs += [resp(call(40)), resp(call(41))]
+    assert _executed(fx, msgs) == (40, True)
 
 
 def test_retry_prompt_without_an_id_is_a_floor(fx: Fixture) -> None:
     msgs = trace_messages(2)
-    msgs.insert(-1, {"parts": [{"part_kind": "retry-prompt"}]})
+    msgs.insert(-1, req({"part_kind": "retry-prompt", "tool_name": "run_query"}))
     assert _executed(fx, msgs) == (2, True)
 
 
 def test_orphan_retry_prompt_is_a_floor(fx: Fixture) -> None:
     msgs = trace_messages(2)
-    msgs.insert(-1, {"parts": [retry("nobody")]})
+    msgs.insert(-1, req(retry("nobody")))
     assert _executed(fx, msgs) == (2, True)
 
 
 def test_call_answered_by_a_return_and_a_retry_is_a_floor(fx: Fixture) -> None:
     msgs = trace_messages(2)
-    msgs.insert(-1, {"parts": [retry(1)]})
+    msgs.insert(-1, req(retry(1)))
     assert _executed(fx, msgs) == (2, True)
 
 
 def test_repeated_call_id_is_a_floor(fx: Fixture) -> None:
     msgs = trace_messages(2)
-    msgs.insert(-1, {"parts": [call(1)]})
+    msgs.insert(-1, resp(call(1)))
     assert _executed(fx, msgs) == (2, True)
+
+
+# Wave 4 item 9 (RR3-N6): message kind, order, and output-validation retries.
+
+
+@pytest.mark.parametrize(
+    "part",
+    [
+        output_retry(0),
+        {"part_kind": "retry-prompt", "tool_call_id": "out-1"},  # tool_name missing
+        {"part_kind": "retry-prompt", "tool_name": None},  # and no id either
+    ],
+)
+def test_output_validation_retry_is_ignored(fx: Fixture, part: dict[str, Any]) -> None:
+    """(a) A retry-prompt with no tool name answers no tool call: ignore it."""
+    msgs = trace_messages(3)
+    msgs.insert(-1, req(part))
+    assert _executed(fx, msgs) == (3, False)
+
+
+def test_call_outside_a_response_is_a_floor(fx: Fixture) -> None:
+    """(b) A tool-call must sit in a response message."""
+    msgs = trace_messages(1)[:-1]
+    msgs += [req(call(1)), req(ret(1)), resp({"part_kind": "text"})]
+    assert _executed(fx, msgs) == (2, True)
+
+
+@pytest.mark.parametrize(("answer", "count"), [(ret(1), 2), (retry(1), 1)])
+def test_answer_outside_a_request_is_a_floor(
+    fx: Fixture, answer: dict[str, Any], count: int
+) -> None:
+    msgs = trace_messages(1)[:-1]
+    msgs += [resp(call(1)), resp(answer), resp({"part_kind": "text"})]
+    assert _executed(fx, msgs) == (count, True)
+
+
+def test_message_without_a_kind_is_a_floor(fx: Fixture) -> None:
+    msgs = trace_messages(1)[:-1]
+    msgs += [resp(call(1)), {"parts": [ret(1)]}, resp({"part_kind": "text"})]
+    assert _executed(fx, msgs) == (2, True)
+
+
+def test_answer_before_its_call_is_a_floor(fx: Fixture) -> None:
+    msgs = trace_messages(1)[:-1]
+    msgs += [req(ret(1)), resp(call(1)), resp({"part_kind": "text"})]
+    assert _executed(fx, msgs) == (2, True)
+
+
+def test_answer_in_the_same_message_as_its_call_is_a_floor(fx: Fixture) -> None:
+    msgs = trace_messages(1)[:-1]
+    msgs += [resp(call(1), ret(1)), resp({"part_kind": "text"})]
+    assert _executed(fx, msgs) == (2, True)
+
+
+def test_cap_tripped_batch_must_be_a_response(fx: Fixture) -> None:
+    """(c) A final unanswered batch in a request message is not the cap-tripped batch."""
+    msgs = trace_messages(40)[:-1]
+    msgs.append(req(call("b0")))
+    assert _executed(fx, msgs) == (40, True)
 
 
 def test_empty_trace_list_is_a_per_run_issue(fx: Fixture) -> None:
