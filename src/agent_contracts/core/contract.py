@@ -14,6 +14,12 @@ Where:
 """
 
 import logging
+import math
+import numbers
+import operator
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from enum import Enum
@@ -87,27 +93,68 @@ class ContractMode(Enum):
     ECONOMICAL = "economical"
 
 
-# Cost and time values must be exactly representable as an IEEE binary64 float:
+# Cost and time INPUTS must be exactly representable as an IEEE binary64 float:
 # a float, or an int with abs(value) <= 2**53. Above 2**53 an int no longer
 # converts to a float exactly, so int/float arithmetic on it rounds and a
 # conservation check can certify an overspend. Rejecting such inputs keeps every
 # cost and time computation ordinary float arithmetic, governed by the existing
 # epsilon or tolerance. Counts (tokens, tool calls, iterations) are unbounded ints
 # compared exactly and never pass through float, so they are not bounded here.
+#
+# The rule checks inputs only. A sum or difference of representable inputs is an
+# arithmetic result: it may exceed 2**53, and core builds it inside
+# ``_arithmetic_result()``, where the rule does not apply, so core behaves on
+# representable inputs exactly as before the rule existed.
 BINARY64_EXACT_INT_BOUND = 2**53
+
+_ARITHMETIC_RESULT: ContextVar[bool] = ContextVar("_ARITHMETIC_RESULT", default=False)
+
+
+@contextmanager
+def _arithmetic_result() -> Iterator[None]:
+    """Values built inside are results of core arithmetic, not inputs."""
+    token = _ARITHMETIC_RESULT.set(True)
+    try:
+        yield
+    finally:
+        _ARITHMETIC_RESULT.reset(token)
 
 
 def _require_binary64(value: object, name: str) -> None:
-    """Raise ``ValueError`` naming ``name`` and the bound (never the value)."""
-    if (
-        isinstance(value, int)
-        and not isinstance(value, bool)
-        and abs(value) > BINARY64_EXACT_INT_BOUND
-    ):
+    """Raise ``ValueError`` unless ``value`` is None or an exact binary64 number.
+
+    Accepted: a float (a numpy float included); an int, numpy ints included via
+    ``operator.index``, with ``abs(value) <= 2**53``; and any other real number
+    that is not a rational whose ``float()`` round trip loses nothing. Refused:
+    bool, ``Decimal``, ``Fraction``, ``str`` and anything else. The message names
+    ``name`` and the bound, never the value.
+    """
+    if value is None or isinstance(value, float):
+        return
+    if isinstance(value, bool):
+        raise ValueError(f"{name} must be a number, not a boolean")
+    if isinstance(value, numbers.Integral):
+        if abs(operator.index(value)) > BINARY64_EXACT_INT_BOUND:
+            raise ValueError(
+                f"{name} must be exactly representable as a binary64 float: "
+                "a float, or an int with abs(value) <= 2**53"
+            )
+        return
+    if isinstance(value, numbers.Real) and not isinstance(value, numbers.Rational):
+        as_float = float(value)
+        if as_float == value or math.isnan(as_float):
+            return
         raise ValueError(
             f"{name} must be exactly representable as a binary64 float: "
             "a float, or an int with abs(value) <= 2**53"
         )
+    raise ValueError(f"{name} must be a float or an int, got {type(value).__name__}")
+
+
+def _require_binary64_input(value: object, name: str) -> None:
+    """``_require_binary64`` for a core constructor: skipped for arithmetic results."""
+    if not _ARITHMETIC_RESULT.get():
+        _require_binary64(value, name)
 
 
 @dataclass(frozen=True)
@@ -198,16 +245,18 @@ class ResourceConstraints:
 
     def __post_init__(self) -> None:
         """Validate resource constraints are non-negative and mode consistency."""
+        # Cost and time must be exactly representable as binary64 (see above).
+        # Checked before the sign, so a huge negative int is named by its bound.
+        _require_binary64_input(self.cost_usd, "cost_usd")
+        _require_binary64_input(self.compute_seconds, "compute_seconds")
         # Validate numeric values. bool is a subclass of int, so reject it
         # explicitly — a boolean budget is a caller mistake, not a 0/1 budget.
+        # The messages name the field, never the value.
         for field_name, value in self.__dict__.items():
             if isinstance(value, bool):
                 raise ValueError(f"{field_name} must be numeric, not a boolean")
             if value is not None and isinstance(value, (int, float)) and value < 0:
-                raise ValueError(f"{field_name} must be non-negative, got {value}")
-        # Cost and time must be exactly representable as binary64 (see above).
-        _require_binary64(self.cost_usd, "cost_usd")
-        _require_binary64(self.compute_seconds, "compute_seconds")
+                raise ValueError(f"{field_name} must be non-negative")
 
         # Validate per_tool_limits values are non-negative integers
         for tool_name, limit in self.per_tool_limits.items():

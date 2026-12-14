@@ -14,7 +14,11 @@ from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
-from agent_contracts.core.contract import ResourceConstraints, _require_binary64
+from agent_contracts.core.contract import (
+    ResourceConstraints,
+    _arithmetic_result,
+    _require_binary64_input,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -90,37 +94,40 @@ class ResourceVector:
         # `ResourceConstraints.__post_init__` in contract.py (`object.__setattr__`
         # because the dataclass is frozen).
         object.__setattr__(self, "per_tool", MappingProxyType(dict(self.per_tool)))
-        # A cost must be exactly representable as binary64: an int above 2**53
-        # would make the plain float arithmetic below round (see contract.py).
-        _require_binary64(self.cost_usd, "cost_usd")
+        # A cost INPUT must be exactly representable as binary64: an int above
+        # 2**53 would make the plain float arithmetic below round (see
+        # contract.py). Arithmetic results are built under _arithmetic_result().
+        _require_binary64_input(self.cost_usd, "cost_usd")
 
     def __add__(self, other: ResourceVector) -> ResourceVector:
         per_tool = dict(self.per_tool)
         for name, count in other.per_tool.items():
             per_tool[name] = per_tool.get(name, 0) + count
-        return ResourceVector(
-            tokens=cast("int | None", _add(self.tokens, other.tokens)),
-            cost_usd=cast("float | None", _add(self.cost_usd, other.cost_usd)),
-            tool_invocations=cast(
-                "int | None", _add(self.tool_invocations, other.tool_invocations)
-            ),
-            iterations=cast("int | None", _add(self.iterations, other.iterations)),
-            per_tool=per_tool,
-        )
+        with _arithmetic_result():
+            return ResourceVector(
+                tokens=cast("int | None", _add(self.tokens, other.tokens)),
+                cost_usd=cast("float | None", _add(self.cost_usd, other.cost_usd)),
+                tool_invocations=cast(
+                    "int | None", _add(self.tool_invocations, other.tool_invocations)
+                ),
+                iterations=cast("int | None", _add(self.iterations, other.iterations)),
+                per_tool=per_tool,
+            )
 
     def __sub__(self, other: ResourceVector) -> ResourceVector:
         per_tool = dict(self.per_tool)
         for name, count in other.per_tool.items():
             per_tool[name] = per_tool.get(name, 0) - count
-        return ResourceVector(
-            tokens=cast("int | None", _sub(self.tokens, other.tokens)),
-            cost_usd=cast("float | None", _sub(self.cost_usd, other.cost_usd)),
-            tool_invocations=cast(
-                "int | None", _sub(self.tool_invocations, other.tool_invocations)
-            ),
-            iterations=cast("int | None", _sub(self.iterations, other.iterations)),
-            per_tool=per_tool,
-        )
+        with _arithmetic_result():
+            return ResourceVector(
+                tokens=cast("int | None", _sub(self.tokens, other.tokens)),
+                cost_usd=cast("float | None", _sub(self.cost_usd, other.cost_usd)),
+                tool_invocations=cast(
+                    "int | None", _sub(self.tool_invocations, other.tool_invocations)
+                ),
+                iterations=cast("int | None", _sub(self.iterations, other.iterations)),
+                per_tool=per_tool,
+            )
 
     def __le__(self, other: ResourceVector) -> bool:
         scalars_ok = (
@@ -153,22 +160,26 @@ class ResourceVector:
 
     @classmethod
     def from_usage(cls, usage: ResourceUsage) -> ResourceVector:
-        return cls(
-            tokens=usage.tokens,
-            cost_usd=usage.cost_usd,
-            tool_invocations=usage.tool_invocations,
-            iterations=usage.iterations,
-            per_tool=dict(usage.tool_usage_by_name),
-        )
+        # A monitor's totals are sums of checked inputs: arithmetic results.
+        with _arithmetic_result():
+            return cls(
+                tokens=usage.tokens,
+                cost_usd=usage.cost_usd,
+                tool_invocations=usage.tool_invocations,
+                iterations=usage.iterations,
+                per_tool=dict(usage.tool_usage_by_name),
+            )
 
     def to_constraints(self) -> ResourceConstraints:
-        return ResourceConstraints(
-            tokens=self.tokens,
-            cost_usd=self.cost_usd,
-            tool_invocations=self.tool_invocations,
-            iterations=self.iterations,
-            per_tool_limits=dict(self.per_tool),
-        )
+        # Called on flows (sums of checked allocations): arithmetic results.
+        with _arithmetic_result():
+            return ResourceConstraints(
+                tokens=self.tokens,
+                cost_usd=self.cost_usd,
+                tool_invocations=self.tool_invocations,
+                iterations=self.iterations,
+                per_tool_limits=dict(self.per_tool),
+            )
 
 
 # The cost zero is the int 0, not 0.0: it is the additive identity every flow sum

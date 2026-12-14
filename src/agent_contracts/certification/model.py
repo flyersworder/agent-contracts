@@ -8,6 +8,8 @@ rejected), and every float is finite.
 from __future__ import annotations
 
 import math
+import numbers
+import operator
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -83,15 +85,44 @@ def _check_count(value: object, name: str) -> None:
         raise ValueError(f"{name} must be a non-negative int, got {value!r}")
 
 
+def _plain_number(value: object) -> object:
+    """A numpy (or other) scalar as the plain int or float it equals; else unchanged.
+
+    An int or a float (a float subclass such as ``np.float64`` included) passes
+    through as is. A numpy int becomes its ``int`` (``operator.index``), and a
+    non-rational real whose ``float()`` round trip loses nothing (``np.float32``)
+    becomes that float. Anything else (bool, ``Decimal``, ``Fraction``, ``str``)
+    is returned unchanged for the checks to refuse.
+    """
+    if isinstance(value, (bool, int, float)):
+        return value
+    if isinstance(value, numbers.Integral):
+        return operator.index(value)
+    if isinstance(value, numbers.Real) and not isinstance(value, numbers.Rational):
+        as_float = float(value)
+        if as_float == value or math.isnan(as_float):
+            return as_float
+    return value
+
+
 def _check_float(value: object, name: str) -> None:
+    """Finite and non-negative; the message names the field, never the value."""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise ValueError(f"{name} must be a finite non-negative number, got {value!r}")
+        raise ValueError(f"{name} must be a finite non-negative number, got {type(value).__name__}")
     try:
         ok = math.isfinite(value) and value >= 0
-    except OverflowError:  # an int beyond float range: never echo it
-        raise ValueError(f"{name} must be a finite non-negative number") from None
+    except OverflowError:  # an int beyond float range
+        ok = False
     if not ok:
-        raise ValueError(f"{name} must be a finite non-negative number, got {value!r}")
+        raise ValueError(f"{name} must be a finite non-negative number")
+
+
+def _binary64_value(value: object, name: str) -> object:
+    """A cost or time value: plain, exactly binary64 (bound first), then the sign."""
+    value = _plain_number(value)
+    _require_binary64(value, name)
+    _check_float(value, name)
+    return value
 
 
 def as_count(value: object, *, field: str) -> int | None:
@@ -141,6 +172,7 @@ class Limit:
         if self.bound is Bound.FINITE:
             if self.value is None:
                 raise ValueError("a FINITE limit needs a value")
+            _set(self, "value", _plain_number(self.value))
             _check_float(self.value, "limit value")
         elif self.value is not None:
             raise ValueError(f"a {self.bound.value} limit must not carry a value")
@@ -234,11 +266,9 @@ class Consumption:
         # Cost and time: exactly representable as binary64 (checked first, so a
         # huge int is named by its bound, never echoed).
         if self.cost_usd is not None:
-            _require_binary64(self.cost_usd, "cost_usd")
-            _check_float(self.cost_usd, "cost_usd")
+            _set(self, "cost_usd", _binary64_value(self.cost_usd, "cost_usd"))
         if self.elapsed_s is not None:
-            _require_binary64(self.elapsed_s, "elapsed_s")
-            _check_float(self.elapsed_s, "elapsed_s")
+            _set(self, "elapsed_s", _binary64_value(self.elapsed_s, "elapsed_s"))
         coverage = Coverage(self.per_tool_coverage)
         for tool, n in self.per_tool.items():
             if not tool or tool.startswith(_TOOL_PREFIX):
@@ -314,8 +344,7 @@ def _check_allocation(values: object, where: str) -> dict[str, int | float]:
         if is_count(key):
             _check_count(value, f"{where}[{key!r}]")
         else:
-            _require_binary64(value, f"{where}[{key!r}]")
-            _check_float(value, f"{where}[{key!r}]")
+            value = _binary64_value(value, f"{where}[{key!r}]")
         out[key] = value
     return out
 
@@ -495,8 +524,11 @@ class IngestionResult:
     notes: tuple[str, ...] = ()  # informational; never affects verdicts or coverage
 
     def __post_init__(self) -> None:
-        _require_binary64(self.recommended_time_tolerance_s, "recommended_time_tolerance_s")
-        _check_float(self.recommended_time_tolerance_s, "recommended_time_tolerance_s")
+        _set(
+            self,
+            "recommended_time_tolerance_s",
+            _binary64_value(self.recommended_time_tolerance_s, "recommended_time_tolerance_s"),
+        )
         for name, n in self.source_counts.items():
             _check_count(n, f"source_counts[{name!r}]")
         _set(self, "records", tuple(self.records))

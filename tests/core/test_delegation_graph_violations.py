@@ -382,6 +382,7 @@ def test_representable_int_cost_excess_is_attributed():
 # ------------------------------------------------- spend certification fix wave 4
 # Item 4 (RR3-N1): exact decisions, plain public values, non-finite as before.
 
+import contextlib as _contextlib  # noqa: E402
 import json as _json  # noqa: E402
 import math as _math  # noqa: E402
 from fractions import Fraction as _Fraction  # noqa: E402
@@ -478,15 +479,18 @@ def test_unrepresentable_allocation_is_rejected() -> None:
     g.allocate("root", "a", cost_usd=2**53)  # the bound itself is representable
 
 
-def test_unrepresentable_spend_is_rejected_when_read() -> None:
-    """RR4 release probe: a monitor holding an int cost above 2**53 cannot be judged."""
+def test_unrepresentable_spend_is_rejected_when_recorded() -> None:
+    """RR4 release probe: an int cost above 2**53 is refused as it is recorded.
+
+    Fix wave 7: the rule checks INPUTS; the monitor's accumulated total is an
+    arithmetic result and is never re-checked when the graph reads it.
+    """
     g = _Graph(_root(cost_usd=2**53))
     g.seal()
     usage = g.monitor_for("root").usage
     usage.cost_usd = 0
-    usage.add_cost(2**53 + 4)
     with _pytest.raises(ValueError, match=r"cost_usd .*2\*\*53"):
-        g.violations()
+        usage.add_cost(2**53 + 4)
 
 
 @_pytest.mark.parametrize("field", ["cost_usd", "compute_seconds"])
@@ -553,3 +557,114 @@ def test_numpy_float_operands_behave_like_floats() -> None:
     assert g2.residual("root").cost_usd == -0.25
     [v2] = g2.violations()
     assert (v2.dimension, v2.deficit) == ("cost_usd", 0.25)
+
+
+# ---------------------------------------------------------------- fix wave 7
+# The binary64 rule validates INPUTS only. Sums and differences of representable
+# inputs are arithmetic results: they may exceed 2**53 and must never raise the
+# input rule's ValueError, so core behaves as at 418714d on representable inputs.
+
+_B = 2**53
+
+
+def _raises_only_flow_error(action: object) -> None:
+    """The action either succeeds or raises FlowConservationError, never ValueError."""
+    with _contextlib.suppress(_FlowError):
+        action()  # type: ignore[operator]
+
+
+def test_over_allocation_by_one_never_raises_the_input_rule() -> None:
+    """rr5 probe_core_intsum: grant int 2**53, edges 2**53 then 1."""
+    g = _Graph(_root(cost_usd=_B))
+    g.add_node("a")
+    g.add_node("b")
+    g.allocate("root", "a", cost_usd=_B)
+    _raises_only_flow_error(lambda: g.allocate("root", "b", cost_usd=1))
+
+
+def test_root_spend_plus_out_flow_past_2_53_is_judged_not_rejected() -> None:
+    """rr5 probe_core_intsum: root consumes int 2**53 and delegates 1."""
+    g = _Graph(_root(cost_usd=_B))
+    g.add_node("a")
+    g.allocate("root", "a", cost_usd=1)
+    g.seal()
+    g.monitor_for("root").usage.add_api_call(cost=_B)
+    _raises_only_flow_error(g.verify)
+    for v in g.violations():
+        assert v.node_id == "root"
+
+
+def test_int_edges_summing_to_a_float_grant_are_accepted() -> None:
+    """rr5: a float grant of 2**54 split into two int edges of 2**53."""
+    g = _Graph(_root(cost_usd=2.0**54))
+    for n in ("a", "b", "c"):
+        g.add_node(n)
+    g.allocate("root", "a", cost_usd=_B)
+    g.allocate("root", "b", cost_usd=_B)
+    g.allocate("a", "c", cost_usd=_B)
+    g.allocate("b", "c", cost_usd=_B)  # fan-in: c's in-flow is the int 2**54
+    g.seal()
+    assert g.out_flow("root").cost_usd == 2**54
+    assert g.in_flow("c").cost_usd == 2**54
+    g.monitor_for("c").usage.add_cost(_B)
+    g.monitor_for("c").usage.add_cost(_B)  # an accumulated total of 2**54
+    g.verify()
+    assert g.violations() == []
+
+
+def test_vector_arithmetic_results_bypass_the_input_rule() -> None:
+    from agent_contracts.core.monitor import ResourceUsage
+    from agent_contracts.core.resource_vector import ResourceVector
+
+    total = ResourceVector(cost_usd=_B) + ResourceVector(cost_usd=_B)
+    assert total.cost_usd == 2**54
+    assert (ResourceVector(cost_usd=-_B) - ResourceVector(cost_usd=_B)).cost_usd == -(2**54)
+    assert total.to_constraints().cost_usd == 2**54
+    usage = ResourceUsage(cost_usd=_B)
+    usage.add_cost(_B)
+    assert ResourceVector.from_usage(usage).cost_usd == 2**54
+    with _pytest.raises(ValueError, match=r"cost_usd .*2\*\*53"):
+        ResourceVector(cost_usd=2**54)  # a direct construction is an input
+
+
+@_pytest.mark.parametrize(
+    "call",
+    [
+        lambda u: u.add_cost(_B + 1),
+        lambda u: u.add_api_call(cost=_B + 1),
+        lambda u: u.add_compute_time(_B + 1),
+        lambda u: u.add_cost(10**400),
+        lambda u: u.add_cost(-(_B + 1)),
+    ],
+    ids=["add_cost", "add_api_call", "add_compute_time", "add_cost_10**400", "add_cost_negative"],
+)
+def test_usage_inputs_follow_the_binary64_rule(call: object) -> None:
+    from agent_contracts.core.monitor import ResourceUsage
+
+    usage = ResourceUsage()
+    with _pytest.raises(ValueError, match=r"2\*\*53") as info:
+        call(usage)  # type: ignore[operator]
+    assert str(_B + 1) not in str(info.value) and str(10**400) not in str(info.value)
+    assert usage.cost_usd == 0.0 and usage.compute_seconds == 0.0
+
+
+@_pytest.mark.parametrize("field", ["cost_usd", "compute_seconds"])
+def test_usage_constructor_follows_the_binary64_rule(field: str) -> None:
+    from agent_contracts.core.monitor import ResourceUsage
+
+    assert getattr(ResourceUsage(**{field: _B}), field) == _B
+    with _pytest.raises(ValueError, match=field + r" .*2\*\*53"):
+        ResourceUsage(**{field: _B + 1})
+
+
+@_pytest.mark.parametrize("value", [-(_B + 1), -(10**400)], ids=["-(2**53+1)", "-10**400"])
+def test_constraints_check_the_bound_before_the_sign_and_never_echo(value: int) -> None:
+    with _pytest.raises(ValueError, match=r"cost_usd .*2\*\*53") as info:
+        _Resources(cost_usd=value)
+    assert str(abs(value)) not in str(info.value)
+
+
+def test_constraints_negativity_message_never_echoes_the_value() -> None:
+    with _pytest.raises(ValueError, match="tokens must be non-negative") as info:
+        _Resources(tokens=-123456789)
+    assert "123456789" not in str(info.value)

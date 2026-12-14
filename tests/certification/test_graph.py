@@ -1600,3 +1600,104 @@ def test_run_boundary_float_sum_is_exact() -> None:
     assert cert.verdict is Verdict.VIOLATED
     [ex] = [e for e in cert.excesses if e.scope == "run"]
     assert ex.excess == 1.0
+
+
+# ---------------------------------------------------------------- fix wave 7
+# The binary64 rule validates inputs only: a record the loader accepts never
+# makes certification raise, whatever its representable values sum to.
+
+_B = 2**53
+_FIN = Bound.FINITE
+
+
+def _verdict(rec: Any) -> tuple[str, list[tuple[str, str, Any, Any]]]:
+    cert = certify_run(rec)
+    return (
+        cert.verdict.value,
+        [(e.node, e.dimension, e.used, e.excess) for e in cert.excesses],
+    )
+
+
+def test_root_spend_plus_out_flow_past_2_53_is_violated_by_one() -> None:
+    """rr5 probe_x3_any: grant int 2**53, root consumes int 2**53, edge root->a int 1."""
+    rec = graph_record(
+        nodes=("a",),
+        grant=grant_with(cost_usd=Limit(bound=_FIN, value=_B)),
+        edges=((ROOT, "a", alloc(cost_usd=1)),),
+        consumption={ROOT: spent(cost_usd=_B), "a": spent(cost_usd=0)},
+        total=Consumption(cost_usd=_B, elapsed_s=100.0),
+    )
+    assert _verdict(rec) == ("violated", [(ROOT, "cost_usd", _B, 1)])
+
+
+def test_int_edges_summing_to_a_float_grant_certify() -> None:
+    """rr5 probe_x3_any X1: a float grant of 2**54 split into two int edges of 2**53."""
+    rec = graph_record(
+        nodes=("a", "b"),
+        grant=grant_with(cost_usd=Limit(bound=_FIN, value=2.0**54)),
+        edges=((ROOT, "a", alloc(cost_usd=_B)), (ROOT, "b", alloc(cost_usd=_B))),
+        consumption={ROOT: spent(), "a": spent(cost_usd=1.0), "b": spent(cost_usd=1.0)},
+        total=Consumption(cost_usd=2.0, elapsed_s=100.0),
+    )
+    assert _verdict(rec) == ("certified", [])
+
+
+_GRANTS = (_B, 2.0**53, 2.0**54, 1.0)
+_SPENDS = (0, 1, _B - 1, _B, 2.0, 2.0**53)
+_EDGE_SETS: tuple[tuple[tuple[str, str, Any], ...], ...] = (
+    ((ROOT, "a", 1),),
+    ((ROOT, "a", _B),),
+    ((ROOT, "a", _B), (ROOT, "b", _B)),
+    ((ROOT, "a", _B), (ROOT, "b", 1)),
+    ((ROOT, "a", 2.0**53), ("a", "b", _B - 1), ("a", "b2", 2.0)),
+    ((ROOT, "a", _B), (ROOT, "b", _B), ("a", "c", _B), ("b", "c", _B)),
+)
+
+
+def _edge_record(grant: Any, edges: Any, root: Any, leaf: Any, floor: bool) -> Any:
+    nodes = tuple(sorted({t for _, t, _ in edges}))
+    leaf_node = nodes[-1]
+    lower = frozenset({"cost_usd"}) if floor else frozenset()
+    consumption = {
+        ROOT: spent(cost_usd=root),
+        **{n: spent() for n in nodes},
+        leaf_node: spent(
+            cost_usd=leaf,
+            lower_bound=lower,
+            per_tool_coverage="partial" if floor else Coverage.EXHAUSTIVE,
+        ),
+    }
+    return graph_record(
+        nodes=nodes,
+        grant=grant_with(cost_usd=Limit(bound=_FIN, value=grant)),
+        edges=tuple(
+            (s, t, alloc(tokens=10, cost_usd=c, tool_invocations=1, iterations=1))
+            for s, t, c in edges
+        ),
+        consumption=consumption,
+        run_id=f"run-{grant!r}-{len(edges)}-{root!r}-{leaf!r}-{floor}",
+        task_id=f"t-{grant!r}-{edges!r}-{root!r}-{leaf!r}-{floor}",
+    )
+
+
+def test_certify_runs_never_raises_on_a_loadable_edge_record(tmp_path: Path) -> None:
+    """Property over 2**53 edge records: write, load, certify; nothing raises."""
+    import itertools
+
+    records = []
+    for grant, edges, root, leaf, floor in itertools.product(
+        _GRANTS, _EDGE_SETS, _SPENDS, _SPENDS, (False, True)
+    ):
+        try:
+            records.append(_edge_record(grant, edges, root, leaf, floor))
+        except ValueError:
+            continue  # not a loadable record: the loader would refuse it too
+    assert len(records) > 1000
+    path = tmp_path / "edges.jsonl"
+    write_records(path, records, adapter="test@1", adapter_version="1")
+    data = load_records(path)
+    assert len(data.records) == len(records)
+    report = certify_runs(data, CertificationConfig(attempt="last", missing="exclude"))
+    assert len(report.certificates) == len(records)
+    for rec in data.records:
+        certify_run(rec)  # and one at a time

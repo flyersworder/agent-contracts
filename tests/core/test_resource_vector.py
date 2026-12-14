@@ -233,3 +233,37 @@ def test_mixed_exact_helpers_are_gone():
 
     for name in ("_exact_add", "_exact_sub", "_is_mixed", "_display"):
         assert not hasattr(rv, name), name
+
+
+# ---------------------------------------------------------------- fix wave 7
+# The input rule's types: ints (numpy ints via operator.index) bounded to 2**53,
+# and floats (numpy floats included) whose float() round trip loses nothing.
+# Decimal, Fraction, str and bool are refused, naming the field.
+
+from decimal import Decimal  # noqa: E402
+from fractions import Fraction  # noqa: E402
+
+
+@pytest.mark.parametrize("bad", [Decimal("0.5"), Fraction(1, 3), Fraction(2, 1), "0.5", True])
+def test_non_binary64_types_are_rejected(bad):
+    with pytest.raises(ValueError, match="cost_usd") as info:
+        ResourceVector(cost_usd=bad)
+    assert repr(bad) not in str(info.value)
+    with pytest.raises(ValueError, match="cost_usd"):
+        ResourceConstraints(cost_usd=bad)
+    with pytest.raises(ValueError, match="compute_seconds"):
+        ResourceConstraints(compute_seconds=bad)
+
+
+def test_numpy_scalars_follow_the_rule():
+    np = pytest.importorskip("numpy")
+    assert ResourceVector(cost_usd=np.int64(5)).cost_usd == 5
+    assert ResourceVector(cost_usd=np.float32(0.5)).cost_usd == 0.5
+    assert ResourceVector(cost_usd=np.float64(0.1)).cost_usd == 0.1
+    with pytest.raises(ValueError, match=r"cost_usd .*2\*\*53") as info:
+        ResourceVector(cost_usd=np.int64(2**53 + 3))
+    assert str(2**53 + 3) not in str(info.value)
+    with pytest.raises(ValueError, match=r"cost_usd .*2\*\*53"):
+        ResourceConstraints(cost_usd=np.int64(2**53 + 3))
+    with pytest.raises(ValueError, match="cost_usd"):
+        ResourceVector(cost_usd=np.bool_(True))

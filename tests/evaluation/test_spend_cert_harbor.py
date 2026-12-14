@@ -864,3 +864,53 @@ def test_legacy_timeout_predicate_keeps_a_bool(tmp_path: Path) -> None:
     assert rec.provenance["exception_type"] == _unlisted("Weird-TimeoutError")
     assert rec.provenance["legacy_timed_out"] == "true"
     assert harbor.legacy(data)["sub-a"]["overran_unstopped"] == 0
+
+
+# ---------------------------------------------------------------- fix wave 7
+# Raw cost and timeout values a binary64 float cannot hold exactly become an
+# IngestionIssue on that dimension: never silent rounding, never a raw error.
+
+_B = 2**53
+
+
+@pytest.mark.parametrize("cost", [_B + 1, 10**400], ids=["2**53+1", "10**400"])
+def test_out_of_range_cost_is_an_issue(tmp_path: Path, cost: int) -> None:
+    write_trial(tmp_path, cost=cost)
+    data = load(tmp_path)
+    [rec] = data.records
+    assert rec.consumption.cost_usd is None
+    [issue] = [i for i in data.issues if "cost_usd" in i.dimensions]
+    assert issue.key == rec.key and str(cost) not in issue.message
+
+
+def test_representable_int_cost_is_kept(tmp_path: Path) -> None:
+    write_trial(tmp_path, cost=_B)
+    data = load(tmp_path)
+    assert data.records[0].consumption.cost_usd == float(_B)
+    assert not [i for i in data.issues if "cost_usd" in i.dimensions]
+
+
+@pytest.mark.parametrize(
+    ("where", "value"),
+    [
+        ("override", _B + 1),
+        ("override", 10**400),
+        ("multiplier", _B + 1),
+        ("base", _B + 1),
+    ],
+    ids=["override-2**53+1", "override-10**400", "multiplier-2**53+1", "base-2**53+1"],
+)
+def test_out_of_range_timeout_input_is_an_issue(tmp_path: Path, where: str, value: int) -> None:
+    if where == "override":
+        write_trial(tmp_path, agent_cfg={"override_timeout_sec": value})
+    elif where == "multiplier":
+        write_trial(tmp_path, cfg={"agent_timeout_multiplier": value})
+    else:
+        write_trial(tmp_path)
+    tmo = timeouts(alpha=value) if where == "base" else timeouts()
+    data = load(tmp_path, tmo)
+    [rec] = data.records
+    assert rec.grant.limits["time_s"].bound is Bound.UNKNOWN
+    [issue] = [i for i in data.issues if "time_s" in i.dimensions]
+    assert issue.key == rec.key and str(value) not in issue.message
+    certify_runs(data, cfg())  # and it certifies without raising

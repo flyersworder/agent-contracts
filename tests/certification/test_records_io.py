@@ -506,3 +506,50 @@ def test_loader_requires_representable_cost_and_time(
     with pytest.raises(IngestionError, match=r":2.*" + field + r".*2\*\*53") as info:
         load_with(2**53 + 1)
     assert str(2**53 + 1) not in str(info.value)
+
+
+# ---------------------------------------------------------------- fix wave 7
+# recommended_time_tolerance_s: checked when written and when read; never
+# silently rounded, never negative, never a raw OverflowError.
+
+
+@pytest.mark.parametrize(
+    "value",
+    [2**53 + 1, 10**400, -1, -(10**400), float("nan"), "1"],
+    ids=["2**53+1", "10**400", "-1", "-10**400", "nan", "str"],
+)
+def test_write_records_validates_the_tolerance(tmp_path: Path, value: object) -> None:
+    with pytest.raises(ValueError) as info:
+        write_records(
+            tmp_path / "x.jsonl",
+            [make_record()],
+            adapter="test@1",
+            adapter_version="1",
+            recommended_time_tolerance_s=value,  # type: ignore[arg-type]
+        )
+    assert "recommended_time_tolerance_s" in str(info.value)
+    assert not (tmp_path / "x.jsonl").exists()
+
+
+def test_write_records_keeps_a_representable_tolerance(tmp_path: Path) -> None:
+    path = tmp_path / "x.jsonl"
+    write_records(
+        path,
+        [make_record()],
+        adapter="test@1",
+        adapter_version="1",
+        recommended_time_tolerance_s=2**53,
+    )
+    assert load_records(path).recommended_time_tolerance_s == 2.0**53
+
+
+@pytest.mark.parametrize("value", [2**53 + 1, 10**400, -1], ids=["2**53+1", "10**400", "-1"])
+def test_loader_header_validates_the_tolerance(tmp_path: Path, value: int) -> None:
+    path = _write(tmp_path, [make_record()])
+    lines = _lines(path)
+    lines[0]["recommended_time_tolerance_s"] = value
+    _rewrite(path, lines)
+    with pytest.raises(IngestionError, match="tolerance") as info:
+        load_records(path)
+    if abs(value) > 1:
+        assert str(abs(value)) not in str(info.value)

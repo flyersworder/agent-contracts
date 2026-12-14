@@ -64,33 +64,40 @@ status unknown > stopped late. The label informs; it never excuses.
   timestamps make time unverifiable. `time_tolerance_s` is the only tolerance
   (default 0; the Harbor adapter recommends 60 s). Counts are compared exactly,
   int against int, cost with a fixed 1e-9 epsilon.
-- **Cost and time values are exactly representable as binary64.** Every cost
-  and time value (`cost_usd`, `elapsed_s`, the `cost_usd` and `time_s`
+- **Cost and time inputs are exactly representable as binary64.** Every cost
+  and time input (`cost_usd`, `elapsed_s`, the `cost_usd` and `time_s`
   limits, edge allocations and `node_limits` on cost, the time tolerances) is
-  a float or an int with `abs(value) <= 2**53`; anything else is rejected at
-  input with a `ValueError` (`IngestionError` from the loader) that names the
-  field and the bound, never the value. At or below 2**53 an int converts to a
-  float exactly, so cost arithmetic is ordinary float arithmetic, governed by
-  the epsilon as for all-float inputs. Counts (`tokens`, `tool_invocations`,
-  `iterations`, `tool:<name>`) are unbounded ints and never pass through float.
-  Three checks still decide exactly: the run-boundary sum (below), a floor
-  plus its node's out-flow against the node's cap, and the time comparison
-  when an int takes part. A comparison of two floats keeps the float path.
+  a float or an int with `abs(value) <= 2**53` (numpy ints and floats
+  included); anything else, `Decimal`, `Fraction`, `str` and `bool` among
+  them, is rejected at input with a `ValueError` (`IngestionError` from the
+  loader) that names the field, and the bound where it applies, never the
+  value. The rule checks inputs only: a sum of representable inputs may
+  exceed 2**53 and is never rejected, so a record the loader accepts never
+  makes certification raise. At or below 2**53 an int converts to a float
+  exactly, so cost arithmetic is ordinary float arithmetic, governed by the
+  epsilon as for all-float inputs. Counts (`tokens`, `tool_invocations`,
+  `iterations`, `tool:<name>`) are unbounded ints and never pass through
+  float. Every reported figure is a plain number, a float when a float took
+  part and an int otherwise; a figure beyond float range is the int
+  truncated toward zero, never an error. An excess is computed only once a
+  violation is decided.
 - **Core precision scope.** `DelegationGraph` conservation and every
   node-level cost decision it makes (in-flow and out-flow as sums of edges,
   `used + allocated`, `consumed + out_flow`) use IEEE-754 double arithmetic
   plus the absolute 1e-9 epsilon. A sum of k cost terms can round by up to
-  about `(k - 1) * 2**-53` times the sum of their magnitudes, so an
-  overspend smaller than that rounding can go undetected at node level. At a
-  node total of $1,000,000 over five terms the bound is about 4.4e-10, under
-  the epsilon; at $10,000 it is about 4.4e-12. Certification's run-boundary
-  sum, the floor-plus-out-flow addition and the time comparison are exact,
-  so spend beyond the root grant is caught at the run boundary whatever the
-  node-level rounding; the in-flow and out-flow a node is judged with are
-  still core's sums. Every reported figure is a plain number, a float when a float
-  took part and an int otherwise; a figure beyond float range is the int
-  truncated toward zero, never an error. An excess is computed only once a
-  violation is decided.
+  about `(k - 1) * 2**-53` times the sum of their magnitudes. A node
+  decision compares two such rounded sums (consumption plus out-flow, against
+  the in-flow) with `limit + epsilon`, so its slack is up to the two sums'
+  bounds combined on top of the epsilon: about 9e-10 at $1,000,000 with five
+  terms per side, roughly the size of the epsilon itself, and about 9e-12 at
+  $10,000. An overspend within that slack can go undetected at node level.
+  Certification decides more strictly on its own checks. The run boundary's
+  sums are exact for all operands, so spend beyond the root grant is caught
+  there whatever the node-level rounding. The floor check (a floor plus its
+  node's out-flow against the node's cap) and the time comparison are exact
+  when an int takes part; with all-float operands they follow float
+  semantics, with the epsilon on cost and the time tolerance on time. The
+  in-flow and out-flow a node is judged with are still core's sums.
 - **The run boundary.** In a graph every finite conserved dimension of the
   root grant is also judged once for the whole run, against the stronger of
   two lower bounds on the run's spend: the recorded run total, and the sum of
@@ -237,6 +244,11 @@ beside each adapter's tested-range constants:
 Harbor's `legacy_timed_out` is computed from the raw exception string before
 it is mapped. A lone surrogate (JSON `"\ud800"`) is hashed with
 `surrogatepass`, never raised.
+
+A raw Harbor cost or timeout input that is an int beyond 2**53 is never
+converted to a float: the trial's cost is not recorded (or its time grant is
+`unknown`) and an issue on `cost_usd` (or `time_s`) says why. The raw value
+stays in the derivation inputs, so `legacy()` still sees what the pilot saw.
 
 Identity fields (task ids, arms, run ids, models, trial paths) are copied
 verbatim: they are the join key, and must round-trip, stay auditable against

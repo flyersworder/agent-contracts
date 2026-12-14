@@ -48,10 +48,12 @@ from agent_contracts.certification.model import (
     RunRecord,
     Stop,
     StopStatus,
+    _binary64_value,
     as_count,
     is_count,
     is_dimension,
 )
+from agent_contracts.core.contract import BINARY64_EXACT_INT_BOUND
 
 RECORD_FORMAT = "agent-contracts/run-records"
 RECORD_FORMAT_VERSION = "1"
@@ -469,7 +471,15 @@ def write_records(
     recommended_time_tolerance_s: float = 0.0,
     notes: Sequence[str] = (),
 ) -> None:
-    """Write ``records`` and ``issues`` as a header plus one JSON object per line."""
+    """Write ``records`` and ``issues`` as a header plus one JSON object per line.
+
+    Raises ``ValueError`` (naming the field, never the value) when
+    ``recommended_time_tolerance_s`` is not a finite, non-negative, exactly
+    binary64-representable number: it is never silently rounded.
+    """
+    recommended_time_tolerance_s = float(
+        _binary64_value(recommended_time_tolerance_s, "recommended_time_tolerance_s")  # type: ignore[arg-type]
+    )
     lines = [
         _dumps(
             {
@@ -520,6 +530,9 @@ def _header(obj: Mapping[str, object], where: str) -> tuple[str, str, float, tup
     if obj["version"] != RECORD_FORMAT_VERSION:
         _fail(where, f"unsupported format version (expected {RECORD_FORMAT_VERSION!r})")
     tolerance = _num(obj.get("recommended_time_tolerance_s", 0.0), f"{where}.tolerance")
+    if isinstance(tolerance, int) and abs(tolerance) > BINARY64_EXACT_INT_BOUND:
+        # float() would round it silently: refuse, naming the bound, never the value.
+        _fail(f"{where}.tolerance", "must be exactly representable as a binary64 float")
     if tolerance < 0:
         _fail(f"{where}.tolerance", "must be non-negative")
     return (

@@ -398,3 +398,56 @@ def test_huge_cost_limit_never_echoes_its_value() -> None:
     with pytest.raises(ValueError) as info:
         make_grant(cost_usd=10**400)
     assert str(10**400) not in str(info.value)
+
+
+# ---------------------------------------------------------------- fix wave 7
+# Types and echoes: numpy scalars are accepted (and stored as plain numbers),
+# Decimal, Fraction, str and bool are refused naming the field, and the bound is
+# checked before the sign so no message echoes a value.
+
+from decimal import Decimal  # noqa: E402
+from fractions import Fraction  # noqa: E402
+
+
+@pytest.mark.parametrize("bad", [Decimal("0.5"), Fraction(1, 3), "0.5", True])
+@pytest.mark.parametrize("field", ["cost_usd", "elapsed_s"])
+def test_consumption_refuses_non_binary64_types(field: str, bad: object) -> None:
+    with pytest.raises(ValueError, match=field):
+        Consumption(**{field: bad})
+
+
+def test_numpy_scalars_are_accepted_as_plain_numbers() -> None:
+    np = pytest.importorskip("numpy")
+    c = Consumption(cost_usd=np.int64(5), elapsed_s=np.float32(0.5))
+    assert c.cost_usd == 5 and type(c.cost_usd) is int
+    assert c.elapsed_s == 0.5 and type(c.elapsed_s) is float
+    assert make_grant(cost_usd=np.int64(7)).limits["cost_usd"].value == 7
+    assert type(make_grant(cost_usd=np.int64(7)).limits["cost_usd"].value) is int
+    with pytest.raises(ValueError, match=r"cost_usd.*2\*\*53") as info:
+        Consumption(cost_usd=np.int64(2**53 + 3))
+    assert str(2**53 + 3) not in str(info.value)
+    with pytest.raises(ValueError, match=r"cost_usd.*2\*\*53"):
+        make_grant(cost_usd=np.int64(2**53 + 3))
+
+
+@pytest.mark.parametrize("value", [-(2**53 + 1), -(10**400)], ids=["-(2**53+1)", "-10**400"])
+def test_negative_huge_values_are_named_by_the_bound_never_echoed(value: int) -> None:
+    with pytest.raises(ValueError, match=r"cost_usd.*2\*\*53") as info:
+        Consumption(cost_usd=value)
+    assert str(abs(value)) not in str(info.value)
+    # A Limit does not know its dimension (counts are unbounded), so its own
+    # sign check speaks first; it too names the field, never the value.
+    with pytest.raises(ValueError, match="limit value") as info:
+        make_grant(cost_usd=value)
+    assert str(abs(value)) not in str(info.value)
+
+
+@pytest.mark.parametrize(
+    "value",
+    [-(2**53 + 1), -(10**400), -123456789, -0.25],
+    ids=["-(2**53+1)", "-10**400", "-123456789", "-0.25"],
+)
+def test_limit_negativity_never_echoes_the_value(value: object) -> None:
+    with pytest.raises(ValueError, match="non-negative") as info:
+        Limit(bound=Bound.FINITE, value=value)  # type: ignore[arg-type]
+    assert str(value).lstrip("-") not in str(info.value)

@@ -62,6 +62,7 @@ from agent_contracts.certification import (
     StopStatus,
     as_count,
 )
+from agent_contracts.core.contract import BINARY64_EXACT_INT_BOUND
 from evaluation.spend_certification.adapters._fields import FieldCheck
 
 if TYPE_CHECKING:
@@ -165,13 +166,31 @@ def _number(value: Any, name: str, *, allow_none: bool = True) -> float | None:
     return value
 
 
-def _cost(value: Any) -> float | None:
-    """Reported cost; non-positive means not recorded, as in the pilot."""
+def _out_of_range(value: Any) -> bool:
+    """An int a binary64 float cannot hold exactly: ``float()`` would round it."""
+    return (
+        isinstance(value, int)
+        and not isinstance(value, bool)
+        and abs(value) > BINARY64_EXACT_INT_BOUND
+    )
+
+
+_NOT_BINARY64 = "is an int beyond 2**53, not exactly representable as a binary64 float"
+
+
+def _cost(value: Any) -> tuple[float | None, str | None]:
+    """(reported cost, problem); non-positive means not recorded, as in the pilot.
+
+    An int beyond 2**53 is never rounded: the cost is not recorded and the
+    problem becomes an issue on ``cost_usd``.
+    """
     if value is None:
-        return None
+        return None, None
+    if _out_of_range(value):
+        return None, f"cost_usd {_NOT_BINARY64}"
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
         raise IngestionError("cost_usd: not a finite number")
-    return float(value) if value > 0 else None
+    return (float(value) if value > 0 else None), None
 
 
 def _timeouts_by_key(timeouts: Mapping[str, Any]) -> tuple[str, dict[str, float]]:
@@ -263,11 +282,33 @@ def _grant(base: float, inputs: dict[str, Any], commit: str, version: str) -> Gr
     )
 
 
+def _unknown_time(inputs: dict[str, Any], base: Any, commit: str, version: str) -> Grant:
+    """The grant when a raw timeout input is out of range: time is unknown, not rounded."""
+    return Grant(
+        limits={
+            **{d: Limit(bound=Bound.UNBOUNDED) for d in _UNBOUNDED},
+            "time_s": Limit(bound=Bound.UNKNOWN),
+        },
+        phase={"time_s": "agent"},
+        derivation=Derivation(
+            adapter="harbor",
+            formula=_FORMULA,
+            inputs={**inputs, "base": base},
+            harness_version=version,
+            benchmark_revision=commit,
+        ),
+    )
+
+
 def _standard(base: float, commit: str, version: str) -> Grant:
     return Grant(
         limits={
             **{d: Limit(bound=Bound.UNBOUNDED) for d in _UNBOUNDED},
-            "time_s": Limit(bound=Bound.FINITE, value=base),
+            "time_s": (
+                Limit(bound=Bound.UNKNOWN)
+                if _out_of_range(base)
+                else Limit(bound=Bound.FINITE, value=base)
+            ),
         },
         phase={"time_s": "agent"},
         derivation=Derivation(
@@ -359,17 +400,28 @@ def load(
         version_seen.add(version)
 
         wl = _whitelist(r.get("config"))
-        inputs = {name: _number(value, name) for name, value in wl.items()}
+        # A raw timeout input a binary64 float cannot hold is kept verbatim in
+        # the derivation (legacy() reads it) but never converted: time is
+        # unknown on this trial and an issue says why.
+        wide = [name for name, value in wl.items() if _out_of_range(value)]
+        if _out_of_range(base):
+            wide.append("agent_timeout_sec")
+        inputs = {
+            name: value if name in wide else _number(value, name) for name, value in wl.items()
+        }
         if inputs["timeout_multiplier"] is None:
             inputs["timeout_multiplier"] = 1.0
-        grant = _grant(base, inputs, commit, version)
+        if wide:
+            grant = _unknown_time(inputs, base, commit, version)
+        else:
+            grant = _grant(base, inputs, commit, version)
 
         ar = r.get("agent_result")
         ar = ar if isinstance(ar, dict) else {}
         n_in = as_count(ar.get("n_input_tokens"), field="n_input_tokens")
         n_out = as_count(ar.get("n_output_tokens"), field="n_output_tokens")
         tokens = n_in + n_out if n_in is not None and n_out is not None and n_out > 0 else None
-        cost = _cost(ar.get("cost_usd"))
+        cost, cost_problem = _cost(ar.get("cost_usd"))
         elapsed, problem = _elapsed(r.get("agent_execution"))
 
         exc = r.get("exception_info")
@@ -403,6 +455,24 @@ def load(
             source=source,
         )
         records.append(record)
+        if wide:
+            issues.append(
+                IngestionIssue(
+                    source=source,
+                    message=f"timeout input(s) {', '.join(sorted(wide))} {_NOT_BINARY64}",
+                    key=key,
+                    dimensions=frozenset({"time_s"}),
+                )
+            )
+        if cost_problem:
+            issues.append(
+                IngestionIssue(
+                    source=source,
+                    message=cost_problem,
+                    key=key,
+                    dimensions=frozenset({"cost_usd"}),
+                )
+            )
         if problem:
             issues.append(
                 IngestionIssue(
