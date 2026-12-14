@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, cast
 from agent_contracts.core.contract import (
     ResourceConstraints,
     _arithmetic_result,
-    _require_binary64_input,
+    _binary64_input,
 )
 
 if TYPE_CHECKING:
@@ -97,7 +97,7 @@ class ResourceVector:
         # A cost INPUT must be exactly representable as binary64: an int above
         # 2**53 would make the plain float arithmetic below round (see
         # contract.py). Arithmetic results are built under _arithmetic_result().
-        _require_binary64_input(self.cost_usd, "cost_usd")
+        object.__setattr__(self, "cost_usd", _binary64_input(self.cost_usd, "cost_usd"))
 
     def __add__(self, other: ResourceVector) -> ResourceVector:
         per_tool = dict(self.per_tool)

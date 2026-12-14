@@ -151,10 +151,25 @@ def _require_binary64(value: object, name: str) -> None:
     raise ValueError(f"{name} must be a float or an int, got {type(value).__name__}")
 
 
-def _require_binary64_input(value: object, name: str) -> None:
-    """``_require_binary64`` for a core constructor: skipped for arithmetic results."""
-    if not _ARITHMETIC_RESULT.get():
-        _require_binary64(value, name)
+def _binary64_input(value: Any, name: str) -> Any:
+    """Check a core cost or time input and return it as core should store it.
+
+    ``_require_binary64``, skipped for arithmetic results. A real that is
+    neither a ``float`` nor an int (``np.float32``, ``np.float16``) comes back as
+    the Python ``float`` it equals, so core arithmetic runs at binary64
+    precision; every other value comes back unchanged (``np.float64`` is a
+    ``float`` and keeps its type).
+    """
+    if _ARITHMETIC_RESULT.get():
+        return value
+    _require_binary64(value, name)
+    if (
+        value is not None
+        and not isinstance(value, (float, numbers.Integral))
+        and isinstance(value, numbers.Real)
+    ):
+        return float(value)
+    return value
 
 
 @dataclass(frozen=True)
@@ -247,8 +262,10 @@ class ResourceConstraints:
         """Validate resource constraints are non-negative and mode consistency."""
         # Cost and time must be exactly representable as binary64 (see above).
         # Checked before the sign, so a huge negative int is named by its bound.
-        _require_binary64_input(self.cost_usd, "cost_usd")
-        _require_binary64_input(self.compute_seconds, "compute_seconds")
+        object.__setattr__(self, "cost_usd", _binary64_input(self.cost_usd, "cost_usd"))
+        object.__setattr__(
+            self, "compute_seconds", _binary64_input(self.compute_seconds, "compute_seconds")
+        )
         # Validate numeric values. bool is a subclass of int, so reject it
         # explicitly — a boolean budget is a caller mistake, not a 0/1 budget.
         # The messages name the field, never the value.

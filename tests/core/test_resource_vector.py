@@ -267,3 +267,37 @@ def test_numpy_scalars_follow_the_rule():
         ResourceConstraints(cost_usd=np.int64(2**53 + 3))
     with pytest.raises(ValueError, match="cost_usd"):
         ResourceVector(cost_usd=np.bool_(True))
+
+
+def test_float32_inputs_become_plain_floats():
+    """#143: a float32 cost or time input is stored as a Python float."""
+    np = pytest.importorskip("numpy")
+    f32 = np.float32(0.1)
+    assert type(ResourceVector(cost_usd=f32).cost_usd) is float
+    c = ResourceConstraints(cost_usd=f32, compute_seconds=f32)
+    assert type(c.cost_usd) is float and type(c.compute_seconds) is float
+    u = ResourceUsage(cost_usd=f32, compute_seconds=f32)
+    assert type(u.cost_usd) is float and type(u.compute_seconds) is float
+    u = ResourceUsage()
+    u.add_cost(f32)
+    u.add_compute_time(f32)
+    u.add_api_call(cost=f32, tokens=1)
+    assert type(u.cost_usd) is float and type(u.compute_seconds) is float
+    assert u.cost_usd == 2 * float(f32)
+    # np.float64 is already a float and keeps its type (unchanged since 0.5.0)
+    assert type(ResourceVector(cost_usd=np.float64(0.1)).cost_usd) is np.float64
+
+
+def test_float32_over_allocation_is_rejected():
+    """#143: conservation runs at float64 precision for float32 inputs."""
+    np = pytest.importorskip("numpy")
+    from agent_contracts import Contract
+    from agent_contracts.core.delegation_graph import DelegationGraph, FlowConservationError
+
+    grant = np.float32(2.0**24)
+    g = DelegationGraph(Contract(id="r", name="R", resources=ResourceConstraints(cost_usd=grant)))
+    g.add_node("a")
+    g.add_node("b")
+    g.allocate(g.ROOT, "a", cost_usd=grant)
+    with pytest.raises(FlowConservationError):
+        g.allocate(g.ROOT, "b", cost_usd=np.float32(1.0))
