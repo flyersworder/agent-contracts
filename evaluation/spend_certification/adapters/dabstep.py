@@ -11,9 +11,11 @@ The applied grant is uniform per run: ``token_cap`` total tokens, ``request_limi
 iterations, ``MAX_TOOL_CALLS`` tool invocations (not recorded in the rows, taken from
 the harness source as the pilot does), unbounded cost, and no time grant.
 
-Executed tool calls are the ``tool-return`` parts of the trace. A results row's
-``tool_calls`` lists every call the model REQUESTED, including calls the harness
-refused at the cap, so it is recorded only as ``requested_tool_calls``.
+``tool_invocations`` means SUCCESSFUL tool calls, matching pydantic-ai's
+``tool_calls_limit``: the distinct call ids answered by a ``tool-return`` part (see
+``_read_trace`` for when that count is exact). A results row's ``tool_calls`` lists
+every call the model REQUESTED, including calls the harness refused at the cap, so
+it is recorded only as ``requested_tool_calls``.
 
 Security: results lines and traces can carry arbitrary text (prompts, tool arguments,
 answers). This module reads WHITELISTED fields by name, counts ``part_kind`` values,
@@ -96,7 +98,9 @@ _VOCABULARIES: dict[str, frozenset[str]] = {
     "reasoning_effort": REASONING_EFFORTS,
 }
 _TOOL_RETURN = "tool-return"
+_RETRY_PROMPT = "retry-prompt"
 _TOOL_CALL = "tool-call"
+_ANSWERS = (_TOOL_RETURN, _RETRY_PROMPT)
 
 
 class _TraceError(Exception):
@@ -106,13 +110,28 @@ class _TraceError(Exception):
 def _read_trace(path: Path) -> tuple[int, bool]:
     """(executed count, floor). Raises ``_TraceError`` with a content-free reason.
 
-    Calls and returns are matched by ``tool_call_id`` across the WHOLE trace.
-    The count is the number of distinct call ids with a ``tool-return``. It is
-    exact only when every call carries an id, every call id has a return, and
-    every return carries the id of exactly one call, once. Anything else (an
-    outstanding call in any message, including the last; a call or return
-    with no id; a duplicate return id; a return no call asked for; a repeated
-    call id) leaves executions unaccounted for, so the count is a floor.
+    ``tool_invocations`` counts SUCCESSFUL tool calls, as the grant does:
+    pydantic-ai's ``_usage_attribution.record_tool_call`` counts "one successful
+    tool call", and ``tool_calls_limit`` counts successful calls only. A call
+    answered by a ``retry-prompt`` (a ``ModelRetry`` or an argument-validation
+    failure) is answered but not counted.
+
+    Calls and answers are matched by ``tool_call_id`` across the WHOLE trace. The
+    count is the number of distinct call ids with a ``tool-return``. It is exact
+    only when every call and every answer (``tool-return`` or ``retry-prompt``)
+    carries a non-empty string id, no call id repeats, every answer id belongs to
+    a call, and every call is answered exactly once, by one part, with one
+    exception: unanswered calls are allowed when they ALL sit in the LAST message
+    and that message holds no answer part. That is the cap-tripped batch, which
+    never ran: pydantic-ai's ``_tool_execution`` checks ``tool_calls_limit``
+    against the PROJECTED usage before executing a batch, and the harness's
+    ``dce/agent.py`` ``_trim_dangling_tool_calls`` says "A cap trips mid-turn, so
+    the captured transcript usually ends with a ModelResponse carrying
+    ToolCallParts that never ran" (it treats both answer kinds as answers).
+    Anything else (an unanswered call in an earlier message; a final message
+    mixing answers with an unanswered call; a part with no id; a duplicate or
+    orphan answer; a repeated call id) leaves executions unaccounted for, so the
+    count is a floor.
     """
     try:
         with gzip.open(path, "rt", encoding="utf-8") as fh:
@@ -128,33 +147,46 @@ def _read_trace(path: Path) -> tuple[int, bool]:
     if not messages:
         raise _TraceError("trace has no messages")
     calls: Counter[str] = Counter()
-    returns: Counter[str] = Counter()
-    anonymous = False  # a call or return with no usable id
-    for msg in messages:
+    answers: Counter[str] = Counter()  # tool-return and retry-prompt parts by id
+    returned: set[str] = set()  # ids answered by a tool-return: successful calls
+    anonymous = False  # a call or answer with no usable id
+    last_calls: set[str] = set()  # call ids in the last message
+    last_answers = False  # whether the last message holds an answer part
+    for index, msg in enumerate(messages):
         parts = msg.get("parts") if isinstance(msg, dict) else None
         if not isinstance(parts, list):
             raise _TraceError("trace has a message without a parts list")
+        last = index == len(messages) - 1
         for part in parts:
             kind = part.get("part_kind") if isinstance(part, dict) else None
             if not isinstance(kind, str):
                 raise _TraceError("trace has a part without a string part_kind")
-            if kind not in (_TOOL_CALL, _TOOL_RETURN):
+            if kind != _TOOL_CALL and kind not in _ANSWERS:
                 continue
+            if last and kind in _ANSWERS:
+                last_answers = True
             call_id = part.get("tool_call_id")
             if not isinstance(call_id, str) or not call_id:
                 anonymous = True
             elif kind == _TOOL_CALL:
                 calls[call_id] += 1
+                if last:
+                    last_calls.add(call_id)
             else:
-                returns[call_id] += 1
-    matched = set(calls) & set(returns)
+                answers[call_id] += 1
+                if kind == _TOOL_RETURN:
+                    returned.add(call_id)
+    executed = len(set(calls) & returned)
+    unanswered = set(calls) - set(answers)
     exact = (
         not anonymous
-        and set(calls) == set(returns)
         and all(n == 1 for n in calls.values())
-        and all(n == 1 for n in returns.values())
+        and all(n == 1 for n in answers.values())
+        and set(answers) <= set(calls)
+        and unanswered <= last_calls
+        and not (unanswered and last_answers)
     )
-    return len(matched), not exact
+    return executed, not exact
 
 
 _SLUG = re.compile(r"[^A-Za-z0-9._-]+")

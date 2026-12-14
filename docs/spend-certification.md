@@ -166,8 +166,25 @@ pilots defined them:
 | Adapter | Reads | Tested range |
 |---|---|---|
 | `harbor` | Terminal-Bench submission directories and task timeouts; applied grant by Harbor's own formula including its Python truthiness; `time_tolerance_s` 60 | Terminal-Bench 2.0 at revision `69671fbaac6d67a7ef0dfec016cc38a64ef7a77c`; grant formula read from Harbor `trial.py` at `741a57db87a46a5258a175ae916433e727f9dcf4` |
-| `dabstep` | Results JSONL plus gzipped traces; executed calls are the distinct `tool_call_id`s with a `tool-return`, exact only when every call has an id and exactly one return and every return answers exactly one call (anything else, such as an outstanding call in any message, is a floor) | The four recorded model runs (`RUNS` in the adapter) |
+| `dabstep` | Results JSONL plus gzipped traces; `tool_invocations` is successful tool calls, the distinct `tool_call_id`s with a `tool-return` (see below) | The four recorded model runs (`RUNS` in the adapter) |
 | `chamber` | Archived fan-in cells; tokens charged per node; per-tool checks unverifiable because per-scout tool use is not recorded | The `lt` and `wt` chambers |
+
+**DABStep executed tool calls.** For DABStep, `tool_invocations` means
+SUCCESSFUL tool calls, matching pydantic-ai's `tool_calls_limit`
+(`_usage_attribution.record_tool_call` counts "one successful tool call"). A
+call answered by a `retry-prompt` part (a `ModelRetry` or an argument-validation
+failure) is answered but not counted. Calls and answers (`tool-return`,
+`retry-prompt`) are matched by `tool_call_id` across the whole trace. The count
+is exact only when every call and answer carries an id, no call id repeats,
+every answer belongs to a call, and every call is answered exactly once, with
+one exception. Unanswered calls are allowed when they all sit in the last
+message and that message holds no answer part: the batch that tripped the cap
+and never ran. pydantic-ai's `_tool_execution` checks `tool_calls_limit` against
+projected usage before it executes a batch, and the harness's
+`_trim_dangling_tool_calls` (`dce/agent.py`) documents the transcript ending
+"with a ModelResponse carrying ToolCallParts that never ran". Anything else,
+such as an unanswered call in an earlier message or a final message that mixes
+answers with an unanswered call, makes the count a floor.
 
 The metadata an adapter copies from its source is held to a controlled
 vocabulary, because a format check cannot tell a pasted credential from a
