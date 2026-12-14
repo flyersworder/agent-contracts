@@ -74,7 +74,10 @@ status unknown > stopped late. The label informs; it never excuses.
   past the root grant. An issue on a node's or the run's consumption of a
   dimension makes the run total unusable there and the node sum a floor; an
   issue about an allocation (an omitted edge value, a disagreeing node limit)
-  does not. The excess is reported at the root.
+  does not. The excess is reported at the root with `scope` `"run"` and
+  rendered as the run total ("run total cost_usd exceeds the root grant ..."),
+  never as the root's own value; a node excess has `scope` `"node"`, which the
+  canonical form and JSON omit.
 - **A run total that contradicts its node values is not resolved.** A mismatch
   between the run total and root-local plus node consumption is contradictory
   telemetry for that dimension, so every node's exact value on it is skipped
@@ -107,10 +110,12 @@ status unknown > stopped late. The label informs; it never excuses.
   never filtered by the scoring choice. C3 and C5 change only outcomes of
   cells the baseline already counted.
 - **The digest is an input identity**, not a type check. A report's digest
-  (`inputs_digest`) covers the canonical records and every issue the
-  certification used, unattributable ones included, so removing an issue
-  changes it; `records_digest` covers the records alone. A report is verified
-  by deterministic re-computation.
+  (`inputs_digest`) covers the canonical records, the input issues
+  (unattributable ones included) and the graph issues derived from the
+  records. Removing an input issue changes it, but restating a derived issue
+  as an input does not, since the derived one is covered either way;
+  `records_digest` covers the records alone. A report is verified by
+  deterministic re-computation.
 
 ## Comparison outputs
 
@@ -152,6 +157,27 @@ pilots defined them:
 | `harbor` | Terminal-Bench submission directories and task timeouts; applied grant by Harbor's own formula including its Python truthiness; `time_tolerance_s` 60 | Terminal-Bench 2.0 at revision `69671fbaac6d67a7ef0dfec016cc38a64ef7a77c`; grant formula read from Harbor `trial.py` at `741a57db87a46a5258a175ae916433e727f9dcf4` |
 | `dabstep` | Results JSONL plus gzipped traces; executed calls from `tool-return` parts | The four recorded model runs (`RUNS` in the adapter) |
 | `chamber` | Archived fan-in cells; tokens charged per node; per-tool checks unverifiable because per-scout tool use is not recorded | The `lt` and `wt` chambers |
+
+The metadata an adapter copies from its source is held to a controlled
+vocabulary, because a format check cannot tell a pasted credential from a
+value of the right shape. A value outside its vocabulary is recorded as
+`unlisted:` plus the first 12 hex digits of its SHA-256, with one note per
+field giving the count; distinct values stay distinct, so C6 still separates
+them, and none is reproduced anywhere. The vocabularies are module constants
+beside each adapter's tested-range constants:
+
+| Adapter | Field | Vocabulary |
+|---|---|---|
+| `harbor` | `exception_type` | `EXCEPTION_TYPES`: the classes in the real Terminal-Bench 2.0 trials (AgentSetupTimeoutError, AgentTimeoutError, EnvironmentStartTimeoutError, NonZeroAgentExitCodeError, RewardFileNotFoundError, VerifierTimeoutError, AttributeError, KeyError, NameError, OSError, RuntimeError) plus common Python builtins |
+| `harbor` | `harbor_version` | `HARBOR_VERSION_FORMAT`: 1-4 numeric parts of up to 4 ASCII digits, then at most one `a`/`b`/`rc`/`.dev`/`.post` suffix; the real trials record none |
+| `harbor` | benchmark `commit` | `COMMIT_FORMAT`: a full lowercase 40-hex SHA-1 |
+| `dabstep` | `provider_tag` | `PROVIDER_TAGS`: `baidu/fp8`, `bedrock-eu/eu.anthropic.claude-sonnet-5`, `openai`, `z-ai` |
+| `dabstep` | `quantization` | `QUANTIZATIONS`: `fp4`, `fp6`, `fp8`, `fp16`, `bf16`, `fp32`, `int4`, `int8`, `unknown` |
+| `dabstep` | `reasoning_effort` | `REASONING_EFFORTS`: `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max` |
+
+Harbor's `legacy_timed_out` is computed from the raw exception string before
+it is mapped. Identity fields (task ids, arms, run ids, models) are copied
+verbatim, because identity must round-trip.
 
 ## Reconciliation (recorded 2026-12-13)
 

@@ -14,6 +14,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
+from agent_contracts.certification.canonical import OMIT_IF_DEFAULT
 from agent_contracts.certification.model import (
     CONSERVED_SCALARS,
     Bound,
@@ -63,6 +64,10 @@ class Excess:
     tolerance: float  # 0 except time
     beyond_tolerance: int | float  # excess - tolerance
     floor: bool  # proven from a lower bound
+    # "run": the run-boundary check, where ``used`` bounds the WHOLE run's spend
+    # (not the root's own) and ``limit`` is the root grant. Omitted from the
+    # canonical form while "node", so a node excess renders as it always has.
+    scope: str = field(default="node", metadata={OMIT_IF_DEFAULT: True})
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -732,6 +737,7 @@ def _run_boundary(
                     tolerance=0.0,
                     beyond_tolerance=used - lim.value,
                     floor=floor,
+                    scope="run",
                 )
             )
     return out

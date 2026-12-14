@@ -22,17 +22,25 @@ instead; the two differ only on zeros.
 Security: ``result.json`` and ``config.json`` embed an ``agent.env`` mapping that
 holds credentials. This module reads WHITELISTED fields only, by name. It never
 iterates a config mapping, and never copies one into a record, an issue, a
-derivation or a note. The free-text fields it does copy (``exception_type``,
-``harbor_version`` and the timeouts file's ``commit``) must match a format for
-what they are, else they are recorded as ``<unrecognised>`` with a note and the
-value is never reproduced. The legacy timeout predicate keeps a boolean
-(``provenance["legacy_timed_out"]``), not the exception string.
+derivation or a note. The metadata it does copy is held to controlled
+vocabularies (module constants beside ``TESTED_REVISIONS``): ``exception_type``
+to ``EXCEPTION_TYPES`` (the classes in the real Terminal-Bench 2.0 trials plus
+common Python builtins), ``harbor_version`` to ``HARBOR_VERSION_FORMAT`` (a
+numeric release version) and the timeouts file's ``commit`` to
+``COMMIT_FORMAT`` (a full lowercase SHA-1). A value outside its vocabulary is
+recorded as ``unlisted:<first 12 hex digits of its SHA-256>`` with one note per
+field, so distinct values stay distinct and none is reproduced. The legacy
+timeout predicate keeps a boolean (``provenance["legacy_timed_out"]``),
+computed from the raw string before mapping. Identity fields (the submission
+directory as arm, the task name, the trial path as run id) are copied
+verbatim, because identity must round-trip.
 """
 
 from __future__ import annotations
 
 import json
 import math
+import re
 from collections import defaultdict
 from datetime import UTC, datetime
 from pathlib import Path
@@ -54,11 +62,7 @@ from agent_contracts.certification import (
     StopStatus,
     as_count,
 )
-from evaluation.spend_certification.adapters._fields import (
-    EXCEPTION_TYPE,
-    VERSION,
-    FieldCheck,
-)
+from evaluation.spend_certification.adapters._fields import FieldCheck
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -72,6 +76,51 @@ HARBOR_SOURCE = (
 )
 # terminal-bench 2.0 commit the pilot ran against (from its timeouts file).
 TESTED_REVISIONS: frozenset[str] = frozenset({"69671fbaac6d67a7ef0dfec016cc38a64ef7a77c"})
+
+# Controlled vocabularies for the metadata the adapter copies (see the module
+# docstring). A value outside one is recorded as ``unlisted:<sha256[:12]>``.
+# Exception classes: those in the real Terminal-Bench 2.0 trials, plus common
+# Python builtins.
+EXCEPTION_TYPES: frozenset[str] = frozenset(
+    {
+        # Harbor's own, seen in the real trials
+        "AgentSetupTimeoutError",
+        "AgentTimeoutError",
+        "EnvironmentStartTimeoutError",
+        "NonZeroAgentExitCodeError",
+        "RewardFileNotFoundError",
+        "VerifierTimeoutError",
+        # Python builtins seen in the real trials
+        "AttributeError",
+        "KeyError",
+        "NameError",
+        "OSError",
+        "RuntimeError",
+        # other Python builtins (and two stdlib errors)
+        "TimeoutError",
+        "ValueError",
+        "TypeError",
+        "IndexError",
+        "FileNotFoundError",
+        "PermissionError",
+        "ConnectionError",
+        "MemoryError",
+        "RecursionError",
+        "NotImplementedError",
+        "AssertionError",
+        "ImportError",
+        "ModuleNotFoundError",
+        "UnicodeDecodeError",
+        "JSONDecodeError",
+        "CalledProcessError",
+    }
+)
+# A release version: 1-4 numeric parts of up to 4 ASCII digits, then at most one
+# a/b/rc/.dev/.post suffix. The real trials record none ("unrecorded").
+HARBOR_VERSION_FORMAT = re.compile(
+    r"[0-9]{1,4}(\.[0-9]{1,4}){1,3}((a|b|rc|\.dev|\.post)[0-9]{1,4})?"
+)
+COMMIT_FORMAT = re.compile(r"[0-9a-f]{40}")  # a full lowercase git SHA-1
 
 _FORMULA = (
     "min(override_timeout_sec or base, max_timeout_sec or inf) * "
@@ -252,7 +301,7 @@ def load(
 ) -> IngestionResult:
     raw_commit, bases = _timeouts_by_key(timeouts)
     check = FieldCheck()
-    commit = check(raw_commit, VERSION, "benchmark commit")
+    commit = check.matching(raw_commit, COMMIT_FORMAT, "benchmark commit")
     notes: list[str] = []
     if raw_commit not in TESTED_REVISIONS:
         if not allow_untested:
@@ -305,7 +354,7 @@ def load(
         repeat = str(1 + ranks[(arm, task)].index((ts, rel)))
         version = r.get("harbor_version")
         if isinstance(version, str) and version:
-            version = check(version, VERSION, "harbor_version")
+            version = check.matching(version, HARBOR_VERSION_FORMAT, "harbor_version")
         else:
             version = "unrecorded"
         version_seen.add(version)
@@ -400,9 +449,10 @@ def load(
 def _provenance(exc_type: str | None, span: Any, check: FieldCheck) -> dict[str, str]:
     out: dict[str, str] = {}
     if exc_type:
-        out["exception_type"] = check(exc_type, EXCEPTION_TYPE, "exception_type")
-        # The pilot's predicate, kept as a boolean so legacy() never needs the
-        # raw string (an unrecognised one is not recorded).
+        out["exception_type"] = check.listed(exc_type, EXCEPTION_TYPES, "exception_type")
+        # The pilot's predicate, computed from the RAW string before mapping and
+        # kept as a boolean, so legacy() never needs it (an unlisted one is not
+        # recorded).
         out["legacy_timed_out"] = "true" if "Timeout" in exc_type else "false"
     legacy_s = _pilot_seconds(span)
     if legacy_s is not None:

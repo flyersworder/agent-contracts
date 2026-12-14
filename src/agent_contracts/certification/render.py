@@ -223,6 +223,8 @@ def _finding_lines(cert: RunCertificate, finding: Finding) -> list[str]:
     if finding.excess is not None:
         ex = finding.excess
         node = f"node {cell(ex.node)}: " if cert.record.graph is not None else ""
+        if ex.scope == "run":
+            node = "run total: "
         flow = f", out-flow {fmt(ex.out_flow)}" if ex.out_flow else ""
         limit = "undeclared" if ex.limit is None else fmt(ex.limit)
         lines.append(

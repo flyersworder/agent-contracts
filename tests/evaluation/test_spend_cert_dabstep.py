@@ -106,7 +106,7 @@ class Fixture:
             "forced_answer": False,
             "token_cap": 3_294_000,
             "request_limit": 50,
-            "provider_tag": "prov-a",
+            "provider_tag": "openai",
             "quantization": "fp8",
             "reasoning_effort": "high",
         }
@@ -181,7 +181,7 @@ def test_mapping_of_one_row(fx: Fixture) -> None:
     assert rec.score == 1.0
     assert rec.stop_status is StopStatus.OBSERVED and rec.stops == ()
     assert dict(rec.provenance) == {
-        "provider_tag": "prov-a",
+        "provider_tag": "openai",
         "quantization": "fp8",
         "reasoning_effort": "high",
     }
@@ -805,9 +805,21 @@ def test_records_round_trip_through_jsonl(fx: Fixture, tmp_path: Path) -> None:
 PLANTED = "sk-ant-test-" + "Zq7Rk2Lm" * 12  # longer than any accepted field
 
 
+# ---------------------------------------------------------------- fix wave 2 item 10
+
+TOKEN = "SyntheticSecretToken_0123456789"  # matches the wave-1 format pattern
+_DEFAULTS = {"provider_tag": "openai", "quantization": "fp8", "reasoning_effort": "high"}
+
+
+def _unlisted(value: str) -> str:
+    import hashlib
+
+    return "unlisted:" + hashlib.sha256(value.encode()).hexdigest()[:12]
+
+
 @pytest.mark.parametrize("field", ["provider_tag", "quantization", "reasoning_effort"])
-@pytest.mark.parametrize("payload", [PLANTED, f"prov {PLANTED}"])
-def test_planted_credential_in_provenance_never_reaches_any_output(
+@pytest.mark.parametrize("payload", [TOKEN, PLANTED, f"openai/{TOKEN}"])
+def test_planted_secret_in_provenance_never_reaches_any_output(
     fx: Fixture, tmp_path: Path, field: str, payload: str
 ) -> None:
     from agent_contracts.certification import write_records
@@ -819,16 +831,70 @@ def test_planted_credential_in_provenance_never_reaches_any_output(
         data, CertificationConfig(attempt="last", missing="exclude", provenance_fields=(field,))
     )
     path = tmp_path / "out.jsonl"
-    write_records(path, data.records, adapter="dabstep", adapter_version="1", notes=data.notes)
+    write_records(
+        path,
+        data.records,
+        adapter="dabstep",
+        adapter_version="1",
+        issues=data.issues,
+        notes=data.notes,
+    )
     text = "\n".join(
         [repr(data), repr(report), path.read_text(), report.to_json(), report.to_markdown()]
     )
-    leaked = PLANTED in text or payload in text  # never asserted on the text itself
-    assert not leaked, "the planted credential reached an output"
+    leaked = TOKEN in text or PLANTED in text or payload in text  # never asserted on the text
+    assert not leaked, "the planted secret reached an output"
     by_arm = {r.arm: r for r in data.records}
-    assert by_arm["contract"].provenance[field] == "<unrecognised>"
-    assert by_arm["schema_only"].provenance[field] != "<unrecognised>"
-    assert any(field in n and "<unrecognised>" in n for n in data.notes)
+    assert by_arm["contract"].provenance[field] == _unlisted(payload)
+    assert by_arm["schema_only"].provenance[field] == _DEFAULTS[field]
+    assert any(n.startswith(f"1 run(s) carry an unlisted {field}") for n in data.notes)
+
+
+def test_distinct_unlisted_provenance_values_stay_distinct(fx: Fixture) -> None:
+    """C6 groups on the value: two unlisted values must not merge."""
+    fx.row("t1", "contract", provider_tag="vendor-x")
+    fx.row("t1", "schema_only", provider_tag="vendor-y")
+    fx.row("t2", "schema_only", provider_tag="vendor-y")
+    by = {(r.task_id, r.arm): r.provenance["provider_tag"] for r in fx.load().records}
+    assert by == {
+        ("t1", "contract"): _unlisted("vendor-x"),
+        ("t1", "schema_only"): _unlisted("vendor-y"),
+        ("t2", "schema_only"): _unlisted("vendor-y"),
+    }
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [("provider_tag", v) for v in sorted(dabstep.PROVIDER_TAGS)]
+    + [("quantization", v) for v in sorted(dabstep.QUANTIZATIONS)]
+    + [("reasoning_effort", v) for v in sorted(dabstep.REASONING_EFFORTS)],
+)
+def test_allowlisted_provenance_passes_verbatim(fx: Fixture, field: str, value: str) -> None:
+    fx.row("t1", "contract", **{field: value})
+    rec = only(fx.load())
+    assert rec.provenance[field] == value
+    assert not any("unlisted" in n for n in fx.load().notes)
+
+
+def test_provenance_vocabularies_are_the_ruled_ones() -> None:
+    assert {
+        "baidu/fp8",
+        "bedrock-eu/eu.anthropic.claude-sonnet-5",
+        "openai",
+        "z-ai",
+    } == dabstep.PROVIDER_TAGS
+    assert {
+        "fp4",
+        "fp6",
+        "fp8",
+        "fp16",
+        "bf16",
+        "fp32",
+        "int4",
+        "int8",
+        "unknown",
+    } == dabstep.QUANTIZATIONS
+    assert {"none", "minimal", "low", "medium", "high", "xhigh", "max"} == dabstep.REASONING_EFFORTS
 
 
 def test_model_empty_string_takes_the_note_path(fx: Fixture) -> None:

@@ -3,7 +3,9 @@
 Floats are rendered with ``repr`` (a string, so ``1`` and ``1.0`` differ),
 mappings are key-sorted, sets are sorted, tuples become lists, enums become
 their value and dataclasses (and named tuples such as ``RecordKey``) become a
-key-sorted mapping of their fields. A mapping with any non-string key (a
+key-sorted mapping of their fields (a field whose metadata sets
+``OMIT_IF_DEFAULT`` is left out while it holds its default, so adding such a
+field changes no existing form). A mapping with any non-string key (a
 ``(node, dimension)`` check, an arm pair) becomes a list of
 ``{"key": [...], "value": ...}`` entries sorted by the key's canonical JSON,
 which :func:`decode_keyed` turns back into a dict with tuple keys. A
@@ -25,6 +27,9 @@ if TYPE_CHECKING:
     from agent_contracts.certification.model import IngestionIssue, RunRecord
 
 
+OMIT_IF_DEFAULT = "omit_if_default"
+
+
 def _dumps(value: object) -> str:
     return json.dumps(value, sort_keys=True, separators=(",", ":"))
 
@@ -40,7 +45,11 @@ def canonical(value: object) -> object:
     if isinstance(value, Fraction):
         return f"{value.numerator}/{value.denominator}"
     if dataclasses.is_dataclass(value) and not isinstance(value, type):
-        return {f.name: canonical(getattr(value, f.name)) for f in dataclasses.fields(value)}
+        return {
+            f.name: canonical(getattr(value, f.name))
+            for f in dataclasses.fields(value)
+            if not (f.metadata.get(OMIT_IF_DEFAULT) and getattr(value, f.name) == f.default)
+        }
     if isinstance(value, tuple) and hasattr(value, "_fields"):
         return {name: canonical(getattr(value, name)) for name in value._fields}
     if isinstance(value, Mapping):

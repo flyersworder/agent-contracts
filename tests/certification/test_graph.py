@@ -881,13 +881,13 @@ def test_large_count_node_excess_is_exact() -> None:
     assert certify_run(at).excesses == ()
 
 
-def _cx2(total_cost: float | None = 3e-9, **child: Any) -> Any:
+def _cx2(total_cost: float | None = 3e-9, root_cost: float | None = 0.0, **child: Any) -> Any:
     """Root grant $1e-9, $2e-9 delegated to a child that spends $3e-9."""
     grant = grant_with(cost_usd=Limit(bound=Bound.FINITE, value=1e-9))
     return graph_record(
         grant=grant,
         edges=((ROOT, "a", alloc(cost_usd=2e-9)),),
-        consumption={ROOT: spent(cost_usd=0.0), "a": spent(cost_usd=3e-9, **child)},
+        consumption={ROOT: spent(cost_usd=root_cost), "a": spent(cost_usd=3e-9, **child)},
         total=Consumption(cost_usd=total_cost, elapsed_s=100.0),
     )
 
@@ -1278,3 +1278,52 @@ def test_missing_count_allocation_does_not_hide_a_run_level_excess() -> None:
     assert cert.verdict is Verdict.VIOLATED
     [ex] = [e for e in cert.excesses if e.dimension == "tokens"]
     assert (ex.node, ex.used, ex.out_flow, ex.limit, ex.floor) == (ROOT, 500, 0, 100, False)
+
+
+# ---------------------------------------------------------------- fix wave 2 (item 8)
+
+
+def _report(rec: Any) -> Any:
+    return certify_runs(
+        IngestionResult(records=(rec,), issues=(), source_counts={}, adapters={}),
+        CertificationConfig(attempt="last", missing="exclude"),
+    )
+
+
+def test_run_boundary_excess_is_marked_as_run_scope() -> None:
+    """Wave 2 item 8 (RR-3): the boundary excess is a run total, not the root's own."""
+    [ex] = [e for e in certify_run(_cx2()).excesses if e.dimension == "cost_usd"]
+    assert ex.scope == "run"
+    node = graph_record(consumption={ROOT: spent(), "a": spent(tokens=150)})
+    assert [e.scope for e in certify_run(node).excesses] == ["node"]
+
+
+def test_node_scope_is_absent_from_the_canonical_form() -> None:
+    """A node excess canonicalises as before (the golden corpus pins it); a run one says so."""
+    from agent_contracts.certification.canonical import canonical
+
+    node = graph_record(consumption={ROOT: spent(), "a": spent(tokens=150)})
+    [nx] = certify_run(node).excesses
+    assert "scope" not in canonical(nx)  # type: ignore[operator]
+    [rx] = [e for e in certify_run(_cx2()).excesses if e.dimension == "cost_usd"]
+    assert canonical(rx)["scope"] == "run"  # type: ignore[index]
+
+
+def test_run_boundary_excess_renders_as_the_run_total() -> None:
+    rec = _cx2(total_cost=None, root_cost=None)
+    text = to_markdown(_report(rec))
+    assert "run total cost\\_usd exceeds the root grant" in text
+    assert "by at least 2e\\-09" in text
+    assert "recorded cost\\_usd at node root exceeds" not in text
+    # Root-local cost is still not recorded, and R5 still says so.
+    assert "cost\\_usd at node root cannot be certified: not recorded" in text
+    payload = json.loads(to_json(_report(rec)))
+    [finding] = [
+        f
+        for c in payload["certificates"]
+        for f in c["findings"]
+        if f["check"] == "R1" and f["dimension"] == "cost_usd"
+    ]
+    assert finding["excess"]["scope"] == "run"
+    exact = to_markdown(_report(_cx2()))
+    assert "run total cost\\_usd exceeds the root grant as derived by test@1 by 2e\\-09" in exact

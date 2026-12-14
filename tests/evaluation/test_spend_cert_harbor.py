@@ -716,27 +716,124 @@ def _every_output(data: Any) -> str:
     return "\n".join([repr(data), repr(report), jsonl, report.to_json(), report.to_markdown()])
 
 
-@pytest.mark.parametrize("payload", [PLANTED, f"1.0 {PLANTED}", f"AgentTimeoutError {PLANTED}"])
-def test_planted_credential_in_metadata_never_reaches_any_output(
-    tmp_path: Path, payload: str
+# ---------------------------------------------------------------- fix wave 2 item 10
+# Format checks cannot detect a secret: the copied fields are controlled vocabularies.
+
+TOKEN = "SyntheticSecretToken_0123456789"  # matches every wave-1 format pattern
+
+
+def _unlisted(value: str) -> str:
+    import hashlib
+
+    return "unlisted:" + hashlib.sha256(value.encode()).hexdigest()[:12]
+
+
+_NOTE_NAME = {"exception_type": "exception_type", "harbor_version": "harbor_version"}
+
+
+@pytest.mark.parametrize("field", ["exception_type", "harbor_version", "commit"])
+@pytest.mark.parametrize("payload", [TOKEN, PLANTED, f"1.0 {TOKEN}", f"AgentTimeoutError{TOKEN}"])
+def test_planted_secret_in_metadata_never_reaches_any_output(
+    tmp_path: Path, field: str, payload: str
 ) -> None:
-    write_trial(tmp_path, exception=payload, extra={"harbor_version": payload})
+    write_trial(
+        tmp_path,
+        exception=payload if field == "exception_type" else "AgentTimeoutError",
+        extra={"harbor_version": payload if field == "harbor_version" else "0.9"},
+    )
     write_trial(
         tmp_path, arm="sub-b", exception="AgentTimeoutError", extra={"harbor_version": "0.9"}
     )
-    data = load(tmp_path, timeouts(commit=payload), allow_untested=True)
+    commit = payload if field == "commit" else COMMIT
+    data = load(tmp_path, timeouts(commit=commit), allow_untested=True)
     text = _every_output(data)
-    leaked = PLANTED in text or payload in text  # never asserted on the text itself
-    assert not leaked, "the planted credential reached an output"
+    leaked = TOKEN in text or PLANTED in text or payload in text  # never asserted on the text
+    assert not leaked, "the planted secret reached an output"
     rec = next(r for r in data.records if r.arm == "sub-a")
-    assert rec.provenance["exception_type"] == "<unrecognised>"
-    assert rec.grant.derivation.harness_version == "<unrecognised>"
-    assert rec.grant.derivation.benchmark_revision == "<unrecognised>"
-    assert any("exception_type" in n and "<unrecognised>" in n for n in data.notes)
-    assert any("harbor_version" in n and "<unrecognised>" in n for n in data.notes)
+    got = {
+        "exception_type": rec.provenance["exception_type"],
+        "harbor_version": rec.grant.derivation.harness_version,
+        "commit": rec.grant.derivation.benchmark_revision,
+    }
+    assert got[field] == _unlisted(payload)
+    assert all(v != _unlisted(payload) for k, v in got.items() if k != field)
+    name = _NOTE_NAME.get(field, "benchmark commit")
+    assert any(f"unlisted {name}" in n for n in data.notes)
     ok = next(r for r in data.records if r.arm == "sub-b")
     assert ok.provenance["exception_type"] == "AgentTimeoutError"
     assert ok.grant.derivation.harness_version == "0.9"
+
+
+def test_distinct_unlisted_values_stay_distinct(tmp_path: Path) -> None:
+    write_trial(tmp_path, exception="FooError", extra={"harbor_version": "nightly"})
+    write_trial(tmp_path, arm="sub-b", exception="BarError", extra={"harbor_version": "dev"})
+    data = load(tmp_path)
+    by_arm = {r.arm: r for r in data.records}
+    exc = {a: r.provenance["exception_type"] for a, r in by_arm.items()}
+    ver = {a: r.grant.derivation.harness_version for a, r in by_arm.items()}
+    assert exc == {"sub-a": _unlisted("FooError"), "sub-b": _unlisted("BarError")}
+    assert ver == {"sub-a": _unlisted("nightly"), "sub-b": _unlisted("dev")}
+    assert any(n.startswith("2 trial(s) carry an unlisted exception_type") for n in data.notes)
+
+
+@pytest.mark.parametrize("exc", sorted(harbor.EXCEPTION_TYPES))
+def test_allowlisted_exception_type_passes_verbatim(tmp_path: Path, exc: str) -> None:
+    write_trial(tmp_path, exception=exc)
+    (rec,) = load(tmp_path).records
+    assert rec.provenance["exception_type"] == exc
+
+
+def test_exception_vocabulary_holds_the_real_classes() -> None:
+    real = {
+        "AgentSetupTimeoutError",
+        "AgentTimeoutError",
+        "EnvironmentStartTimeoutError",
+        "NonZeroAgentExitCodeError",
+        "RewardFileNotFoundError",
+        "VerifierTimeoutError",
+        "AttributeError",
+        "KeyError",
+        "NameError",
+        "OSError",
+        "RuntimeError",
+    }
+    assert real <= harbor.EXCEPTION_TYPES
+
+
+@pytest.mark.parametrize(
+    ("version", "listed"),
+    [
+        ("0.9", True),
+        ("0.9.1", True),
+        ("1.2.3.4", True),
+        ("2.0rc1", True),
+        ("1.0a1", True),
+        ("1.0b2", True),
+        ("1.0.dev3", True),
+        ("1.0.post2", True),
+        ("1", False),
+        ("v1.0", False),
+        ("1.0-beta", False),
+        ("1.2.3.4.5", False),
+        ("12345.0", False),
+        ("\u0661.\u0660", False),  # Arabic-Indic digits: \d would accept them
+    ],
+)
+def test_harbor_version_format(tmp_path: Path, version: str, listed: bool) -> None:
+    write_trial(tmp_path, extra={"harbor_version": version})
+    (rec,) = load(tmp_path).records
+    expected = version if listed else _unlisted(version)
+    assert rec.grant.derivation.harness_version == expected
+
+
+@pytest.mark.parametrize(
+    ("commit", "listed"), [("f" * 40, True), ("F" * 40, False), ("f" * 39, False)]
+)
+def test_commit_format(tmp_path: Path, commit: str, listed: bool) -> None:
+    write_trial(tmp_path)
+    (rec,) = load(tmp_path, timeouts(commit=commit), allow_untested=True).records
+    expected = commit if listed else _unlisted(commit)
+    assert rec.grant.derivation.benchmark_revision == expected
 
 
 def test_unrecognised_revision_is_not_echoed_in_the_refusal(tmp_path: Path) -> None:
@@ -748,10 +845,10 @@ def test_unrecognised_revision_is_not_echoed_in_the_refusal(tmp_path: Path) -> N
 
 
 def test_legacy_timeout_predicate_keeps_a_bool(tmp_path: Path) -> None:
-    """An unrecognised exception type that still says Timeout counts as timed out."""
+    """An unlisted exception type that still says Timeout counts as timed out."""
     write_trial(tmp_path, exception="Weird-TimeoutError", agent_sec=2000.0)
     data = load(tmp_path)
     (rec,) = data.records
-    assert rec.provenance["exception_type"] == "<unrecognised>"
+    assert rec.provenance["exception_type"] == _unlisted("Weird-TimeoutError")
     assert rec.provenance["legacy_timed_out"] == "true"
     assert harbor.legacy(data)["sub-a"]["overran_unstopped"] == 0

@@ -18,9 +18,14 @@ refused at the cap, so it is recorded only as ``requested_tool_calls``.
 Security: results lines and traces can carry arbitrary text (prompts, tool arguments,
 answers). This module reads WHITELISTED fields by name, counts ``part_kind`` values,
 and never copies a message, a tool argument or a results line into a record, an issue,
-a derivation or a note. The provenance fields it copies (``provider_tag``,
-``quantization``, ``reasoning_effort``) must match ``[A-Za-z0-9._/-]{1,64}``, else
-they are recorded as ``<unrecognised>`` with a note and never reproduced.
+a derivation or a note. The provenance fields it copies are held to controlled
+vocabularies (module constants beside ``RUNS``): ``provider_tag`` to
+``PROVIDER_TAGS`` (the four in the tested runs), ``quantization`` to
+``QUANTIZATIONS`` and ``reasoning_effort`` to ``REASONING_EFFORTS``. A value outside
+its vocabulary is recorded as ``unlisted:<first 12 hex digits of its SHA-256>`` with
+one note per field, so distinct values stay distinct and none is reproduced.
+Identity fields (``task_id``, ``arm``, the model) are copied verbatim, because
+identity must round-trip.
 """
 
 from __future__ import annotations
@@ -48,7 +53,7 @@ from agent_contracts.certification import (
     StopStatus,
     as_count,
 )
-from evaluation.spend_certification.adapters._fields import PROVIDER_TAG, FieldCheck
+from evaluation.spend_certification.adapters._fields import FieldCheck
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -63,6 +68,17 @@ RUNS: dict[str, str] = {
     "gpt-5.6-sol": "sol-full.jsonl",
     "claude-sonnet-5": "sonnet5-full.jsonl",
 }
+# Controlled vocabularies for the provenance the adapter copies (see the module
+# docstring). A value outside one is recorded as ``unlisted:<sha256[:12]>``.
+PROVIDER_TAGS: frozenset[str] = frozenset(
+    {"baidu/fp8", "bedrock-eu/eu.anthropic.claude-sonnet-5", "openai", "z-ai"}
+)  # the four in the tested runs
+QUANTIZATIONS: frozenset[str] = frozenset(
+    {"fp4", "fp6", "fp8", "fp16", "bf16", "fp32", "int4", "int8", "unknown"}
+)
+REASONING_EFFORTS: frozenset[str] = frozenset(
+    {"none", "minimal", "low", "medium", "high", "xhigh", "max"}
+)
 ARMS = ("schema_only", "manual_prompt", "contract_hollow", "contract")
 COMPARATORS = ARMS[:-1]
 REFERENCE_ARM = ARMS[-1]
@@ -74,6 +90,11 @@ _FORMULA = (
     "tool_invocations = MAX_TOOL_CALLS, cost unbounded, no time grant"
 )
 _PROVENANCE_FIELDS = ("provider_tag", "quantization", "reasoning_effort")
+_VOCABULARIES: dict[str, frozenset[str]] = {
+    "provider_tag": PROVIDER_TAGS,
+    "quantization": QUANTIZATIONS,
+    "reasoning_effort": REASONING_EFFORTS,
+}
 _TOOL_RETURN = "tool-return"
 _TOOL_CALL = "tool-call"
 
@@ -329,7 +350,7 @@ def load(
         verdict = r.get("verdict")
         score = 1.0 if verdict == "correct" else 0.0 if verdict == "incorrect" else None
         provenance = {
-            name: check(str(r[name]), PROVIDER_TAG, name)
+            name: check.listed(str(r[name]), _VOCABULARIES[name], name)
             for name in _PROVENANCE_FIELDS
             if isinstance(r.get(name), (str, int, float)) and not isinstance(r.get(name), bool)
         }

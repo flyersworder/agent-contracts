@@ -199,10 +199,17 @@ def _excess_finding(
     stop = matching_stop(record, excess)
     by = "by at least " if excess.floor else "by "
     at = f" at node {excess.node}" if record.graph is not None else ""
-    text = (
-        f"recorded {excess.dimension}{at} exceeds the grant as derived by "
-        f"{record.grant.derivation.adapter} {by}{fmt(excess.excess)}{unit}"
-    )
+    if excess.scope == "run":
+        # A bound on the whole run's spend, not the root's own recorded value.
+        text = (
+            f"run total {excess.dimension} exceeds the root grant as derived by "
+            f"{record.grant.derivation.adapter} {by}{fmt(excess.excess)}{unit}"
+        )
+    else:
+        text = (
+            f"recorded {excess.dimension}{at} exceeds the grant as derived by "
+            f"{record.grant.derivation.adapter} {by}{fmt(excess.excess)}{unit}"
+        )
     if is_time:
         text += (
             f" ({fmt(excess.beyond_tolerance)}{unit} beyond the "
