@@ -46,12 +46,25 @@ MULTIPLIER_KEYS = (
     "verifier_timeout_multiplier",
     "environment_build_timeout_multiplier",
 )
+TIMEOUT_KEYS = (
+    ("agent", "override_timeout_sec"),
+    ("agent", "max_timeout_sec"),
+    ("verifier", "override_timeout_sec"),
+    ("verifier", "max_timeout_sec"),
+)
 DABSTEP_CONTRAST = ("deepseek-v4-flash", "contract", "manual_prompt")
 # The constant the cells ran under (adapters/chamber.py docstring) and today's WT
 # figure; the WT section checks that the verdicts agree under both.
 C95_NEGOTIATE_RAN = 4138
 C95_NEGOTIATE_WT_TODAY = 6102
 LT_BUDGET_K = 30
+
+
+def _score(rescore: Any, arm: str) -> str:
+    """``score (rank)``, or ``-`` for an arm with no scored task (C5 omits it)."""
+    if arm not in rescore.scores:
+        return "-"
+    return f"{rescore.scores[arm]:.4f} ({rescore.ranks[arm]})"
 
 
 def _verdicts(certs: Sequence[Any]) -> Counter[str]:
@@ -82,8 +95,8 @@ def tbench(data_dir: Path, timeouts: Path) -> None:
         lg = legacy.get(arm, {})
         print(
             f"| {arm} | {len(certs)} | {v['certified']} | {v['violated']} "
-            f"| {v['unverifiable']} | {r7} | {orig.scores[arm]:.4f} ({orig.ranks[arm]}) "
-            f"| {std.scores[arm]:.4f} ({std.ranks[arm]}) | {std.n_rescored.get(arm, 0)} "
+            f"| {v['unverifiable']} | {r7} | {_score(orig, arm)} "
+            f"| {_score(std, arm)} | {std.n_rescored.get(arm, 0)} "
             f"| {lg.get('beyond_standard')} | {lg.get('solved')}/{lg.get('trials')} |"
         )
     print("\nArms with no certified run, and why:")
@@ -96,12 +109,26 @@ def tbench(data_dir: Path, timeouts: Path) -> None:
                 if dim != "*"
             )
             print(f"- {arm}: {dict(reasons)}")
-    print("\nJob configs with a multiplier other than 1.0 (only these keys are read):")
-    for cfg in sorted(data_dir.glob("*/*/config.json")):
+    # R7 above is the authoritative per-trial check: it compares each trial's applied
+    # grant with the standard one. This scan is the human-readable cause, over every
+    # job and trial config, including the timeout override and cap keys.
+    print("\nConfig settings that change a time limit, counted over all job and trial configs")
+    print("(only these keys are read):")
+    settings: Counter[tuple[str, str, Any]] = Counter()
+    for cfg in sorted(data_dir.rglob("config.json")):
         raw = json.loads(cfg.read_text())
-        found = {k: raw[k] for k in MULTIPLIER_KEYS if raw.get(k) is not None}
-        if any(value != 1.0 for value in found.values()):
-            print(f"- {cfg.parent.parent.name}: {found}")
+        arm = cfg.relative_to(data_dir).parts[0]
+        for key in MULTIPLIER_KEYS:
+            if raw.get(key) is not None and raw[key] != 1.0:
+                settings[(arm, key, raw[key])] += 1
+        for section, key in TIMEOUT_KEYS:
+            part = raw.get(section)
+            if isinstance(part, dict) and part.get(key) is not None:
+                settings[(arm, f"{section}.{key}", part[key])] += 1
+    for (arm, key, value), n in sorted(settings.items(), key=str):
+        print(f"- {arm}: {key} = {value} in {n} configs")
+    if not settings:
+        print("- none")
     print()
 
 

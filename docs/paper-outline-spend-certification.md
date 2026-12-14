@@ -147,7 +147,7 @@ command that regenerates them all.
 | Claim | Result | Status |
 |---|---|---|
 | TB: 14 submissions × 445 trials | 6,230 records, 14 arms | ✓ |
-| TB: #1 entry at 9× agent, 5× setup | its job config; no other job has a non-1.0 multiplier | ✓ |
+| TB: #1 entry at 9× agent, 5× setup; the only non-standard submission | all 446 of its configs (1 job + 445 trial); across all 6,176 job and trial configs no other arm sets a multiplier other than 1.0 or a timeout override or cap; R7 (applied ≠ standard grant) fires on its 445 trials and on no other trial | ✓ |
 | TB: 69 trials past the standard limit, 57 solved | legacy `beyond_standard` 69; C5 standard re-scored 57 | ✓ |
 | TB: "82.0%" for the #1 entry | 365/445 from the pilot report, **not** the certification score (0.8315 = per-task mean over scored trials) | ✗ mixed scorings: use one |
 | TB: standard re-score 0.7011, rank 8 | C5 `standard`: 0.7011, rank 8; the pilot report said rank 7 | ✓ (cite 8) |
