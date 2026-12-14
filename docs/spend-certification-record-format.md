@@ -127,6 +127,12 @@ Numbers and counts:
 - A float (`cost_usd`, `elapsed_s`, `score`, limit values,
   `recommended_time_tolerance_s`) is finite and non-negative. Non-finite
   numbers and booleans are rejected.
+- A cost or time value (`cost_usd`, `elapsed_s`, the `cost_usd` and `time_s`
+  limits, `cost_usd` in an edge allocation or `node_limits`,
+  `recommended_time_tolerance_s`) must be exactly representable as an IEEE
+  binary64 float: a float, or an integer with absolute value at most `2**53`.
+  `9007199254740992` loads; `9007199254740993` fails, and the error names the
+  field and the bound, not the value. Counts are not bounded.
 - A finite limit on a count dimension (`tokens`, `tool_invocations`,
   `iterations`, and every `tool:<name>`) must be an integer: `1000` loads,
   `1000.0` fails. `cost_usd` and `time_s` limits may be floats.

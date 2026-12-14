@@ -22,6 +22,7 @@ from agent_contracts.certification.model import (
     RunRecord,
     _freeze,
 )
+from agent_contracts.core.contract import _require_binary64
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -54,6 +55,7 @@ class CertificationConfig:
             raise ValueError(f"missing must be one of {_MISSING}, got {self.missing!r}")
         if not 0 <= _finite_number(self.solved_threshold, "solved_threshold") <= 1:
             raise ValueError(f"solved_threshold must be in [0, 1], got {self.solved_threshold!r}")
+        _require_binary64(self.time_tolerance_s, "time_tolerance_s")
         if _finite_number(self.time_tolerance_s, "time_tolerance_s") < 0:
             raise ValueError(f"time_tolerance_s must be >= 0, got {self.time_tolerance_s!r}")
         object.__setattr__(self, "provenance_fields", tuple(self.provenance_fields))

@@ -337,3 +337,64 @@ def test_derived_evidence_fields_typed() -> None:
         DerivedEvidence(method=1, calibration="c", population="p", evidence="e", checked=True)  # type: ignore[arg-type]
     with pytest.raises(ValueError):
         DerivedEvidence(method="m", calibration="c", population="p", evidence="e", checked=1)  # type: ignore[arg-type]
+
+
+# ---------------------------------------------------------------- fix wave 5
+# Cost and time values must be exactly representable as binary64: a float, or
+# an int with abs(value) <= 2**53. Counts stay unbounded ints.
+
+_BIG = 2**53
+
+
+@pytest.mark.parametrize("dim", ["cost_usd", "time_s"])
+def test_grant_cost_and_time_limits_must_be_representable(dim: str) -> None:
+    assert make_grant(**{dim: _BIG}).limits[dim].value == _BIG
+    with pytest.raises(ValueError, match=dim + r".*2\*\*53") as info:
+        make_grant(**{dim: _BIG + 1})
+    assert str(_BIG + 1) not in str(info.value)
+
+
+def test_count_limits_stay_unbounded() -> None:
+    assert make_grant(tokens=_BIG + 1).limits["tokens"].value == _BIG + 1
+    assert Consumption(tokens=_BIG + 1).tokens == _BIG + 1
+
+
+@pytest.mark.parametrize("field", ["cost_usd", "elapsed_s"])
+def test_consumption_cost_and_time_must_be_representable(field: str) -> None:
+    assert getattr(Consumption(**{field: _BIG}), field) == _BIG
+    with pytest.raises(ValueError, match=field + r".*2\*\*53") as info:
+        Consumption(**{field: _BIG + 1})
+    assert str(_BIG + 1) not in str(info.value)
+
+
+def test_run_total_must_be_representable() -> None:
+    with pytest.raises(ValueError, match=r"cost_usd.*2\*\*53"):
+        make_record(consumption=Consumption(cost_usd=_BIG + 1))
+
+
+def test_recommended_tolerance_must_be_representable() -> None:
+    assert IngestionResult(
+        records=(), issues=(), source_counts={}, adapters={}, recommended_time_tolerance_s=_BIG
+    )
+    with pytest.raises(ValueError, match=r"recommended_time_tolerance_s.*2\*\*53"):
+        IngestionResult(
+            records=(),
+            issues=(),
+            source_counts={},
+            adapters={},
+            recommended_time_tolerance_s=_BIG + 1,
+        )
+
+
+def test_config_time_tolerance_must_be_representable() -> None:
+    from agent_contracts.certification import CertificationConfig
+
+    CertificationConfig(attempt="last", missing="exclude", time_tolerance_s=_BIG)
+    with pytest.raises(ValueError, match=r"time_tolerance_s.*2\*\*53"):
+        CertificationConfig(attempt="last", missing="exclude", time_tolerance_s=_BIG + 1)
+
+
+def test_huge_cost_limit_never_echoes_its_value() -> None:
+    with pytest.raises(ValueError) as info:
+        make_grant(cost_usd=10**400)
+    assert str(10**400) not in str(info.value)

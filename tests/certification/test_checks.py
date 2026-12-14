@@ -498,33 +498,47 @@ def test_issue_on_unbounded_dimension_has_a_reason() -> None:
     assert cert.unverifiable[("root", "tokens")] == "ingestion issue"
 
 
-def test_time_tolerance_never_rounds_an_int_grant() -> None:
-    """Fix wave 3 item 2 (CX3-2): int grant 2**53+3, elapsed 2**53+4, tolerance 0.25."""
+@pytest.mark.parametrize(("grant", "elapsed"), [(2**53 + 3, 2**53 + 4), (2**53 + 3, 1.0)])
+def test_unrepresentable_time_scenario_is_rejected(grant: int, elapsed: object) -> None:
+    """CX3-2 as of wave 5: an int time grant above 2**53 is rejected at input."""
+    with pytest.raises(ValueError, match=r"time_s.*2\*\*53"):
+        make_record(grant=make_grant(time_s=grant), consumption=full(elapsed_s=elapsed))
+
+
+def test_unrepresentable_elapsed_is_rejected() -> None:
+    with pytest.raises(ValueError, match=r"elapsed_s.*2\*\*53") as info:
+        full(elapsed_s=2**53 + 1)
+    assert str(2**53 + 1) not in str(info.value)
+    assert full(elapsed_s=2**53).elapsed_s == 2**53
+
+
+def test_time_tolerance_keeps_an_exact_comparison() -> None:
+    """The time comparison stays exact when an int takes part (within 2**53)."""
     big = 2**53
-    rec = make_record(grant=make_grant(time_s=big + 3), consumption=full(elapsed_s=big + 4))
-    cert = certify_run(rec, time_tolerance_s=0.25)
+    within = make_record(grant=make_grant(time_s=big - 4), consumption=full(elapsed_s=big))
+    cert = certify_run(within, time_tolerance_s=4.0)
+    assert cert.verdict is Verdict.CERTIFIED
+    over = make_record(grant=make_grant(time_s=big - 4), consumption=full(elapsed_s=big))
+    cert = certify_run(over, time_tolerance_s=3.5)
     assert cert.verdict is Verdict.VIOLATED
     [ex] = [e for e in cert.excesses if e.dimension == "time_s"]
-    assert (ex.excess, ex.beyond_tolerance) == (1, 0.75)
-    within = make_record(grant=make_grant(time_s=big + 4), consumption=full(elapsed_s=big + 4))
-    assert certify_run(within, time_tolerance_s=0.25).verdict is Verdict.CERTIFIED
-    floated = make_record(
-        grant=make_grant(time_s=big + 3), consumption=full(elapsed_s=float(big + 4))
-    )
-    assert certify_run(floated, time_tolerance_s=0.25).verdict is Verdict.VIOLATED
+    assert (ex.excess, ex.beyond_tolerance) == (4, 0.5)
 
 
 def test_time_arithmetic_never_overflows() -> None:
-    """Fix wave 4 item 3 (CX4-R2): decide first; display never raises."""
-    rec = make_record(grant=make_grant(time_s=10**308), consumption=full(elapsed_s=0))
+    """CX4-R2 as of wave 5: the int 10**308 grant is rejected at input; a float works."""
+    with pytest.raises(ValueError, match=r"time_s.*2\*\*53"):
+        make_record(grant=make_grant(time_s=10**308), consumption=full(elapsed_s=0))
+    rec = make_record(grant=make_grant(time_s=1e308), consumption=full(elapsed_s=0))
     assert certify_run(rec, time_tolerance_s=1e308).verdict is Verdict.CERTIFIED
-    top = int(sys.float_info.max)  # the largest elapsed time a record accepts
+    top = sys.float_info.max  # the largest elapsed time a record accepts
     huge = make_record(grant=make_grant(time_s=1), consumption=full(elapsed_s=top))
     cert = certify_run(huge, time_tolerance_s=0.5)
     assert cert.verdict is Verdict.VIOLATED
     [ex] = [e for e in cert.excesses if e.dimension == "time_s"]
-    assert ex.excess == top - 1 and type(ex.excess) is int
-    assert ex.beyond_tolerance == float(top) and type(ex.beyond_tolerance) is float
+    assert ex.excess == top and type(ex.excess) is float
+    with pytest.raises(ValueError, match=r"time_tolerance_s.*2\*\*53"):
+        certify_run(huge, time_tolerance_s=2**53 + 1)
     from agent_contracts.certification import (
         CertificationConfig,
         IngestionResult,

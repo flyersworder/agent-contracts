@@ -1193,25 +1193,16 @@ def test_zero_tool_floor_on_a_single_node_is_not_evidence_either() -> None:
     assert ("root", "tool:shell") in cert.unverifiable
 
 
-def test_large_int_cost_child_excess_is_exact() -> None:
-    """Wave 2 item 3: an int cost delegated past 2**53 is compared int against int."""
+def test_large_int_cost_child_scenario_is_rejected() -> None:
+    """Wave 2 item 3 as of wave 5: an int cost above 2**53 is rejected at input."""
     big = 2**53
-    over = graph_record(
-        grant=grant_with(cost_usd=Limit(bound=FIN, value=big + 10)),
-        edges=((ROOT, "a", alloc(cost_usd=big + 3)),),
-        consumption={ROOT: spent(cost_usd=0), "a": spent(cost_usd=big + 4)},
-        total=Consumption(cost_usd=big + 4, elapsed_s=100.0),
-    )
-    assert [(e.node, e.dimension, e.excess) for e in certify_run(over).excesses] == [
-        ("a", "cost_usd", 1)
-    ]
-    at = graph_record(
-        grant=grant_with(cost_usd=Limit(bound=FIN, value=big + 10)),
-        edges=((ROOT, "a", alloc(cost_usd=big + 3)),),
-        consumption={ROOT: spent(cost_usd=0), "a": spent(cost_usd=big + 3)},
-        total=Consumption(cost_usd=big + 3, elapsed_s=100.0),
-    )
-    assert certify_run(at).excesses == ()
+    with pytest.raises(ValueError, match=r"cost_usd.*2\*\*53"):
+        graph_record(
+            grant=grant_with(cost_usd=Limit(bound=FIN, value=big + 10)),
+            edges=((ROOT, "a", alloc(cost_usd=big + 3)),),
+            consumption={ROOT: spent(cost_usd=0), "a": spent(cost_usd=big + 4)},
+            total=Consumption(cost_usd=big + 4, elapsed_s=100.0),
+        )
 
 
 def test_total_mismatch_keeps_a_node_excess_unverifiable() -> None:
@@ -1334,32 +1325,59 @@ def test_run_boundary_excess_renders_as_the_run_total() -> None:
 BIG = 2**53
 
 
-def test_mixed_int_float_cost_graph_commitment_is_exact() -> None:
-    """Wave 3 item 1 (CX3-1): an int grant fully delegated plus a float root spend."""
-    for grant, root_spend in ((BIG + 3, 1.0), (BIG + 2, 0.5)):
-        rec = graph_record(
+@pytest.mark.parametrize(
+    ("grant", "edge", "root_spend", "child_spend"),
+    [
+        (BIG + 3, BIG + 3, 1.0, BIG + 3),  # CX3-1 graph variant
+        (BIG + 2, BIG + 2, 0.5, BIG + 2),
+        (BIG + 2, None, 0.5, BIG + 2),  # wave 3: run-boundary sum past 2**53
+        (10 * BIG, BIG + 3, 0, BIG + 4),  # RR4 fan-in
+    ],
+)
+def test_wave_3_4_cost_graph_scenarios_are_rejected(
+    grant: int, edge: int | None, root_spend: float, child_spend: int
+) -> None:
+    """Fix wave 5: every 2**53 mixed-cost graph scenario is rejected at input."""
+    with pytest.raises(ValueError, match=r"cost_usd.*2\*\*53"):
+        graph_record(
             grant=grant_with(cost_usd=Limit(bound=FIN, value=grant)),
-            edges=((ROOT, "a", alloc(cost_usd=grant)),),
-            consumption={ROOT: spent(cost_usd=root_spend), "a": spent(cost_usd=grant)},
+            edges=((ROOT, "a", alloc(cost_usd=edge)),),
+            consumption={ROOT: spent(cost_usd=root_spend), "a": spent(cost_usd=child_spend)},
             total=Consumption(elapsed_s=100.0),
         )
-        cert = certify_run(rec)
-        assert cert.verdict is Verdict.VIOLATED, (grant, root_spend)
-        assert any(e.node == ROOT and e.dimension == "cost_usd" for e in cert.excesses)
 
 
-def test_mixed_int_float_run_boundary_sum_is_exact() -> None:
-    """The run-boundary cost sum accumulates exactly: 0.5 + (2**53 + 2) is not 2**53 + 2."""
-    rec = graph_record(
-        grant=grant_with(cost_usd=Limit(bound=FIN, value=BIG + 2)),
-        edges=((ROOT, "a", alloc(cost_usd=None)),),
-        consumption={ROOT: spent(cost_usd=0.5), "a": spent(cost_usd=BIG + 2)},
-        total=Consumption(elapsed_s=100.0),
-    )
-    cert = certify_run(rec)
-    assert cert.verdict is Verdict.VIOLATED
-    [ex] = [e for e in cert.excesses if e.dimension == "cost_usd"]
-    assert (ex.node, ex.scope, ex.excess) == (ROOT, "run", 0.5)
+def test_rr4_fan_out_scenario_is_rejected() -> None:
+    """RR4 fan-out: an int grant 2**53+2 split into 2**53+1 and 2.0."""
+    with pytest.raises(ValueError, match=r"cost_usd.*2\*\*53"):
+        graph_record(
+            nodes=("a", "b"),
+            grant=grant_with(cost_usd=Limit(bound=FIN, value=BIG + 2)),
+            edges=((ROOT, "a", alloc(cost_usd=BIG + 1)), (ROOT, "b", alloc(cost_usd=2.0))),
+            consumption={ROOT: spent(cost_usd=0), "a": spent(cost_usd=0), "b": spent(cost_usd=0.0)},
+            total=Consumption(cost_usd=0, elapsed_s=100.0),
+        )
+
+
+@pytest.mark.parametrize("where", ["edge", "node_limits"])
+def test_graph_cost_entries_require_representable_values(where: str) -> None:
+    """Fix wave 5 entry points: GraphSpec edge allocations and node_limits."""
+
+    def build(value: int) -> object:
+        edge = value if where == "edge" else 1
+        limits = {"a": {"cost_usd": value}} if where == "node_limits" else {}
+        return graph_record(
+            grant=grant_with(cost_usd=Limit(bound=FIN, value=BIG)),
+            edges=((ROOT, "a", alloc(cost_usd=edge)),),
+            consumption={ROOT: spent(cost_usd=0), "a": spent(cost_usd=0)},
+            node_limits=limits,
+            total=Consumption(elapsed_s=100.0),
+        )
+
+    build(BIG)
+    with pytest.raises(ValueError, match=r"cost_usd.*2\*\*53") as info:
+        build(BIG + 1)
+    assert str(BIG + 1) not in str(info.value)
 
 
 def test_run_boundary_survives_a_malformed_graph() -> None:
@@ -1467,7 +1485,7 @@ def test_total_mismatch_is_exact_when_the_total_is_an_int() -> None:
     def issues(total: int) -> list[str]:
         rec = graph_record(
             nodes=("a", "b"),
-            grant=grant_with(cost_usd=Limit(bound=FIN, value=2**60)),
+            grant=grant_with(cost_usd=Limit(bound=FIN, value=2.0**60)),
             edges=((ROOT, "a", alloc(cost_usd=1)), (ROOT, "b", alloc(cost_usd=1))),
             consumption=parts,
             total=Consumption(cost_usd=total, elapsed_s=100.0),
@@ -1477,12 +1495,14 @@ def test_total_mismatch_is_exact_when_the_total_is_an_int() -> None:
     [message] = issues(2**53)
     # Wave 4 item 7 (RR3-N4): the parts look equal to the total, so print them exactly.
     assert "9007199254740993" in message
-    assert issues(2**53 + 1) == []
+    # The total that would match, 2**53 + 1, is not representable: rejected at input.
+    with pytest.raises(ValueError, match=r"cost_usd.*2\*\*53"):
+        issues(2**53 + 1)
 
 
 def test_mismatch_message_marks_an_inexact_float_sum() -> None:
     rec = graph_record(
-        grant=grant_with(cost_usd=Limit(bound=FIN, value=2**60)),
+        grant=grant_with(cost_usd=Limit(bound=FIN, value=2.0**60)),
         edges=((ROOT, "a", alloc(cost_usd=1)),),
         consumption={ROOT: spent(cost_usd=2.0**53), "a": spent(cost_usd=0.5)},
         total=Consumption(cost_usd=2**53, elapsed_s=100.0),

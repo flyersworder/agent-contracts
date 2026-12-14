@@ -473,3 +473,36 @@ def test_every_fixture_record_round_trips(tmp_path: Path) -> None:
         write_records(path, [rec], adapter=rec.grant.derivation.adapter, adapter_version="1")
         (back,) = load_records(path).records
         assert back == rec
+
+
+# ---------------------------------------------------------------- fix wave 5
+# Cost and time values must be exactly representable as binary64.
+
+
+@pytest.mark.parametrize(
+    ("section", "field"),
+    [
+        ("consumption", "cost_usd"),
+        ("consumption", "elapsed_s"),
+        ("limits", "cost_usd"),
+        ("limits", "time_s"),
+    ],
+)
+def test_loader_requires_representable_cost_and_time(
+    tmp_path: Path, section: str, field: str
+) -> None:
+    def load_with(value: int) -> object:
+        path = _write(tmp_path, [make_record()])
+        lines = _lines(path)
+        record = lines[1]["record"]
+        if section == "consumption":
+            record["consumption"][field] = value
+        else:
+            record["grant"]["limits"][field] = {"bound": "finite", "value": value}
+        _rewrite(path, lines)
+        return load_records(path)
+
+    load_with(2**53)
+    with pytest.raises(IngestionError, match=r":2.*" + field + r".*2\*\*53") as info:
+        load_with(2**53 + 1)
+    assert str(2**53 + 1) not in str(info.value)

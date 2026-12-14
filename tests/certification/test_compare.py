@@ -541,3 +541,39 @@ def test_huge_int_spend_never_overflows_a_reported_statistic() -> None:
     config = CertificationConfig(attempt="last", missing="exclude", reference=a.arm)
     report = compare_arms(data, config)
     assert to_markdown(report) and to_json(report)
+
+
+def test_c7_median_of_an_even_count_of_huge_ints() -> None:
+    """Fix wave 5 (RR4 minor): the median of two 10**400 counts is computed exactly."""
+    import dataclasses
+
+    from agent_contracts.certification import (
+        CertificationConfig,
+        IngestionResult,
+        compare_arms,
+        to_json,
+        to_markdown,
+    )
+    from tests.certification.conftest import make_grant, make_record
+    from tests.certification.test_checks import full
+
+    a = make_record(grant=make_grant(tokens=1), consumption=full(tokens=10**400))
+    a2 = dataclasses.replace(a, run_id="run-3", task_id=a.task_id + "x")
+    c = dataclasses.replace(a2, run_id="run-4", task_id=a.task_id + "y", consumption=full(tokens=5))
+    b = dataclasses.replace(a, run_id="run-2", arm="other")
+    config = CertificationConfig(attempt="last", missing="exclude", reference=a.arm)
+    for recs, expected in (([a, a2, b], 10**400), ([a, c, b], (10**400 + 5) // 2)):
+        data = IngestionResult(records=tuple(recs), issues=(), source_counts={}, adapters={})
+        report = compare_arms(data, config)
+        assert report.c7[a.arm]["tokens"].median == expected
+        assert to_markdown(report) and to_json(report)
+
+
+def test_c7_median_of_small_values_is_unchanged() -> None:
+    from agent_contracts.certification.compare import _median
+
+    assert _median([1, 2]) == 1.5 and type(_median([1, 2])) is float
+    assert _median([0.1, 0.2, 0.4]) == 0.2
+    assert _median([0.1, 0.2]) == (0.1 + 0.2) / 2
+    assert _median([3]) == 3.0 and type(_median([3])) is float
+    assert _median([]) is None

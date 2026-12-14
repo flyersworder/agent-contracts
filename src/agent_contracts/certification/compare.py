@@ -218,8 +218,8 @@ def _as_float(value: int | float | Fraction) -> float:
     """``float(value)`` for a reported figure, never raising.
 
     A value beyond float range is the int truncated toward zero (see
-    ``resource_vector._display``); the annotation stays ``float`` because every
-    in-range value is one.
+    ``replay._display``); the annotation stays ``float`` because every in-range
+    value is one.
     """
     try:
         return float(value)
@@ -227,8 +227,25 @@ def _as_float(value: int | float | Fraction) -> float:
         return int(value)
 
 
-def _median(values: Sequence[float]) -> float | None:
-    return _as_float(statistics.median(values)) if values else None
+def _median(values: Sequence[int | float]) -> float | None:
+    """The median, reported as a float (or a truncated int beyond float range).
+
+    Counts can be arbitrarily large ints, and ``statistics.median`` divides an
+    even count's middle pair through float, which overflows. Such a median is
+    taken exactly in rationals and converted only for display. In range, an
+    int pair's ``(a + b) / 2`` is already correctly rounded, so the figures are
+    unchanged.
+    """
+    if not values:
+        return None
+    try:
+        return _as_float(statistics.median(values))
+    except OverflowError:
+        ordered = sorted(Fraction(v) for v in values)
+        mid = len(ordered) // 2
+        if len(ordered) % 2:
+            return _as_float(ordered[mid])
+        return _as_float((ordered[mid - 1] + ordered[mid]) / 2)
 
 
 # ---------------------------------------------------------------- outputs
@@ -509,7 +526,7 @@ def _c7(records: Sequence[RunRecord], arms: Sequence[str]) -> dict[str, dict[str
         mine = [r for r in records if r.arm == arm]
         per_dim: dict[str, SpendStat] = {}
         for dim in (*SCALAR_DIMENSIONS, *tools):
-            exact: list[float] = []
+            exact: list[int | float] = []
             n_floor = n_eligible = 0
             utilisation: list[float] = []
             for r in mine:
@@ -527,7 +544,7 @@ def _c7(records: Sequence[RunRecord], arms: Sequence[str]) -> dict[str, dict[str
                 if floor:
                     n_floor += 1
                     continue
-                exact.append(_as_float(value))
+                exact.append(value)  # the median converts for display
                 if eligible:
                     assert lim is not None and lim.value is not None
                     try:

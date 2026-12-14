@@ -63,16 +63,22 @@ status unknown > stopped late. The label informs; it never excuses.
   Timestamps must be present, timezone-aware and ordered; naive (timezone-less)
   timestamps make time unverifiable. `time_tolerance_s` is the only tolerance
   (default 0; the Harbor adapter recommends 60 s). Counts are compared exactly,
-  int against int, cost with a fixed 1e-9 epsilon. Whenever an int takes part
-  in a cost or time DECISION (an int grant against a float spend, an int
-  allocation plus a float spend, an int time grant plus a float tolerance, an
-  int run total against float node values), it is computed exactly in
-  rationals, since a float result would round above 2**53. A comparison of two
-  floats keeps the float path; run-boundary sums are exact. Exactness is for
-  decisions only: every reported figure is a plain number, a float when a
-  float took part and an int otherwise, and a figure beyond float range is the
-  int truncated toward zero, never an error. The excess is computed only once
-  a violation is decided.
+  int against int, cost with a fixed 1e-9 epsilon.
+- **Cost and time values are exactly representable as binary64.** Every cost
+  and time value (`cost_usd`, `elapsed_s`, the `cost_usd` and `time_s`
+  limits, edge allocations and `node_limits` on cost, the time tolerances) is
+  a float or an int with `abs(value) <= 2**53`; anything else is rejected at
+  input with a `ValueError` (`IngestionError` from the loader) that names the
+  field and the bound, never the value. At or below 2**53 an int converts to a
+  float exactly, so cost arithmetic is ordinary float arithmetic, governed by
+  the epsilon as for all-float inputs. Counts (`tokens`, `tool_invocations`,
+  `iterations`, `tool:<name>`) are unbounded ints and never pass through float.
+  Two checks still decide exactly: the run-boundary sum (below) and the time
+  comparison when an int takes part. A comparison of two floats keeps the
+  float path. Every reported figure is a plain number, a float when a float
+  took part and an int otherwise; a figure beyond float range is the int
+  truncated toward zero, never an error. An excess is computed only once a
+  violation is decided.
 - **The run boundary.** In a graph every finite conserved dimension of the
   root grant is also judged once for the whole run, against the stronger of
   two lower bounds on the run's spend: the recorded run total, and the sum of

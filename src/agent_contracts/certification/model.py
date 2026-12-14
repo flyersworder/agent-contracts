@@ -14,6 +14,8 @@ from enum import StrEnum
 from types import MappingProxyType
 from typing import NamedTuple
 
+from agent_contracts.core.contract import _require_binary64
+
 SCALAR_DIMENSIONS: tuple[str, ...] = (
     "tokens",
     "cost_usd",
@@ -59,6 +61,11 @@ def _set(obj: object, name: str, value: object) -> None:
     object.__setattr__(obj, name, value)
 
 
+# Cost and time are exactly representable as binary64 (core ``_require_binary64``):
+# a float, or an int with abs(value) <= 2**53. Counts stay unbounded ints.
+_BINARY64_DIMENSIONS = frozenset({"cost_usd", "time_s"})
+
+
 def _is_int(value: object) -> bool:
     return isinstance(value, int) and not isinstance(value, bool)
 
@@ -81,8 +88,8 @@ def _check_float(value: object, name: str) -> None:
         raise ValueError(f"{name} must be a finite non-negative number, got {value!r}")
     try:
         ok = math.isfinite(value) and value >= 0
-    except OverflowError:
-        ok = False
+    except OverflowError:  # an int beyond float range: never echo it
+        raise ValueError(f"{name} must be a finite non-negative number") from None
     if not ok:
         raise ValueError(f"{name} must be a finite non-negative number, got {value!r}")
 
@@ -172,6 +179,8 @@ class Grant:
                 raise ValueError(f"limit for {key!r} must be a Limit")
             if is_count(key) and lim.bound is Bound.FINITE and not _is_int(lim.value):
                 raise ValueError(f"count limit {key!r} must be an int, got {lim.value!r}")
+            if key in _BINARY64_DIMENSIONS and lim.bound is Bound.FINITE:
+                _require_binary64(lim.value, f"{key} limit")
         for dim, ph in self.phase.items():
             if not is_dimension(dim):
                 raise ValueError(f"unknown phase dimension {dim!r}")
@@ -222,9 +231,13 @@ class Consumption:
             v = getattr(self, name)
             if v is not None:
                 _check_count(v, name)
+        # Cost and time: exactly representable as binary64 (checked first, so a
+        # huge int is named by its bound, never echoed).
         if self.cost_usd is not None:
+            _require_binary64(self.cost_usd, "cost_usd")
             _check_float(self.cost_usd, "cost_usd")
         if self.elapsed_s is not None:
+            _require_binary64(self.elapsed_s, "elapsed_s")
             _check_float(self.elapsed_s, "elapsed_s")
         coverage = Coverage(self.per_tool_coverage)
         for tool, n in self.per_tool.items():
@@ -301,6 +314,7 @@ def _check_allocation(values: object, where: str) -> dict[str, int | float]:
         if is_count(key):
             _check_count(value, f"{where}[{key!r}]")
         else:
+            _require_binary64(value, f"{where}[{key!r}]")
             _check_float(value, f"{where}[{key!r}]")
         out[key] = value
     return out
@@ -481,6 +495,7 @@ class IngestionResult:
     notes: tuple[str, ...] = ()  # informational; never affects verdicts or coverage
 
     def __post_init__(self) -> None:
+        _require_binary64(self.recommended_time_tolerance_s, "recommended_time_tolerance_s")
         _check_float(self.recommended_time_tolerance_s, "recommended_time_tolerance_s")
         for name, n in self.source_counts.items():
             _check_count(n, f"source_counts[{name!r}]")

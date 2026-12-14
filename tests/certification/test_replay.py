@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import dataclasses
 
+import pytest
+
 from agent_contracts.certification.model import (
     Bound,
     Consumption,
@@ -419,43 +421,26 @@ def test_large_count_floor_at_the_grant_is_unverifiable_not_violated() -> None:
     assert res.unverifiable[(ROOT, "tokens")] == "lower bound within the limit"
 
 
-def test_large_int_cost_compares_exactly_on_a_single_node() -> None:
-    """Fix wave 2 item 3 (CX2-3): an int cost is never cast to float."""
-    big = 2**53
-    g = grant_with(cost_usd=fin(big + 3))
-    over = replay(make_record(grant=g, consumption=Consumption(cost_usd=big + 4)))
-    assert [(e.dimension, e.excess) for e in over.excesses] == [("cost_usd", 1)]
-    at = replay(make_record(grant=g, consumption=Consumption(cost_usd=big + 3)))
-    assert at.excesses == ()
-    assert (ROOT, "cost_usd") in at.checked
-    floor = replay(
-        make_record(
-            grant=g,
-            consumption=Consumption(cost_usd=big + 4, lower_bound=frozenset({"cost_usd"})),
-        )
-    )
-    assert [(e.dimension, e.excess, e.floor) for e in floor.excesses] == [("cost_usd", 1, True)]
+@pytest.mark.parametrize(
+    ("grant", "spend"),
+    [
+        (BIG + 3, BIG + 4),  # CX2-3: int grant and int spend above 2**53
+        (BIG + 3, float(BIG + 4)),  # CX3-1 single node: int grant, float spend
+        (float(BIG + 4), BIG + 4),  # an int spend above 2**53 under a float grant
+    ],
+)
+def test_unrepresentable_cost_scenarios_are_rejected(grant: object, spend: object) -> None:
+    """Fix wave 5: a cost above 2**53 as an int is rejected at input, never judged."""
+    with pytest.raises(ValueError, match=r"cost_usd.*2\*\*53") as info:
+        make_record(grant=grant_with(cost_usd=fin(grant)), consumption=Consumption(cost_usd=spend))
+    assert str(BIG + 3) not in str(info.value) and str(BIG + 4) not in str(info.value)
 
 
-def test_mixed_int_float_cost_compares_exactly_on_a_single_node() -> None:
-    """Fix wave 3 item 1 (CX3-1): an int grant against a float spend."""
-    big = 2**53
-    g = grant_with(cost_usd=fin(big + 3))
-    over = replay(make_record(grant=g, consumption=Consumption(cost_usd=float(big + 4))))
-    assert [(e.dimension, e.excess) for e in over.excesses] == [("cost_usd", 1)]
-    floor = replay(
-        make_record(
-            grant=g,
-            consumption=Consumption(cost_usd=float(big + 4), lower_bound=frozenset({"cost_usd"})),
-        )
-    )
-    assert [(e.dimension, e.floor) for e in floor.excesses] == [("cost_usd", True)]
-    at = replay(
-        make_record(
-            grant=grant_with(cost_usd=fin(big + 4)),
-            consumption=Consumption(cost_usd=float(big + 4)),
-        )
-    )
+def test_representable_int_cost_compares_as_a_float() -> None:
+    g = grant_with(cost_usd=fin(BIG - 2))
+    over = replay(make_record(grant=g, consumption=Consumption(cost_usd=BIG)))
+    assert [(e.dimension, e.excess) for e in over.excesses] == [("cost_usd", 2)]
+    at = replay(make_record(grant=g, consumption=Consumption(cost_usd=float(BIG - 2))))
     assert at.excesses == ()
 
 
@@ -482,3 +467,17 @@ def test_huge_counts_replay_in_bulk() -> None:
         "iterations": big,
         "tool_invocations": big,
     }
+
+
+def test_display_helper_never_raises_on_overflow() -> None:
+    """Fix wave 4 item 3, kept in wave 5 on the certification helper."""
+    from fractions import Fraction
+
+    from agent_contracts.certification.replay import _display
+
+    huge = Fraction(10**400) + Fraction(1, 2)
+    assert _display(huge, 0.5) == 10**400  # float() overflows: truncate toward zero
+    assert _display(Fraction(3, 2), 0.5) == 1.5 and type(_display(Fraction(3, 2), 0.5)) is float
+    assert _display(Fraction(6, 2), 1.5) == 3.0 and type(_display(Fraction(6, 2), 1.5)) is float
+    assert _display(Fraction(6, 2), 1, 2) == 3 and type(_display(Fraction(6, 2), 1, 2)) is int
+    assert _display(7, 1) == 7 and _display(0.25, 0.25) == 0.25
