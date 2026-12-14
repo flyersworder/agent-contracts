@@ -51,3 +51,9 @@ Index of the verified reading notes in this folder, moved verbatim from the Refe
   a sampled SCM and is scored on the recovered mechanism. Cite it as the
   causal-discovery benchmark our coordination benchmark is not. Both notes
   are abstract-level only; read the bodies before quoting a number.
+
+- `2026-12-14-yang-unfaithful-work-reports.md` (arXiv 2611.25760): coding
+  agents' work reports carry at least one unfaithful claim in 37% of sampled
+  reports, and the remedy is checking each claim against the records. Spend
+  certification is that remedy for budget claims. Cite it as motivation for
+  certifying from recorded data; §4–§5 not yet read.
