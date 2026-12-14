@@ -176,8 +176,12 @@ def _plan_node(
         cap = 0 if limit is None else limit
         if floor is None:
             return
-        if _exceeds(dim, floor + out, cap):
-            over = floor + out - cap
+        # The floor plus the out-flow can round past 2**53 even when each is
+        # representable: decide on the exact sum whenever an int takes part.
+        # Two floats keep Python's float sum, so their path is unchanged.
+        committed = _decision_sum([floor, out], cap)
+        if not _exact_le(committed, cap, _COST_EPSILON if dim == "cost_usd" else 0.0):
+            over = _display(_exact_sub(committed, cap), floor, out, cap)
             plan.floor_excesses.append(
                 Excess(
                     node=node,
@@ -713,7 +717,7 @@ def _exact_sub(a: int | float | Fraction, b: int | float | Fraction) -> int | fl
     return a - b
 
 
-def _exact_le(a: int | float, b: int | float, tolerance: float) -> bool:
+def _exact_le(a: int | float | Fraction, b: int | float | Fraction, tolerance: float) -> bool:
     """``a <= b + tolerance``: two floats on the float path, else exactly."""
     if not tolerance:
         return bool(a <= b)  # Python compares int, float and Fraction exactly

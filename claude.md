@@ -194,6 +194,14 @@ cancel) — meaning **no global lock and no central accountant**.
   zeros when you mean zero.
 - **The monitor enforces `consumed ≤ in_flow` only.** The `+ out_flow` term has no
   node-local analogue and is verify()'s job alone.
+- **Precision scope (v0.6.0): cost is IEEE-754 double plus the absolute 1e-9
+  epsilon.** Cost and time must be binary64-representable (a float, or an int
+  with `abs <= 2**53`). A sum of k cost terms (in-flow, out-flow, `used +
+  allocated`, `consumed + out_flow`) can round by up to about
+  `(k - 1) * 2**-53` times the sum of their magnitudes, so a node-level
+  overspend smaller than that can go undetected (about 4.4e-10 at $1,000,000
+  over five terms). Certification's run-boundary sum, floor checks and time
+  comparison are exact; core deliberately stays float.
 - Not thread-safe. Reclaimed budget is not re-delegatable in v1.
 
 **Files**:

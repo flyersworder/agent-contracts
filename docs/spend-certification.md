@@ -73,9 +73,21 @@ status unknown > stopped late. The label informs; it never excuses.
   float exactly, so cost arithmetic is ordinary float arithmetic, governed by
   the epsilon as for all-float inputs. Counts (`tokens`, `tool_invocations`,
   `iterations`, `tool:<name>`) are unbounded ints and never pass through float.
-  Two checks still decide exactly: the run-boundary sum (below) and the time
-  comparison when an int takes part. A comparison of two floats keeps the
-  float path. Every reported figure is a plain number, a float when a float
+  Three checks still decide exactly: the run-boundary sum (below), a floor
+  plus its node's out-flow against the node's cap, and the time comparison
+  when an int takes part. A comparison of two floats keeps the float path.
+- **Core precision scope.** `DelegationGraph` conservation and every
+  node-level cost decision it makes (in-flow and out-flow as sums of edges,
+  `used + allocated`, `consumed + out_flow`) use IEEE-754 double arithmetic
+  plus the absolute 1e-9 epsilon. A sum of k cost terms can round by up to
+  about `(k - 1) * 2**-53` times the sum of their magnitudes, so an
+  overspend smaller than that rounding can go undetected at node level. At a
+  node total of $1,000,000 over five terms the bound is about 4.4e-10, under
+  the epsilon; at $10,000 it is about 4.4e-12. Certification's run-boundary
+  sum, the floor-plus-out-flow addition and the time comparison are exact,
+  so spend beyond the root grant is caught at the run boundary whatever the
+  node-level rounding; the in-flow and out-flow a node is judged with are
+  still core's sums. Every reported figure is a plain number, a float when a float
   took part and an int otherwise; a figure beyond float range is the int
   truncated toward zero, never an error. An excess is computed only once a
   violation is decided.

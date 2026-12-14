@@ -194,6 +194,58 @@ def test_floor_with_out_flow_proves_excess() -> None:
     )
 
 
+def test_floor_plus_out_flow_decides_exactly_past_2_53() -> None:
+    """A floor of 2**53-1 plus an out-flow of 2.0 is 2**53+1, one over a 2.0**53 cap.
+
+    Every operand is representable; only their float SUM rounds (to the cap,
+    ties-to-even), which hid the excess before the decision was made exact.
+    """
+    cap = 2.0**53
+    rec = graph_record(
+        grant=make_grant(cost_usd=cap),
+        nodes=("a", "b"),
+        edges=(
+            (ROOT, "a", alloc(cost_usd=cap)),
+            ("a", "b", alloc(tokens=60, cost_usd=2.0, tool_invocations=5, iterations=2)),
+        ),
+        consumption={
+            ROOT: spent(),
+            "a": spent(
+                cost_usd=2**53 - 1, lower_bound=frozenset({"cost_usd"}), per_tool_coverage="partial"
+            ),
+            "b": spent(),
+        },
+    )
+    [ex] = [e for e in replay(rec).excesses if e.dimension == "cost_usd"]
+    assert (ex.node, ex.used, ex.out_flow, ex.floor) == ("a", 2**53 - 1, 2.0, True)
+    assert ex.excess == 1
+    assert ex.beyond_tolerance == 1
+    assert type(ex.excess) is float  # a float operand: a plain public value
+    assert certify_run(rec).verdict is Verdict.VIOLATED
+
+
+def test_all_float_floor_plus_out_flow_keeps_the_float_path() -> None:
+    """Two floats are summed and compared as floats, bit for bit as before."""
+    rec = graph_record(
+        grant=make_grant(cost_usd=1.0),
+        nodes=("a", "b"),
+        edges=(
+            (ROOT, "a", alloc(cost_usd=1.0)),
+            ("a", "b", alloc(tokens=60, cost_usd=0.7, tool_invocations=5, iterations=2)),
+        ),
+        consumption={
+            ROOT: spent(),
+            "a": spent(
+                cost_usd=0.4, lower_bound=frozenset({"cost_usd"}), per_tool_coverage="partial"
+            ),
+            "b": spent(),
+        },
+    )
+    [ex] = [e for e in replay(rec).excesses if e.dimension == "cost_usd"]
+    assert ex.excess == 0.4 + 0.7 - 1.0  # the float expression, not Fraction's 0.1
+    assert type(ex.excess) is float
+
+
 def test_root_local_consumption_and_out_flow() -> None:
     rec = graph_record(
         grant=grant_with(tokens=Limit(bound=Bound.FINITE, value=150)),
