@@ -1,7 +1,7 @@
-"""Regenerate every spend-certification figure cited in the paper outline.
+"""Regenerate every spend-certification figure cited in the paper.
 
-``docs/paper-outline-spend-certification.md`` cites figures from three case
-studies. This script prints each of them straight from the library
+The spend-certification paper cites figures from three case studies. This
+script prints each of them straight from the library
 (``certify_runs``, ``compare_arms``, ``certify_run``) and the adapters, so a
 figure in the paper is never copied from an old report. Each section runs only
 when its input is given:
@@ -11,11 +11,11 @@ when its input is given:
         --tbench-timeouts runs/spend-cert/tbench-tasks/timeouts.json \\
         --dabstep-results <agentic-data-contracts>/experiments/dabstep-contract-eval/results \\
         --chamber-wt runs/m6-wt-ladder-final.parquet \\
-        --chamber-lt paper/aamas2027/runs/lownego-lt.parquet \\
-        --chamber-lt paper/aamas2027/runs/lownego-glm-lt.parquet
+        --chamber-lt <light-tunnel all-low archive>.parquet
 
-Terminal-Bench job configs can hold credentials, so this script reads only the
-named multiplier keys from them and prints nothing else from those files.
+Terminal-Bench job and trial configs can hold credentials, so this script reads
+only the named multiplier and timeout keys from them and prints nothing else
+from those files.
 """
 
 from __future__ import annotations
