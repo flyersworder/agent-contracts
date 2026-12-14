@@ -5,7 +5,7 @@
 - **Repository**: https://github.com/flyersworder/agent-contracts
 - **Package**: `ai-agent-contracts` on PyPI, version 0.6.0
 - **Python**: >=3.12; **package manager**: uv; src-layout
-- **Status**: Production-ready, v0.6.0; 2691 tests passing / 10 skipped, 94% coverage.
+- **Status**: Production-ready, v0.6.0; 2705 tests passing / 10 skipped, 94% coverage.
 
 ## Commands
 
