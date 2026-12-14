@@ -49,6 +49,20 @@ jobs:
       - run: uv sync --all-extras --dev --frozen
       - run: uv run pytest --cov=agent_contracts --cov-report=term-missing
 
+  import-isolation-base:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          cache-dependency-glob: "pyproject.toml"
+      - run: uv python install 3.13
+      - run: uv sync --dev --frozen
+      - run: uv run pytest tests/test_import_isolation.py tests/certification -q -k "not surface_matches_main"
+
   security:
     runs-on: ubuntu-latest
     permissions:

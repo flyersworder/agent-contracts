@@ -52,7 +52,7 @@ from typing import Any, cast
 from agent_contracts.core.contract import Contract
 from agent_contracts.core.delegation import ConservationViolationError
 from agent_contracts.core.monitor import ResourceMonitor
-from agent_contracts.core.resource_vector import _COST_EPSILON, ResourceVector
+from agent_contracts.core.resource_vector import _COST_EPSILON, ResourceVector, _le
 
 
 def _synchronized[Method: Callable[..., Any]](method: Method) -> Method:
@@ -125,10 +125,40 @@ class FlowConservationError(ConservationViolationError):
         # violation at all.
         super().__init__(
             message,
-            requested=math.ceil(out_flow + consumed),
-            available=math.floor(in_flow) if in_flow is not None else 0,
+            requested=_whole(out_flow + consumed, math.ceil),
+            available=_whole(in_flow, math.floor) if in_flow is not None else 0,
             parent_id=node_id,
         )
+
+
+def _whole(value: float, rounding: Callable[[float], int]) -> int:
+    """``rounding(value)`` for the inherited int fields; inf and nan as they are.
+
+    ``math.ceil`` raises on a non-finite float (OverflowError on inf, ValueError
+    on nan), which would replace the FlowConservationError being raised. A sum of
+    finite allocations can itself be inf (1e308 + 1e308), so it is reported as is.
+    """
+    if isinstance(value, float) and not math.isfinite(value):
+        return value  # type: ignore[return-value]
+    return rounding(value)
+
+
+@dataclass(frozen=True)
+class FlowViolation:
+    """One violated dimension at one node.
+
+    ``in_flow`` is ``None`` when the node's in-flow does not declare the
+    dimension at all (an unfunded tool), or for the ``"unknown"`` catch-all.
+    ``dimension`` is ``"tokens"``, ``"cost_usd"``, ``"tool_invocations"``,
+    ``"iterations"``, ``"tool:<name>"`` or ``"unknown"``.
+    """
+
+    node_id: str
+    dimension: str
+    in_flow: float | None
+    consumed: float
+    out_flow: float
+    deficit: float
 
 
 @dataclass
@@ -589,6 +619,81 @@ class DelegationGraph:
             stack.extend(e.target for e in self._edges.values() if e.source == current)
         return False
 
+    def _attribute(
+        self,
+        name: str,
+        *,
+        in_flow: ResourceVector,
+        consumed: ResourceVector,
+        out_flow: ResourceVector,
+    ) -> list[FlowViolation]:
+        """Every violated dimension at ``name``, in the canonical dimension order.
+
+        Scalars first (tokens, cost_usd, tool_invocations, iterations), then
+        named tools sorted by name. The list is empty only when nothing
+        violates; a violation the walk cannot attribute is reported once as
+        ``"unknown"``, matching the historic catch-all.
+        """
+        found: list[FlowViolation] = []
+        for dimension in ("tokens", "cost_usd", "tool_invocations", "iterations"):
+            limit = getattr(in_flow, dimension)
+            used = getattr(consumed, dimension) or 0
+            allocated = getattr(out_flow, dimension) or 0
+            # Match ResourceVector.__le__'s cost-axis tolerance here too: the
+            # gating `_violates()` call already applied it, so an attribution
+            # walk that compares cost exactly could disagree with that
+            # verdict and fall through to the "unknown dimension" catch-all.
+            # Counts take no tolerance, and an int cost against an int limit is
+            # compared exactly: adding a tolerance would round an int above 2**53
+            # (see resource_vector._le, which this reuses).
+            if limit is None:
+                continue
+            tolerance = _COST_EPSILON if dimension == "cost_usd" else 0.0
+            over = not _le(used + allocated, limit, tolerance)
+            if over:
+                found.append(
+                    FlowViolation(name, dimension, limit, used, allocated, used + allocated - limit)
+                )
+        tools = set(in_flow.per_tool) | set(consumed.per_tool) | set(out_flow.per_tool)
+        for tool in sorted(tools):
+            used = consumed.per_tool.get(tool, 0)
+            allocated = out_flow.per_tool.get(tool, 0)
+            if tool in in_flow.per_tool:
+                limit = in_flow.per_tool[tool]
+                if used + allocated > limit:
+                    found.append(
+                        FlowViolation(
+                            name, f"tool:{tool}", limit, used, allocated, used + allocated - limit
+                        )
+                    )
+            elif name != self.ROOT and used + allocated > 0:
+                # Undeclared, which is not the same as a budget of zero: the
+                # payload reports in_flow=None so the audit trail keeps the
+                # distinction the propagation rule is built on.
+                found.append(
+                    FlowViolation(name, f"tool:{tool}", None, used, allocated, used + allocated)
+                )
+        if not found:
+            found.append(FlowViolation(name, "unknown", None, 0, 0, 0))
+        return found
+
+    def violations(self) -> list[FlowViolation]:
+        """Every flow violation in the graph: every node, every dimension.
+
+        Abandoned nodes are included and judged against their frozen
+        pre-refund in-flow, exactly as :meth:`verify` does. Order is node
+        insertion order, then the canonical dimension order, so
+        ``violations()[0]`` is the violation :meth:`verify` raises.
+        """
+        found: list[FlowViolation] = []
+        for name in self._nodes:
+            in_flow, consumed, out_flow = self._flow_state(name)
+            if self._violates(name, in_flow=in_flow, consumed=consumed, out_flow=out_flow):
+                found.extend(
+                    self._attribute(name, in_flow=in_flow, consumed=consumed, out_flow=out_flow)
+                )
+        return found
+
     def _raise_flow_error(
         self,
         name: str,
@@ -607,68 +712,34 @@ class DelegationGraph:
         the out-flow is prospective, ``"runtime"`` for :meth:`check_node`.
         """
         verb = "would over-allocate" if kind == "allocation" else "violates flow conservation on"
-
-        def raise_for(
-            dimension: str,
-            limit: float,
-            used: float,
-            allocated: float,
-            what: str,
-        ) -> None:
-            raise FlowConservationError(
-                f"node '{name}' {verb} {what}: consumption {used} + "
-                f"out-flow {allocated} exceeds in-flow {limit}",
-                node_id=name,
-                dimension=dimension,
-                in_flow=limit,
-                consumed=used,
-                out_flow=allocated,
-                deficit=used + allocated - limit,
-                contributing_edges=self.contributing_edges(name),
+        first = self._attribute(name, in_flow=in_flow, consumed=consumed, out_flow=out_flow)[0]
+        used, allocated = first.consumed, first.out_flow
+        if first.dimension == "unknown":
+            message = f"node '{name}' violates flow conservation"
+        elif first.in_flow is None:
+            tool = first.dimension.removeprefix("tool:")
+            message = (
+                f"node '{name}' {verb} tool '{tool}': its in-flow does not fund "
+                f"that tool at all (consumption {used} + out-flow {allocated})"
             )
-
-        for dimension in ("tokens", "cost_usd", "tool_invocations", "iterations"):
-            limit = getattr(in_flow, dimension)
-            used = getattr(consumed, dimension) or 0
-            allocated = getattr(out_flow, dimension) or 0
-            # Match ResourceVector.__le__'s cost-axis tolerance here too: the
-            # gating `_violates()` call already applied it, so an attribution
-            # walk that compares cost exactly could disagree with that
-            # verdict and fall through to the "unknown dimension" catch-all.
-            tolerance = _COST_EPSILON if dimension == "cost_usd" else 0.0
-            if limit is not None and used + allocated > limit + tolerance:
-                raise_for(dimension, limit, used, allocated, dimension)
-        tools = set(in_flow.per_tool) | set(consumed.per_tool) | set(out_flow.per_tool)
-        for tool in sorted(tools):
-            used = consumed.per_tool.get(tool, 0)
-            allocated = out_flow.per_tool.get(tool, 0)
-            if tool in in_flow.per_tool:
-                limit = in_flow.per_tool[tool]
-                if used + allocated > limit:
-                    raise_for(f"tool:{tool}", limit, used, allocated, f"tool '{tool}'")
-            elif name != self.ROOT and used + allocated > 0:
-                # Undeclared, which is not the same as a budget of zero: the
-                # payload reports in_flow=None so the audit trail keeps the
-                # distinction the propagation rule is built on.
-                raise FlowConservationError(
-                    f"node '{name}' {verb} tool '{tool}': its in-flow does not fund "
-                    f"that tool at all (consumption {used} + out-flow {allocated})",
-                    node_id=name,
-                    dimension=f"tool:{tool}",
-                    in_flow=None,
-                    consumed=used,
-                    out_flow=allocated,
-                    deficit=used + allocated,
-                    contributing_edges=self.contributing_edges(name),
-                )
+        else:
+            what = (
+                f"tool '{first.dimension.removeprefix('tool:')}'"
+                if first.dimension.startswith("tool:")
+                else first.dimension
+            )
+            message = (
+                f"node '{name}' {verb} {what}: consumption {used} + "
+                f"out-flow {allocated} exceeds in-flow {first.in_flow}"
+            )
         raise FlowConservationError(
-            f"node '{name}' violates flow conservation",
+            message,
             node_id=name,
-            dimension="unknown",
-            in_flow=None,
-            consumed=0,
-            out_flow=0,
-            deficit=0,
+            dimension=first.dimension,
+            in_flow=first.in_flow,
+            consumed=used,
+            out_flow=allocated,
+            deficit=first.deficit,
             contributing_edges=self.contributing_edges(name),
         )
 

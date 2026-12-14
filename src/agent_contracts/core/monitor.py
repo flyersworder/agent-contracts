@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any
 
-from agent_contracts.core.contract import ResourceConstraints
+from agent_contracts.core.contract import ResourceConstraints, _require_binary64_input
 
 
 @dataclass
@@ -60,6 +60,9 @@ class ResourceUsage:
     def __post_init__(self) -> None:
         """Validate resource usage values are non-negative."""
         self._lock = threading.Lock()
+        # Cost and time are binary64 inputs (see contract.py), checked first.
+        _require_binary64_input(self.cost_usd, "cost_usd")
+        _require_binary64_input(self.compute_seconds, "compute_seconds")
         for field_name in [
             "tokens",
             "reasoning_tokens",
@@ -115,6 +118,7 @@ class ResourceUsage:
         Raises:
             ValueError: If cost or tokens are negative
         """
+        _require_binary64_input(cost, "cost")
         if cost < 0:
             raise ValueError(f"Cost must be non-negative, got {cost}")
         if tokens < 0:
@@ -187,6 +191,7 @@ class ResourceUsage:
         Raises:
             ValueError: If seconds is negative
         """
+        _require_binary64_input(seconds, "seconds")
         if seconds < 0:
             raise ValueError(f"Compute time must be non-negative, got {seconds}")
         with self._lock:
@@ -202,6 +207,7 @@ class ResourceUsage:
         Raises:
             ValueError: If cost_usd is negative
         """
+        _require_binary64_input(cost_usd, "cost_usd")
         if cost_usd < 0:
             raise ValueError(f"Cost must be non-negative, got {cost_usd}")
         with self._lock:

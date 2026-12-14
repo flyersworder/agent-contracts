@@ -152,3 +152,118 @@ def test_per_tool_defensive_copy_not_aliased_to_caller_dict():
     v = ResourceVector(per_tool=source)
     source["exp"] = 99
     assert v.per_tool["exp"] == 3
+
+
+# --------------------------------------------------------------- large integer counts
+# Spend-certification fix wave, item 1: an int count compared through `b + 0.0`
+# is rounded to a float, so 2**53 + 4 <= 2**53 + 3 came out True.
+
+
+def test_le_large_integer_counts_compare_exactly():
+    big = 2**53
+    assert not (ResourceVector(tokens=big + 4) <= ResourceVector(tokens=big + 3))
+    assert not (
+        ResourceVector(tool_invocations=big + 4) <= ResourceVector(tool_invocations=big + 3)
+    )
+    assert not (ResourceVector(iterations=big + 4) <= ResourceVector(iterations=big + 3))
+
+
+def test_le_large_integer_counts_equal_is_within():
+    big = 2**53
+    # 2**53 + 1 rounds DOWN to 2**53 as a float: an exact equal must still hold.
+    assert ResourceVector(tokens=big + 1) <= ResourceVector(tokens=big + 1)
+    assert ResourceVector(iterations=big + 1) <= ResourceVector(iterations=big + 1)
+
+
+# --------------------------------------------------------------- representable costs
+# Spend-certification fix wave 5: a cost must be exactly representable as a
+# binary64 float, a float or an int with abs(x) <= 2**53. Waves 2-4 made mixed
+# int/float cost arithmetic exact above 2**53 and kept finding another path that
+# rounded; the input rule removes the whole class. Counts stay unbounded ints.
+
+BIG = 2**53
+
+
+@pytest.mark.parametrize("cost", [BIG, -BIG, float(BIG), 2.0**60, 0, 0.5])
+def test_representable_cost_is_accepted(cost):
+    assert ResourceVector(cost_usd=cost).cost_usd == cost
+
+
+@pytest.mark.parametrize("cost", [BIG + 1, -(BIG + 1), BIG + 3, 10 * BIG, 10**400])
+def test_unrepresentable_int_cost_is_rejected(cost):
+    with pytest.raises(ValueError, match=r"cost_usd .*2\*\*53") as info:
+        ResourceVector(cost_usd=cost)
+    assert str(cost) not in str(info.value)  # the bound is named, never the value
+
+
+def test_wave_2_to_4_cost_scenarios_are_rejected_at_input():
+    """CX2-3 (int cost 2**53+3 vs +4), CX3-1 single node, and the wave-4 sums."""
+    for cost in (BIG + 4, BIG + 3, BIG + 2):
+        with pytest.raises(ValueError, match="2\\*\\*53"):
+            ResourceVector(cost_usd=cost)
+
+
+def test_le_float_costs_keep_the_epsilon():
+    assert ResourceVector(cost_usd=0.1 + 0.1 + 0.1) <= ResourceVector(cost_usd=0.3)
+    assert ResourceVector(cost_usd=1.0 + 5e-10) <= ResourceVector(cost_usd=1)
+    assert not (ResourceVector(cost_usd=1.0 + 2e-9) <= ResourceVector(cost_usd=1))
+
+
+def test_representable_int_costs_compare_and_sum_as_at_418714d():
+    assert not (ResourceVector(cost_usd=BIG) <= ResourceVector(cost_usd=BIG - 2))
+    assert ResourceVector(cost_usd=BIG) <= ResourceVector(cost_usd=float(BIG))
+    total = ResourceVector(cost_usd=1) + ResourceVector(cost_usd=0.1)
+    assert type(total.cost_usd) is float and total.cost_usd == 1 + 0.1
+    floats = ResourceVector(cost_usd=0.1) + ResourceVector(cost_usd=0.2)
+    assert floats.cost_usd == 0.1 + 0.2
+
+
+def test_zero_vector_keeps_an_int_cost_int():
+    """The additive identity must not turn an int cost into a float."""
+    total = ResourceVector.ZERO + ResourceVector(cost_usd=7)
+    assert total.cost_usd == 7
+    assert isinstance(total.cost_usd, int)
+    same = ResourceVector(cost_usd=0.5) + ResourceVector.ZERO
+    assert same.cost_usd == 0.5 and isinstance(same.cost_usd, float)
+
+
+def test_mixed_exact_helpers_are_gone():
+    """Wave 5 reverts core cost arithmetic to 418714d: no mixed-exact helpers remain."""
+    import agent_contracts.core.resource_vector as rv
+
+    for name in ("_exact_add", "_exact_sub", "_is_mixed", "_display"):
+        assert not hasattr(rv, name), name
+
+
+# ---------------------------------------------------------------- fix wave 7
+# The input rule's types: ints (numpy ints via operator.index) bounded to 2**53,
+# and floats (numpy floats included) whose float() round trip loses nothing.
+# Decimal, Fraction, str and bool are refused, naming the field.
+
+from decimal import Decimal  # noqa: E402
+from fractions import Fraction  # noqa: E402
+
+
+@pytest.mark.parametrize("bad", [Decimal("0.5"), Fraction(1, 3), Fraction(2, 1), "0.5", True])
+def test_non_binary64_types_are_rejected(bad):
+    with pytest.raises(ValueError, match="cost_usd") as info:
+        ResourceVector(cost_usd=bad)
+    assert repr(bad) not in str(info.value)
+    with pytest.raises(ValueError, match="cost_usd"):
+        ResourceConstraints(cost_usd=bad)
+    with pytest.raises(ValueError, match="compute_seconds"):
+        ResourceConstraints(compute_seconds=bad)
+
+
+def test_numpy_scalars_follow_the_rule():
+    np = pytest.importorskip("numpy")
+    assert ResourceVector(cost_usd=np.int64(5)).cost_usd == 5
+    assert ResourceVector(cost_usd=np.float32(0.5)).cost_usd == 0.5
+    assert ResourceVector(cost_usd=np.float64(0.1)).cost_usd == 0.1
+    with pytest.raises(ValueError, match=r"cost_usd .*2\*\*53") as info:
+        ResourceVector(cost_usd=np.int64(2**53 + 3))
+    assert str(2**53 + 3) not in str(info.value)
+    with pytest.raises(ValueError, match=r"cost_usd .*2\*\*53"):
+        ResourceConstraints(cost_usd=np.int64(2**53 + 3))
+    with pytest.raises(ValueError, match="cost_usd"):
+        ResourceVector(cost_usd=np.bool_(True))

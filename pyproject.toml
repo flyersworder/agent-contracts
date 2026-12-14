@@ -1,7 +1,7 @@
 [project]
 name = "ai-agent-contracts"
 # Version must match src/agent_contracts/__init__.py:__version__
-version = "0.5.0"
+version = "0.6.0"
 description = "A formal framework for governing autonomous AI agents through explicit resource constraints and temporal boundaries"
 readme = "README.md"
 requires-python = ">=3.12"
@@ -94,8 +94,11 @@ packages = ["src/agent_contracts"]
 # `evaluation/` and `results/` hold experiment pipelines, figures, and run
 # output (2.6 MB and 212 KB respectively, measured in the published 0.4.0
 # sdist); `benchmarks/` holds demo scripts;
-# `docs/` is published on GitHub and linked from the README; `uv.lock` pins a
-# development environment that an installer resolves fresh anyway.
+# `docs/` is published on GitHub and linked from the README, except
+# `docs/spend-certification-record-format.md`, which ships because the test
+# suite reads it (`tests/certification/test_record_format_doc.py` loads its
+# example); `uv.lock` pins a development environment that an installer
+# resolves fresh anyway.
 #
 # This is an explicit allowlist rather than an exclude list so that new
 # top-level directories do not silently start shipping. `LICENSE` is listed
@@ -115,6 +118,7 @@ include = [
     "/CHANGELOG.md",
     "/LICENSE",
     "/SECURITY.md",
+    "/docs/spend-certification-record-format.md",
 ]
 exclude = [
     "/tests/evaluation",

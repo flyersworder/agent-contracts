@@ -33,6 +33,7 @@ from agent_contracts.core.delegation_graph import (
     DelegationGraph,
     EdgeAllocation,
     FlowConservationError,
+    FlowViolation,
     GraphLintError,
     GraphNode,
 )
@@ -116,6 +117,7 @@ __all__ = [
     "ExecutionLog",
     "ExecutionResult",
     "FlowConservationError",
+    "FlowViolation",
     "GraphLintError",
     "GraphNode",
     "HookResult",
