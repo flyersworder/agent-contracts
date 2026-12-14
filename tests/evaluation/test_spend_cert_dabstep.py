@@ -483,6 +483,21 @@ def test_slug_collision_across_tasks_is_unverifiable_for_every_claimant(fx: Fixt
     assert verdicts == {"a/b": "unverifiable", "a-b": "unverifiable"}
 
 
+def test_case_only_collision_is_unverifiable_for_every_claimant(fx: Fixture) -> None:
+    """Fix wave 2 item 7 (RR-1): ``T1`` and ``t1`` share one file on macOS.
+
+    Keyed on the case-folded resolved path, so both claimants are flagged on every
+    platform, whether or not the filesystem folds case.
+    """
+    fx.row("T1", "contract", returns=41)
+    fx.row("t1", "contract", returns=10)
+    data = fx.load()
+    keyed = [i for i in data.issues if i.key is not None]
+    assert sorted(i.key.task_id for i in keyed) == ["T1", "t1"]
+    assert all(r.consumption.tool_invocations is None for r in data.records)
+    assert sum("different run" in n for n in data.notes) == 1
+
+
 def test_slug_collision_and_retry_both_apply(fx: Fixture) -> None:
     fx.row("a/b", "contract", returns=3)
     fx.row("a/b", "contract", returns=3)  # a retry of the same identity

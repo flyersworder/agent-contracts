@@ -359,3 +359,15 @@ def test_large_integer_token_spend_at_the_grant_is_within():
     g.monitor_for("root").usage.add_tokens(big + 1)
     assert g.violations() == []
     g.verify()
+
+
+def test_large_integer_cost_excess_is_attributed_exactly():
+    """Spend-certification fix wave 2, item 3: no float rounding of int costs."""
+    big = 2**53
+    g = _graph(cost_usd=big + 3)
+    g.seal()
+    usage = g.monitor_for("root").usage
+    usage.cost_usd = 0  # an int zero: 0.0 + int would round
+    usage.add_cost(big + 4)
+    [v] = g.violations()
+    assert (v.node_id, v.dimension, v.deficit) == ("root", "cost_usd", 1)

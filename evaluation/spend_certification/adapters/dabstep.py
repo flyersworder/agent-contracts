@@ -184,6 +184,11 @@ def _identity(r: Any) -> tuple[str, str] | None:
     return (str(task), arm) if arm else None
 
 
+def _slot(resolved: Path) -> str:
+    """The file a resolved trace path names, case-folded (see the claimant grouping)."""
+    return str(resolved).casefold()
+
+
 def _required_count(r: dict[str, Any], name: str, where: str) -> int:
     value = as_count(r.get(name), field=name)
     if value is None:
@@ -243,14 +248,17 @@ def load(
     # Claims are grouped by RESOLVED trace path, not by raw task id: the harness
     # slugs task, arm and model into the file name, so distinct tasks (``a/b``
     # and ``a-b``) can name one file, and the later run overwrites the earlier.
-    claimants: dict[Path, set[tuple[str, str, str]]] = defaultdict(set)
-    last_by_trace: dict[tuple[str, str, str, Path], int] = {}
+    # The key is case-folded: on a case-insensitive filesystem (macOS) ``T1`` and
+    # ``t1`` are one file too. On a case-sensitive one this flags a pair that did
+    # not collide, which costs a verdict, never a false certificate.
+    claimants: dict[str, set[tuple[str, str, str]]] = defaultdict(set)
+    last_by_trace: dict[tuple[str, str, str, str], int] = {}
     for idx, (model, _f, _n, row, task, arm) in enumerate(parsed):
         tp = row.get("trace_path")
         if isinstance(tp, str) and tp:
-            resolved = (traces_dir / tp).resolve()
-            claimants[resolved].add((model, task, arm))
-            last_by_trace[(model, task, arm, resolved)] = idx
+            slot = _slot((traces_dir / tp).resolve())
+            claimants[slot].add((model, task, arm))
+            last_by_trace[(model, task, arm, slot)] = idx
 
     check = FieldCheck()
     attempts: Counter[tuple[str, str, str]] = Counter()
@@ -281,13 +289,14 @@ def load(
             full = (traces_dir / trace_path).resolve()
             if not full.is_relative_to(traces_dir):
                 raise IngestionError(f"{where}: trace path leaves the traces directory")
-            if len(claimants[full]) > 1:
+            slot = _slot(full)
+            if len(claimants[slot]) > 1:
                 n_collided += 1
                 problem = (
                     "trace path is also claimed by a different run (another task, arm or "
                     "model resolves to the same file), so it may hold that run's trace"
                 )
-            elif last_by_trace[(model, task, arm, full)] != idx:
+            elif last_by_trace[(model, task, arm, slot)] != idx:
                 n_shared += 1
                 problem = "trace is shared with a later attempt of the same run and was overwritten"
             else:

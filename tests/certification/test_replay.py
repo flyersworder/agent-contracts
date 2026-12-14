@@ -417,3 +417,21 @@ def test_large_count_floor_at_the_grant_is_unverifiable_not_violated() -> None:
     res = replay(rec)
     assert res.excesses == ()
     assert res.unverifiable[(ROOT, "tokens")] == "lower bound within the limit"
+
+
+def test_large_int_cost_compares_exactly_on_a_single_node() -> None:
+    """Fix wave 2 item 3 (CX2-3): an int cost is never cast to float."""
+    big = 2**53
+    g = grant_with(cost_usd=fin(big + 3))
+    over = replay(make_record(grant=g, consumption=Consumption(cost_usd=big + 4)))
+    assert [(e.dimension, e.excess) for e in over.excesses] == [("cost_usd", 1)]
+    at = replay(make_record(grant=g, consumption=Consumption(cost_usd=big + 3)))
+    assert at.excesses == ()
+    assert (ROOT, "cost_usd") in at.checked
+    floor = replay(
+        make_record(
+            grant=g,
+            consumption=Consumption(cost_usd=big + 4, lower_bound=frozenset({"cost_usd"})),
+        )
+    )
+    assert [(e.dimension, e.excess, e.floor) for e in floor.excesses] == [("cost_usd", 1, True)]

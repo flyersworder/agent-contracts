@@ -53,15 +53,17 @@ def _le(a: Any, b: Any, tolerance: float = 0.0) -> bool:
 
     ``tolerance`` absorbs IEEE-754 representation error on the cost axis
     (e.g. 0.1 + 0.1 + 0.1 != 0.3). The integer-valued axes must keep exact
-    comparison and pass the default of 0.0. A zero tolerance is never added:
-    ``b + 0.0`` turns an int into a float, which rounds above 2**53 (so
-    ``2**53 + 4 <= 2**53 + 3`` would hold), so int counts compare int to int.
+    comparison and pass the default of 0.0. A tolerance is never added to an
+    int compared with an int: ``b + 0.0`` (or ``b + 1e-9``) turns an int into a
+    float, which rounds above 2**53 (so ``2**53 + 4 <= 2**53 + 3`` would hold).
+    Two ints compare exactly; the cost tolerance is below one whole unit, so it
+    cannot matter between them. Any float pair keeps ``a <= b + tolerance``.
     """
     if b is None:
         return True
     if a is None:
         return False
-    if not tolerance:
+    if not tolerance or (isinstance(a, int) and isinstance(b, int)):
         return bool(a <= b)
     return bool(a <= b + tolerance)
 
@@ -166,6 +168,9 @@ class ResourceVector:
         )
 
 
+# The cost zero is the int 0, not 0.0: it is the additive identity every flow sum
+# starts from, and ``0.0 + n`` would turn an int cost into a float that rounds
+# above 2**53. For a float cost the result is unchanged.
 ResourceVector.ZERO = ResourceVector(
-    tokens=0, cost_usd=0.0, tool_invocations=0, iterations=0, per_tool={}
+    tokens=0, cost_usd=0, tool_invocations=0, iterations=0, per_tool={}
 )

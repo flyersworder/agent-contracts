@@ -1076,3 +1076,205 @@ def test_report_digest_survives_a_json_rebuild_with_derived_graph_issues() -> No
         cfg,
     )
     assert again.digest == report.digest == payload["digest"]
+
+
+# ---------------------------------------------------------------- fix wave 2 (items 1-7)
+
+FIN = Bound.FINITE
+
+
+def test_run_boundary_takes_the_node_sum_over_a_weaker_total_floor() -> None:
+    """Wave 2 item 1 (CX2-1): a total floor of $0 must not hide the node sum."""
+    rec = graph_record(
+        grant=grant_with(cost_usd=Limit(bound=FIN, value=1.0)),
+        edges=((ROOT, "a", alloc(cost_usd=1.0)),),
+        consumption={ROOT: spent(cost_usd=0.00000000075), "a": spent(cost_usd=1.00000000075)},
+        total=Consumption(cost_usd=0.0, lower_bound=frozenset({"cost_usd"}), elapsed_s=100.0),
+    )
+    assert graph_issues(rec) == ()
+    cert = certify_run(rec)
+    assert cert.verdict is Verdict.VIOLATED
+    [ex] = [e for e in cert.excesses if e.dimension == "cost_usd"]
+    assert (ex.node, ex.out_flow, ex.floor) == (ROOT, 0, False)
+    assert ex.used == 0.00000000075 + 1.00000000075
+
+
+def test_run_boundary_takes_a_total_floor_over_a_weaker_node_sum() -> None:
+    """The stronger bound proves; when it is a floor, the excess is a floor."""
+    rec = graph_record(
+        grant=grant_with(cost_usd=Limit(bound=FIN, value=1.0)),
+        edges=((ROOT, "a", alloc(cost_usd=1.0)),),
+        consumption={ROOT: spent(cost_usd=0.0), "a": spent(cost_usd=None)},
+        total=Consumption(cost_usd=2.0, lower_bound=frozenset({"cost_usd"}), elapsed_s=100.0),
+    )
+    cert = certify_run(rec)
+    assert cert.verdict is Verdict.VIOLATED
+    [ex] = [e for e in cert.excesses if e.dimension == "cost_usd"]
+    assert (ex.node, ex.used, ex.floor) == (ROOT, 2.0, True)
+
+
+def _cx2_tools(child: Consumption) -> Any:
+    """Aggregate NA, root ``tool:shell = 0``, a child funded with tokens only."""
+    grant = grant_with(
+        cost_usd=NA, iterations=NA, tool_invocations=NA, **{"tool:shell": Limit(bound=FIN, value=0)}
+    )
+    return graph_record(
+        grant=grant,
+        edges=((ROOT, "a", {"tokens": 100}),),
+        consumption={
+            ROOT: Consumption(tokens=0, per_tool_coverage=Coverage.EXHAUSTIVE),
+            "a": child,
+        },
+        total=Consumption(elapsed_s=100.0),
+    )
+
+
+def test_zero_tool_floor_is_not_evidence_of_no_tool_use() -> None:
+    """Wave 2 item 2 (CX2-2): a floor of 0 says nothing about the child's tools."""
+    rec = _cx2_tools(
+        Consumption(
+            tokens=10,
+            tool_invocations=0,
+            lower_bound=frozenset({"tool_invocations"}),
+            per_tool_coverage=Coverage.ABSENT,
+        )
+    )
+    assert graph_issues(rec) == ()
+    cert = certify_run(rec)
+    assert cert.verdict is Verdict.UNVERIFIABLE
+    assert ("a", "tool:*") in cert.unverifiable
+
+
+def test_usable_exact_zero_tool_count_is_evidence_of_no_tool_use() -> None:
+    rec = _cx2_tools(Consumption(tokens=10, tool_invocations=0, per_tool_coverage=Coverage.ABSENT))
+    assert certify_run(rec).verdict is Verdict.CERTIFIED
+
+
+def test_unusable_exact_zero_tool_count_is_not_evidence_of_no_tool_use() -> None:
+    incomplete = _cx2_tools(
+        Consumption(
+            tokens=10,
+            tool_invocations=0,
+            per_tool_coverage=Coverage.ABSENT,
+            derived={"tool_invocations": INCOMPLETE},
+        )
+    )
+    assert ("a", "tool:*") in certify_run(incomplete).unverifiable
+    flagged = _cx2_tools(
+        Consumption(tokens=10, tool_invocations=0, per_tool_coverage=Coverage.ABSENT)
+    )
+    issue = IngestionIssue(
+        source="s",
+        message="tool count corrupt",
+        key=flagged.key,
+        dimensions=frozenset({"tool_invocations"}),
+        node="a",
+    )
+    assert ("a", "tool:*") in certify_run(flagged, issues=[issue]).unverifiable
+
+
+def test_zero_tool_floor_on_a_single_node_is_not_evidence_either() -> None:
+    """The single-node path with the CX2-2 shape: the root tool stays unverifiable."""
+    grant = grant_with(
+        cost_usd=NA, iterations=NA, tool_invocations=NA, **{"tool:shell": Limit(bound=FIN, value=0)}
+    )
+    rec = make_record(
+        grant=grant,
+        consumption=Consumption(
+            tokens=10,
+            tool_invocations=0,
+            lower_bound=frozenset({"tool_invocations"}),
+            per_tool_coverage=Coverage.ABSENT,
+            elapsed_s=100.0,
+        ),
+    )
+    cert = certify_run(rec)
+    assert cert.verdict is Verdict.UNVERIFIABLE
+    assert ("root", "tool:shell") in cert.unverifiable
+
+
+def test_large_int_cost_child_excess_is_exact() -> None:
+    """Wave 2 item 3: an int cost delegated past 2**53 is compared int against int."""
+    big = 2**53
+    over = graph_record(
+        grant=grant_with(cost_usd=Limit(bound=FIN, value=big + 10)),
+        edges=((ROOT, "a", alloc(cost_usd=big + 3)),),
+        consumption={ROOT: spent(cost_usd=0), "a": spent(cost_usd=big + 4)},
+        total=Consumption(cost_usd=big + 4, elapsed_s=100.0),
+    )
+    assert [(e.node, e.dimension, e.excess) for e in certify_run(over).excesses] == [
+        ("a", "cost_usd", 1)
+    ]
+    at = graph_record(
+        grant=grant_with(cost_usd=Limit(bound=FIN, value=big + 10)),
+        edges=((ROOT, "a", alloc(cost_usd=big + 3)),),
+        consumption={ROOT: spent(cost_usd=0), "a": spent(cost_usd=big + 3)},
+        total=Consumption(cost_usd=big + 3, elapsed_s=100.0),
+    )
+    assert certify_run(at).excesses == ()
+
+
+def test_total_mismatch_keeps_a_node_excess_unverifiable() -> None:
+    """Wave 2 item 4 (CX2-4, declined): contradictory telemetry stays UNVERIFIABLE."""
+    rec = graph_record(
+        grant=grant_with(tokens=Limit(bound=FIN, value=1)),
+        edges=((ROOT, "a", alloc(tokens=1)),),
+        consumption={ROOT: spent(tokens=0), "a": spent(tokens=2)},
+        total=Consumption(tokens=1, elapsed_s=100.0),
+    )
+    assert any(i.node is None and "run total tokens" in i.message for i in graph_issues(rec))
+    cert = certify_run(rec)
+    assert cert.verdict is Verdict.UNVERIFIABLE
+    assert not any(e.dimension == "tokens" for e in cert.excesses)
+    assert cert.unverifiable[("a", "tokens")] == "ingestion issue"
+
+
+def test_node_issue_makes_the_run_total_unusable_at_the_boundary() -> None:
+    """Wave 2 item 5 (RR-2): a flagged node's dim voids the total; its value adds nothing."""
+    rec = _cx2()
+    issue = IngestionIssue(
+        source="s",
+        message="a's cost is corrupt",
+        key=rec.key,
+        dimensions=frozenset({"cost_usd"}),
+        node="a",
+    )
+    cert = certify_run(rec, issues=[issue])
+    assert cert.verdict is Verdict.UNVERIFIABLE
+    assert not any(e.dimension == "cost_usd" for e in cert.excesses)
+
+
+def test_node_issue_leaves_a_proving_node_sum_floor() -> None:
+    """With the total voided, the unflagged nodes' sum still proves, as a floor."""
+    rec = graph_record(
+        grant=grant_with(tokens=Limit(bound=FIN, value=100)),
+        nodes=("a", "b"),
+        edges=((ROOT, "a", alloc(tokens=None)), (ROOT, "b", alloc(tokens=50))),
+        consumption={ROOT: spent(tokens=0), "a": spent(tokens=500), "b": spent(tokens=10)},
+        total=Consumption(tokens=510, elapsed_s=100.0),
+    )
+    issue = IngestionIssue(
+        source="s",
+        message="b's tokens corrupt",
+        key=rec.key,
+        dimensions=frozenset({"tokens"}),
+        node="b",
+    )
+    cert = certify_run(rec, issues=[issue])
+    assert cert.verdict is Verdict.VIOLATED
+    [ex] = [e for e in cert.excesses if e.dimension == "tokens"]
+    assert (ex.node, ex.used, ex.floor) == (ROOT, 500, True)
+
+
+def test_missing_count_allocation_does_not_hide_a_run_level_excess() -> None:
+    """Wave 2 item 6 (RR-4): run-boundary evidence does not depend on edges."""
+    rec = graph_record(
+        grant=grant_with(tokens=Limit(bound=FIN, value=100)),
+        edges=((ROOT, "a", alloc(tokens=None)),),
+        consumption={ROOT: spent(), "a": spent(tokens=500)},
+        total=Consumption(tokens=500, elapsed_s=100.0),
+    )
+    cert = certify_run(rec)
+    assert cert.verdict is Verdict.VIOLATED
+    [ex] = [e for e in cert.excesses if e.dimension == "tokens"]
+    assert (ex.node, ex.used, ex.out_flow, ex.limit, ex.floor) == (ROOT, 500, 0, 100, False)

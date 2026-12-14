@@ -63,13 +63,29 @@ status unknown > stopped late. The label informs; it never excuses.
   Timestamps must be present, timezone-aware and ordered; naive (timezone-less)
   timestamps make time unverifiable. `time_tolerance_s` is the only tolerance
   (default 0; the Harbor adapter recommends 60 s). Counts are compared exactly,
-  int against int, cost with a fixed 1e-9 epsilon. In a graph the epsilon is
-  also applied once to the whole run, so per-node epsilons cannot add up past
-  the root grant.
+  int against int, cost with a fixed 1e-9 epsilon (an int cost against an int
+  limit is compared exactly too: the epsilon is below one whole unit).
+- **The run boundary.** In a graph every finite conserved dimension of the
+  root grant is also judged once for the whole run, against the stronger of
+  two lower bounds on the run's spend: the recorded run total, and the sum of
+  the usable node values. Either may be exact or a floor; the excess is a
+  floor when the proving bound is. This needs no edge, so it proves an excess
+  even where an edge omits a value, and per-node cost epsilons cannot add up
+  past the root grant. An issue on a node's or the run's consumption of a
+  dimension makes the run total unusable there and the node sum a floor; an
+  issue about an allocation (an omitted edge value, a disagreeing node limit)
+  does not. The excess is reported at the root.
+- **A run total that contradicts its node values is not resolved.** A mismatch
+  between the run total and root-local plus node consumption is contradictory
+  telemetry for that dimension, so every node's exact value on it is skipped
+  and only a surviving floor can prove an excess: such a run can be
+  unverifiable where one of its nodes did overspend, never certified.
 - **Per-tool limits** are checked exactly where the tool is recorded;
   unverifiable where per-tool coverage is partial or absent. At a non-root
-  node, positive tool use without exhaustive coverage is unverifiable. Two
-  rules decide what an omitted key means:
+  node where tool use is judged, only exhaustive per-tool coverage or a usable
+  exact `tool_invocations` of 0 shows that no tool ran; a floor of 0 does not,
+  so the node is otherwise unverifiable. Two rules decide what an omitted key
+  means:
   - In the ROOT grant, an omitted per-tool key means no limit, not zero.
   - At a non-root node, a tool its in-flow does not declare is an excess
     (reported with limit "undeclared"), and any root `tool:<name>` key

@@ -30,6 +30,7 @@ from agent_contracts.certification.model import (
 from agent_contracts.certification.replay import (
     Check,
     Excess,
+    allocation_issues,
     graph_issues,
     node_dimensions,
     nodes_of,
@@ -337,8 +338,14 @@ def certify_run(
     for iss in mine:
         for _node, dim in targets(iss):
             skip.add((iss.node, dim))
+    # The run-boundary check uses no edge, so an issue about an ALLOCATION (an
+    # omitted edge value, a disagreeing node limit) does not flag its evidence.
+    allocations = allocation_issues(record)
+    spend_skip = {
+        (iss.node, dim) for iss in mine if iss not in allocations for _node, dim in targets(iss)
+    }
 
-    rep = replay(record, skip=frozenset(skip))
+    rep = replay(record, skip=frozenset(skip), boundary_skip=frozenset(spend_skip))
     excesses = list(rep.excesses)
     checked = set(rep.checked)
     unverifiable: dict[Check, str] = dict(rep.unverifiable)

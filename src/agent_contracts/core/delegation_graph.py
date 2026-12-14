@@ -52,7 +52,7 @@ from typing import Any, cast
 from agent_contracts.core.contract import Contract
 from agent_contracts.core.delegation import ConservationViolationError
 from agent_contracts.core.monitor import ResourceMonitor
-from agent_contracts.core.resource_vector import _COST_EPSILON, ResourceVector
+from agent_contracts.core.resource_vector import _COST_EPSILON, ResourceVector, _le
 
 
 def _synchronized[Method: Callable[..., Any]](method: Method) -> Method:
@@ -631,14 +631,13 @@ class DelegationGraph:
             # gating `_violates()` call already applied it, so an attribution
             # walk that compares cost exactly could disagree with that
             # verdict and fall through to the "unknown dimension" catch-all.
-            # Counts take no tolerance and are compared int against int: adding
-            # 0.0 would round an int above 2**53 (see resource_vector._le).
+            # Counts take no tolerance, and an int cost against an int limit is
+            # compared exactly: adding a tolerance would round an int above 2**53
+            # (see resource_vector._le, which this reuses).
             if limit is None:
                 continue
-            if dimension == "cost_usd":
-                over = used + allocated > limit + _COST_EPSILON
-            else:
-                over = used + allocated > limit
+            tolerance = _COST_EPSILON if dimension == "cost_usd" else 0.0
+            over = not _le(used + allocated, limit, tolerance)
             if over:
                 found.append(
                     FlowViolation(name, dimension, limit, used, allocated, used + allocated - limit)

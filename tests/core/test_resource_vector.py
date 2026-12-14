@@ -173,3 +173,29 @@ def test_le_large_integer_counts_equal_is_within():
     # 2**53 + 1 rounds DOWN to 2**53 as a float: an exact equal must still hold.
     assert ResourceVector(tokens=big + 1) <= ResourceVector(tokens=big + 1)
     assert ResourceVector(iterations=big + 1) <= ResourceVector(iterations=big + 1)
+
+
+# --------------------------------------------------------------- large integer costs
+# Spend-certification fix wave 2, item 3: an int cost compared through
+# `b + 1e-9` is rounded to a float, so 2**53 + 4 <= 2**53 + 3 came out True.
+
+
+def test_le_large_integer_costs_compare_exactly():
+    big = 2**53
+    assert not (ResourceVector(cost_usd=big + 4) <= ResourceVector(cost_usd=big + 3))
+    assert ResourceVector(cost_usd=big + 3) <= ResourceVector(cost_usd=big + 3)
+    assert ResourceVector(cost_usd=big + 1) <= ResourceVector(cost_usd=big + 1)
+
+
+def test_le_float_costs_keep_the_epsilon():
+    assert ResourceVector(cost_usd=0.1 + 0.1 + 0.1) <= ResourceVector(cost_usd=0.3)
+    assert ResourceVector(cost_usd=1.0 + 5e-10) <= ResourceVector(cost_usd=1)
+    assert not (ResourceVector(cost_usd=1.0 + 2e-9) <= ResourceVector(cost_usd=1))
+
+
+def test_zero_vector_keeps_an_int_cost_int():
+    """The additive identity must not turn an int cost into a float."""
+    big = 2**53
+    total = ResourceVector.ZERO + ResourceVector(cost_usd=big + 3)
+    assert total.cost_usd == big + 3
+    assert isinstance(total.cost_usd, int)
