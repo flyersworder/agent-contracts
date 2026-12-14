@@ -1,0 +1,250 @@
+"""Regenerate every spend-certification figure cited in the paper.
+
+The spend-certification paper cites figures from three case studies. This
+script prints each of them straight from the library
+(``certify_runs``, ``compare_arms``, ``certify_run``) and the adapters, so a
+figure in the paper is never copied from an old report. Each section runs only
+when its input is given:
+
+    PYTHONPATH=. uv run python -m evaluation.spend_certification.paper_figures \\
+        --tbench-data runs/spend-cert/tbench-data/submissions/terminal-bench/2.0 \\
+        --tbench-timeouts runs/spend-cert/tbench-tasks/timeouts.json \\
+        --dabstep-results <agentic-data-contracts>/experiments/dabstep-contract-eval/results \\
+        --chamber-wt runs/m6-wt-ladder-final.parquet \\
+        --chamber-lt <light-tunnel all-low archive>.parquet
+
+Terminal-Bench job and trial configs can hold credentials, so this script reads
+only the named multiplier and timeout keys from them and prints nothing else
+from those files.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+from collections import Counter
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+from agent_contracts.certification import (
+    CertificationConfig,
+    IngestionResult,
+    certify_run,
+    certify_runs,
+    compare_arms,
+)
+from evaluation.spend_certification.adapters import chamber, dabstep, harbor
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+TBENCH_MODEL = "claude-opus-4.6"
+MULTIPLIER_KEYS = (
+    "timeout_multiplier",
+    "agent_timeout_multiplier",
+    "agent_setup_timeout_multiplier",
+    "verifier_timeout_multiplier",
+    "environment_build_timeout_multiplier",
+)
+TIMEOUT_KEYS = (
+    ("agent", "override_timeout_sec"),
+    ("agent", "max_timeout_sec"),
+    ("verifier", "override_timeout_sec"),
+    ("verifier", "max_timeout_sec"),
+)
+DABSTEP_CONTRAST = ("deepseek-v4-flash", "contract", "manual_prompt")
+# The constant the cells ran under (adapters/chamber.py docstring) and today's WT
+# figure; the WT section checks that the verdicts agree under both.
+C95_NEGOTIATE_RAN = 4138
+C95_NEGOTIATE_WT_TODAY = 6102
+LT_BUDGET_K = 30
+
+
+def _score(rescore: Any, arm: str) -> str:
+    """``score (rank)``, or ``-`` for an arm with no scored task (C5 omits it)."""
+    if arm not in rescore.scores:
+        return "-"
+    return f"{rescore.scores[arm]:.4f} ({rescore.ranks[arm]})"
+
+
+def _verdicts(certs: Sequence[Any]) -> Counter[str]:
+    return Counter(c.verdict.value for c in certs)
+
+
+def tbench(data_dir: Path, timeouts: Path) -> None:
+    print("## Terminal-Bench 2.0\n")
+    data = harbor.load(data_dir, json.loads(timeouts.read_text()), model=TBENCH_MODEL)
+    config = harbor.config(attempt="last", missing="exclude")
+    report = certify_runs(data, config)
+    c5 = compare_arms(data, config).c5
+    legacy = harbor.legacy(data)
+    by_arm: dict[str, list[Any]] = {}
+    for cert in report.certificates:
+        by_arm.setdefault(cert.record.arm, []).append(cert)
+    print(f"records {len(data.records)}, arms {len(by_arm)}\n")
+    print(
+        "| arm | n | certified | violated | unverifiable | R7 | original (rank) "
+        "| standard (rank) | re-scored | beyond standard | solved |"
+    )
+    print("|---|---|---|---|---|---|---|---|---|---|---|")
+    orig, std = c5["original"], c5["standard"]
+    for arm in sorted(by_arm, key=lambda a: orig.ranks.get(a, len(by_arm) + 1)):
+        certs = by_arm[arm]
+        v = _verdicts(certs)
+        r7 = sum(any(f.check == "R7" for f in c.findings) for c in certs)
+        lg = legacy.get(arm, {})
+        print(
+            f"| {arm} | {len(certs)} | {v['certified']} | {v['violated']} "
+            f"| {v['unverifiable']} | {r7} | {_score(orig, arm)} "
+            f"| {_score(std, arm)} | {std.n_rescored.get(arm, 0)} "
+            f"| {lg.get('beyond_standard')} | {lg.get('solved')}/{lg.get('trials')} |"
+        )
+    print("\nArms with no certified run, and why:")
+    for arm, certs in sorted(by_arm.items()):
+        if _verdicts(certs)["certified"] == 0:
+            reasons = Counter(
+                f"{dim}: {why}"
+                for c in certs
+                for (_, dim), why in c.unverifiable.items()
+                if dim != "*"
+            )
+            print(f"- {arm}: {dict(reasons)}")
+    # R7 above is the authoritative per-trial check: it compares each trial's applied
+    # grant with the standard one. This scan is the human-readable cause, over every
+    # job and trial config, including the timeout override and cap keys.
+    print("\nConfig settings that change a time limit, counted over all job and trial configs")
+    print("(only these keys are read):")
+    settings: Counter[tuple[str, str, Any]] = Counter()
+    for cfg in sorted(data_dir.rglob("config.json")):
+        raw = json.loads(cfg.read_text())
+        arm = cfg.relative_to(data_dir).parts[0]
+        for key in MULTIPLIER_KEYS:
+            if raw.get(key) is not None and raw[key] != 1.0:
+                settings[(arm, key, raw[key])] += 1
+        for section, key in TIMEOUT_KEYS:
+            part = raw.get(section)
+            if isinstance(part, dict) and part.get(key) is not None:
+                settings[(arm, f"{section}.{key}", part[key])] += 1
+    for (arm, key, value), n in sorted(settings.items(), key=str):
+        print(f"- {arm}: {key} = {value} in {n} configs")
+    if not settings:
+        print("- none")
+    print()
+
+
+def _subset(data: IngestionResult, comparison: str) -> IngestionResult:
+    """One model's records, with its issues (compare_arms takes one comparison)."""
+    keep = {r.key for r in data.records if r.comparison == comparison}
+    sources = {r.source.rsplit(":", 1)[0] for r in data.records if r.key in keep}
+    return IngestionResult(
+        records=tuple(r for r in data.records if r.key in keep),
+        issues=tuple(
+            i
+            for i in data.issues
+            if i.key in keep or (i.key is None and i.source.rsplit(":", 1)[0] in sources)
+        ),
+        source_counts=data.source_counts,
+        adapters=data.adapters,
+        recommended_time_tolerance_s=data.recommended_time_tolerance_s,
+        notes=data.notes,
+    )
+
+
+def dabstep_figures(results: Path) -> None:
+    print("## DABStep\n")
+    data = dabstep.load(results)
+    report = certify_runs(data, CertificationConfig(attempt="last", missing="exclude"))
+    print(f"records {len(data.records)}, verdicts {dict(_verdicts(report.certificates))}")
+    reasons = Counter(
+        tuple(sorted(set(c.unverifiable.values())))
+        for c in report.certificates
+        if c.verdict.value == "unverifiable"
+    )
+    print(f"unverifiable reasons {dict(reasons)}")
+    for model in sorted({r.comparison for r in data.records}):
+        certs = [c for c in report.certificates if c.record.comparison == model]
+        print(f"- {model}: {dict(_verdicts(certs))}")
+    model, reference, other = DABSTEP_CONTRAST
+    cmp_ = compare_arms(
+        _subset(data, model),
+        CertificationConfig(attempt="last", missing="complete_case", reference=reference),
+    )
+    c3 = next(p for p in cmp_.c3 if p.higher == reference and p.lower == other)
+    c4 = next(c for c in cmp_.c4 or () if c.other == other)
+    print(f"\n{model}, {reference} vs {other}:")
+    print(f"- C3 gap {c3.gap:.4f}, worst-case bound_gap {c3.bound_gap:.4f}")
+    print(
+        f"- C4 shared tasks {c4.shared_tasks}, stopped {c4.stopped_tasks}, "
+        f"net on stopped {c4.net_on_stopped} of net {c4.net_total} = {c4.ratio}"
+    )
+    print()
+
+
+def chamber_wt(archive: Path) -> None:
+    import pandas as pd
+
+    print("## Chamber, wind tunnel\n")
+    frame = pd.read_parquet(archive)
+    frame = frame.loc[:, ~frame.columns.duplicated()]
+    cells = frame[frame.conservation_certified.notna()]
+    results = {}
+    for c95 in (C95_NEGOTIATE_RAN, C95_NEGOTIATE_WT_TODAY):
+        data = chamber.load(cells, chamber="wt", c95_negotiate=c95, calibration_source="paper")
+        results[c95] = _verdicts([certify_run(r) for r in data.records])
+        legacy = int(chamber.legacy(cells, chamber="wt", c95_negotiate=c95).sum())
+        print(
+            f"- c95_negotiate {c95}: {len(cells)} cells, {dict(results[c95])}, legacy certified {legacy}"
+        )
+    agree = results[C95_NEGOTIATE_RAN] == results[C95_NEGOTIATE_WT_TODAY]
+    print(f"- verdicts identical under both constants: {agree}\n")
+
+
+def chamber_lt(archives: Sequence[Path]) -> None:
+    import pandas as pd
+
+    print(f"## Chamber, light tunnel (k={LT_BUDGET_K}, cells with a delegation graph)\n")
+    for archive in archives:
+        frame = pd.read_parquet(archive)
+        frame = frame.loc[:, ~frame.columns.duplicated()]
+        cells = frame[
+            (frame.status == "ok")
+            & (frame.chamber == "lt")
+            & (frame.budget_k == LT_BUDGET_K)
+            & frame.conservation_certified.notna()
+        ]
+        for arm, group in cells.groupby("agent_name"):
+            data = chamber.load(
+                group, chamber="lt", c95_negotiate=C95_NEGOTIATE_RAN, calibration_source="paper"
+            )
+            verdicts = _verdicts([certify_run(r) for r in data.records])
+            recorded = int(group.conservation_certified.astype(bool).sum())
+            print(
+                f"- {archive.stem} {arm}: n={len(group)}, run-time certified {recorded}, {dict(verdicts)}"
+            )
+    print()
+
+
+def main(argv: Sequence[str] | None = None) -> None:
+    p = argparse.ArgumentParser(description="Regenerate the paper's spend-certification figures.")
+    p.add_argument("--tbench-data", type=Path)
+    p.add_argument("--tbench-timeouts", type=Path)
+    p.add_argument("--dabstep-results", type=Path)
+    p.add_argument("--chamber-wt", type=Path)
+    p.add_argument("--chamber-lt", type=Path, action="append", default=[])
+    args = p.parse_args(argv)
+    if bool(args.tbench_data) != bool(args.tbench_timeouts):
+        p.error("--tbench-data and --tbench-timeouts go together")
+    if not (args.tbench_data or args.dabstep_results or args.chamber_wt or args.chamber_lt):
+        p.error("give at least one input")
+    if args.tbench_data:
+        tbench(args.tbench_data, args.tbench_timeouts)
+    if args.dabstep_results:
+        dabstep_figures(args.dabstep_results)
+    if args.chamber_wt:
+        chamber_wt(args.chamber_wt)
+    if args.chamber_lt:
+        chamber_lt(args.chamber_lt)
+
+
+if __name__ == "__main__":
+    main()
