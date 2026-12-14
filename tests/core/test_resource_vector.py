@@ -199,3 +199,30 @@ def test_zero_vector_keeps_an_int_cost_int():
     total = ResourceVector.ZERO + ResourceVector(cost_usd=big + 3)
     assert total.cost_usd == big + 3
     assert isinstance(total.cost_usd, int)
+
+
+# --------------------------------------------------------------- mixed int/float costs
+# Spend-certification fix wave 3, item 1: a mixed comparison or sum is exact.
+
+
+def test_le_mixed_int_float_cost_is_exact():
+    from fractions import Fraction
+
+    big = 2**53
+    assert not (ResourceVector(cost_usd=float(big + 4)) <= ResourceVector(cost_usd=big + 3))
+    assert ResourceVector(cost_usd=big + 4) <= ResourceVector(cost_usd=float(big + 4))
+    assert ResourceVector(cost_usd=Fraction(1, 3)) <= ResourceVector(cost_usd=1)
+
+
+def test_mixed_int_float_cost_sum_is_exact():
+    from fractions import Fraction
+
+    big = 2**53
+    total = ResourceVector(cost_usd=big + 2) + ResourceVector(cost_usd=0.5)
+    assert total.cost_usd == Fraction(big + 2) + Fraction(1, 2)
+    back = total - ResourceVector(cost_usd=0.5)
+    assert back.cost_usd == big + 2
+    floats = ResourceVector(cost_usd=0.1) + ResourceVector(cost_usd=0.2)
+    assert floats.cost_usd == 0.1 + 0.2 and isinstance(floats.cost_usd, float)
+    same = ResourceVector(cost_usd=0.5) + ResourceVector.ZERO
+    assert same.cost_usd == 0.5 and isinstance(same.cost_usd, float)

@@ -53,14 +53,23 @@ def trace_file(fname: str, task: str, arm: str, model_id: str) -> str:
     return f"{Path(fname).stem}/{slug(task)}__{slug(arm)}__{slug(model_id)}.json.gz"
 
 
+def call(i: object) -> dict[str, Any]:
+    return {"part_kind": "tool-call", "tool_call_id": f"call-{i}"}
+
+
+def ret(i: object) -> dict[str, Any]:
+    return {"part_kind": "tool-return", "tool_call_id": f"call-{i}"}
+
+
 def trace_messages(returns: int, *, trailing_request: bool = False) -> list[dict[str, Any]]:
+    """A pydantic-ai-shaped trace: every call and return carries its ``tool_call_id``."""
     msgs: list[dict[str, Any]] = [{"parts": [{"part_kind": "user-prompt"}]}]
-    for _ in range(returns):
-        msgs.append({"parts": [{"part_kind": "tool-call"}]})
-        msgs.append({"parts": [{"part_kind": "tool-return"}]})
+    for i in range(returns):
+        msgs.append({"parts": [call(i)]})
+        msgs.append({"parts": [ret(i)]})
     msgs.append({"parts": [{"part_kind": "text"}]})
     if trailing_request:
-        msgs.append({"parts": [{"part_kind": "tool-call"}]})
+        msgs.append({"parts": [call("trailing")]})
     return msgs
 
 
@@ -309,6 +318,59 @@ def test_trailing_request_is_a_lower_bound(fx: Fixture) -> None:
     c = only(data).consumption
     assert c.tool_invocations == 7 and c.lower_bound == frozenset({"tool_invocations"})
     assert data.issues == ()
+
+
+def _executed(fx: Fixture, payload: Any) -> tuple[int | None, bool]:
+    fx.row("t1", "contract", trace_payload=payload)
+    c = only(fx.load()).consumption
+    return c.tool_invocations, "tool_invocations" in c.lower_bound
+
+
+def test_unmatched_call_mid_trace_is_a_floor(fx: Fixture) -> None:
+    """Fix wave 3 item 3 (CX3-3): 40 returns, a later unanswered call, a final text."""
+    msgs = trace_messages(40)
+    msgs.insert(-1, {"parts": [call(40)]})
+    assert _executed(fx, msgs) == (40, True)
+
+
+def test_unmatched_call_in_a_final_answered_message_is_a_floor(fx: Fixture) -> None:
+    """CX3-3's second shape: the final message holds a return AND an unmatched call."""
+    msgs = trace_messages(39)[:-1]  # drop the final text
+    msgs.append({"parts": [call(39)]})
+    msgs.append({"parts": [ret(39), call(40)]})
+    assert _executed(fx, msgs) == (40, True)
+
+
+def test_call_without_an_id_is_a_floor(fx: Fixture) -> None:
+    msgs = trace_messages(3)
+    msgs.insert(-1, {"parts": [{"part_kind": "tool-call"}]})
+    assert _executed(fx, msgs) == (3, True)
+
+
+def test_duplicate_return_ids_count_once_as_a_floor(fx: Fixture) -> None:
+    msgs = trace_messages(3)
+    msgs.insert(-1, {"parts": [ret(2)]})
+    assert _executed(fx, msgs) == (3, True)
+
+
+def test_returns_without_a_matching_call_are_a_floor(fx: Fixture) -> None:
+    orphan = trace_messages(3)
+    orphan.insert(-1, {"parts": [ret("nobody")]})
+    assert _executed(fx, orphan) == (3, True)
+
+
+def test_return_without_an_id_is_a_floor(fx: Fixture) -> None:
+    msgs = trace_messages(2)
+    msgs.insert(-1, {"parts": [{"part_kind": "tool-return"}]})
+    assert _executed(fx, msgs) == (2, True)
+
+
+def test_every_call_answered_by_id_is_exact(fx: Fixture) -> None:
+    msgs = trace_messages(0)[:-1]
+    msgs.append({"parts": [call(0), call(1)]})  # parallel calls in one response
+    msgs.append({"parts": [ret(1), ret(0)]})
+    msgs.append({"parts": [{"part_kind": "text"}]})
+    assert _executed(fx, msgs) == (2, False)
 
 
 def test_empty_trace_list_is_a_per_run_issue(fx: Fixture) -> None:

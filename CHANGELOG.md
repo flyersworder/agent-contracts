@@ -24,7 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **Integer counts are compared exactly in `ResourceVector` and `DelegationGraph`.** A zero tolerance is no longer added to an integer limit, which turned it into a float and rounded counts above `2**53` (so a spend of `2**53 + 4` fitted a grant of `2**53 + 3`). An integer cost against an integer limit is now compared exactly as well (the 1e-9 epsilon is below one whole unit), and `ResourceVector.ZERO` carries an int cost zero so a flow sum keeps an int cost exact; float cost comparisons are unchanged.
+- **Integer counts are compared exactly in `ResourceVector` and `DelegationGraph`.** A zero tolerance is no longer added to an integer limit, which turned it into a float and rounded counts above `2**53` (so a spend of `2**53 + 4` fitted a grant of `2**53 + 3`). Cost is now exact whenever an int takes part: a mixed int/float cost comparison is made in rationals (`Fraction(a) <= Fraction(b) + Fraction(1e-9)`), a mixed `ResourceVector` sum or difference is exact (a float when the value is one, else an int, else a `Fraction`), and `ResourceVector.ZERO` carries an int cost zero. Two floats keep the float path bit for bit.
 
 ## [0.5.0] - 2026-08-22
 

@@ -11,6 +11,7 @@ is unconstrained; a tool absent from an amount counts as zero.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from fractions import Fraction
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
@@ -32,20 +33,51 @@ if TYPE_CHECKING:
 _COST_EPSILON = 1e-9
 
 
+def _same_kind(a: Any, b: Any) -> bool:
+    """Both ints or both floats: Python arithmetic on them is the current path.
+
+    Anything else (an int with a float, or a ``Fraction``) is MIXED, and mixed
+    arithmetic is done exactly, because the float result of ``int + float``
+    rounds above 2**53 (``(2**53 + 2) + 0.5`` is ``2**53 + 2``).
+    """
+    if isinstance(a, bool) or isinstance(b, bool):
+        return False
+    return (type(a) is int and type(b) is int) or (type(a) is float and type(b) is float)
+
+
+def _settle(exact: Fraction, *operands: Any) -> Any:
+    """An exact mixed result in the plainest type that holds it exactly.
+
+    A float when a float took part and the value is a float exactly; else an
+    int when it is integral; else the ``Fraction`` itself.
+    """
+    if any(isinstance(o, float) for o in operands):
+        as_float = float(exact)
+        if as_float == exact:
+            return as_float
+    if exact.denominator == 1:
+        return exact.numerator
+    return exact
+
+
 def _add(a: Any, b: Any) -> Any:
-    """Add two values, treating None as unbounded."""
+    """Add two values, treating None as unbounded; mixed int/float exactly."""
     if a is None or b is None:
         return None
-    return a + b
+    if _same_kind(a, b):
+        return a + b
+    return _settle(Fraction(a) + Fraction(b), a, b)
 
 
 def _sub(a: Any, b: Any) -> Any:
-    """Subtract two values, treating None as unbounded."""
+    """Subtract two values, treating None as unbounded; mixed int/float exactly."""
     if a is None:
         return None
     if b is None:
         raise ValueError("cannot subtract an unbounded amount from a finite budget")
-    return a - b
+    if _same_kind(a, b):
+        return a - b
+    return _settle(Fraction(a) - Fraction(b), a, b)
 
 
 def _le(a: Any, b: Any, tolerance: float = 0.0) -> bool:
@@ -53,19 +85,23 @@ def _le(a: Any, b: Any, tolerance: float = 0.0) -> bool:
 
     ``tolerance`` absorbs IEEE-754 representation error on the cost axis
     (e.g. 0.1 + 0.1 + 0.1 != 0.3). The integer-valued axes must keep exact
-    comparison and pass the default of 0.0. A tolerance is never added to an
-    int compared with an int: ``b + 0.0`` (or ``b + 1e-9``) turns an int into a
-    float, which rounds above 2**53 (so ``2**53 + 4 <= 2**53 + 3`` would hold).
-    Two ints compare exactly; the cost tolerance is below one whole unit, so it
-    cannot matter between them. Any float pair keeps ``a <= b + tolerance``.
+    comparison and pass the default of 0.0, which is never added. With a
+    tolerance, two floats keep ``a <= b + tolerance`` bit for bit; whenever an
+    int (or a ``Fraction``) takes part, the comparison is exact in rationals,
+    ``Fraction(a) <= Fraction(b) + Fraction(tolerance)``: adding a float
+    tolerance to an int rounds above 2**53, so ``2**53 + 4 <= 2**53 + 3`` (or a
+    float spend of ``2**53 + 4`` against an int grant of ``2**53 + 3``) would
+    otherwise hold.
     """
     if b is None:
         return True
     if a is None:
         return False
-    if not tolerance or (isinstance(a, int) and isinstance(b, int)):
-        return bool(a <= b)
-    return bool(a <= b + tolerance)
+    if not tolerance:
+        return bool(a <= b)  # Python compares int, float and Fraction exactly
+    if type(a) is float and type(b) is float:
+        return bool(a <= b + tolerance)
+    return bool(Fraction(a) <= Fraction(b) + Fraction(tolerance))
 
 
 @dataclass(frozen=True)

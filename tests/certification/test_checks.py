@@ -495,3 +495,19 @@ def test_issue_on_unbounded_dimension_has_a_reason() -> None:
     cert = certify_run(rec, issues=[issue(rec, dimensions=frozenset({"tokens"}))])
     assert cert.verdict is Verdict.UNVERIFIABLE
     assert cert.unverifiable[("root", "tokens")] == "ingestion issue"
+
+
+def test_time_tolerance_never_rounds_an_int_grant() -> None:
+    """Fix wave 3 item 2 (CX3-2): int grant 2**53+3, elapsed 2**53+4, tolerance 0.25."""
+    big = 2**53
+    rec = make_record(grant=make_grant(time_s=big + 3), consumption=full(elapsed_s=big + 4))
+    cert = certify_run(rec, time_tolerance_s=0.25)
+    assert cert.verdict is Verdict.VIOLATED
+    [ex] = [e for e in cert.excesses if e.dimension == "time_s"]
+    assert (ex.excess, ex.beyond_tolerance) == (1, 0.75)
+    within = make_record(grant=make_grant(time_s=big + 4), consumption=full(elapsed_s=big + 4))
+    assert certify_run(within, time_tolerance_s=0.25).verdict is Verdict.CERTIFIED
+    floated = make_record(
+        grant=make_grant(time_s=big + 3), consumption=full(elapsed_s=float(big + 4))
+    )
+    assert certify_run(floated, time_tolerance_s=0.25).verdict is Verdict.VIOLATED

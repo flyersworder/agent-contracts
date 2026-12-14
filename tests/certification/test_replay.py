@@ -435,3 +435,50 @@ def test_large_int_cost_compares_exactly_on_a_single_node() -> None:
         )
     )
     assert [(e.dimension, e.excess, e.floor) for e in floor.excesses] == [("cost_usd", 1, True)]
+
+
+def test_mixed_int_float_cost_compares_exactly_on_a_single_node() -> None:
+    """Fix wave 3 item 1 (CX3-1): an int grant against a float spend."""
+    big = 2**53
+    g = grant_with(cost_usd=fin(big + 3))
+    over = replay(make_record(grant=g, consumption=Consumption(cost_usd=float(big + 4))))
+    assert [(e.dimension, e.excess) for e in over.excesses] == [("cost_usd", 1)]
+    floor = replay(
+        make_record(
+            grant=g,
+            consumption=Consumption(cost_usd=float(big + 4), lower_bound=frozenset({"cost_usd"})),
+        )
+    )
+    assert [(e.dimension, e.floor) for e in floor.excesses] == [("cost_usd", True)]
+    at = replay(
+        make_record(
+            grant=grant_with(cost_usd=fin(big + 4)),
+            consumption=Consumption(cost_usd=float(big + 4)),
+        )
+    )
+    assert at.excesses == ()
+
+
+def test_huge_counts_replay_in_bulk() -> None:
+    """Fix wave 3 item 6 (CX3-8): replay is O(nodes + named tools), not O(count)."""
+    import time
+
+    big = 2**53 + 4
+    rec = make_record(
+        consumption=Consumption(
+            tokens=1,
+            cost_usd=0.1,
+            iterations=big,
+            tool_invocations=big,
+            per_tool={"w": big - 1},
+            per_tool_coverage=Coverage.PARTIAL,
+            elapsed_s=1.0,
+        ),
+    )
+    start = time.perf_counter()
+    res = replay(rec)
+    assert time.perf_counter() - start < 1.0
+    assert {e.dimension: e.used for e in res.excesses} == {
+        "iterations": big,
+        "tool_invocations": big,
+    }

@@ -1327,3 +1327,114 @@ def test_run_boundary_excess_renders_as_the_run_total() -> None:
     assert finding["excess"]["scope"] == "run"
     exact = to_markdown(_report(_cx2()))
     assert "run total cost\\_usd exceeds the root grant as derived by test@1 by 2e\\-09" in exact
+
+
+# ---------------------------------------------------------------- fix wave 3 (items 1-6)
+
+BIG = 2**53
+
+
+def test_mixed_int_float_cost_graph_commitment_is_exact() -> None:
+    """Wave 3 item 1 (CX3-1): an int grant fully delegated plus a float root spend."""
+    for grant, root_spend in ((BIG + 3, 1.0), (BIG + 2, 0.5)):
+        rec = graph_record(
+            grant=grant_with(cost_usd=Limit(bound=FIN, value=grant)),
+            edges=((ROOT, "a", alloc(cost_usd=grant)),),
+            consumption={ROOT: spent(cost_usd=root_spend), "a": spent(cost_usd=grant)},
+            total=Consumption(elapsed_s=100.0),
+        )
+        cert = certify_run(rec)
+        assert cert.verdict is Verdict.VIOLATED, (grant, root_spend)
+        assert any(e.node == ROOT and e.dimension == "cost_usd" for e in cert.excesses)
+
+
+def test_mixed_int_float_run_boundary_sum_is_exact() -> None:
+    """The run-boundary cost sum accumulates exactly: 0.5 + (2**53 + 2) is not 2**53 + 2."""
+    rec = graph_record(
+        grant=grant_with(cost_usd=Limit(bound=FIN, value=BIG + 2)),
+        edges=((ROOT, "a", alloc(cost_usd=None)),),
+        consumption={ROOT: spent(cost_usd=0.5), "a": spent(cost_usd=BIG + 2)},
+        total=Consumption(elapsed_s=100.0),
+    )
+    cert = certify_run(rec)
+    assert cert.verdict is Verdict.VIOLATED
+    [ex] = [e for e in cert.excesses if e.dimension == "cost_usd"]
+    assert (ex.node, ex.scope, ex.excess) == (ROOT, "run", 0.5)
+
+
+def test_run_boundary_survives_a_malformed_graph() -> None:
+    """Wave 3 item 4a (CX3-4): an invalid 11-token edge under a 10-token grant."""
+    rec = graph_record(
+        grant=grant_with(tokens=Limit(bound=FIN, value=10)),
+        edges=((ROOT, "a", alloc(tokens=11)),),
+        consumption={ROOT: spent(tokens=0), "a": spent(tokens=12)},
+        total=Consumption(tokens=12, elapsed_s=100.0),
+    )
+    assert any("malformed" in i.message for i in graph_issues(rec))
+    cert = certify_run(rec)
+    assert cert.verdict is Verdict.VIOLATED
+    [ex] = [e for e in cert.excesses if e.dimension == "tokens"]
+    assert (ex.node, ex.scope, ex.used, ex.floor) == (ROOT, "run", 12, False)
+
+
+def test_absent_node_entry_does_not_disqualify_the_run_total() -> None:
+    """Wave 3 item 4b (CX3-4): missing telemetry is not contradictory telemetry."""
+    rec = graph_record(
+        grant=grant_with(tokens=Limit(bound=FIN, value=10)),
+        edges=((ROOT, "a", alloc(tokens=10)),),
+        consumption={ROOT: spent(tokens=0)},
+        total=Consumption(tokens=12, elapsed_s=100.0),
+    )
+    assert any("no consumption entry" in i.message for i in graph_issues(rec))
+    cert = certify_run(rec)
+    assert cert.verdict is Verdict.VIOLATED
+    [ex] = [e for e in cert.excesses if e.dimension == "tokens"]
+    assert (ex.node, ex.scope, ex.used, ex.floor) == (ROOT, "run", 12, False)
+
+
+def test_contradictory_total_still_disqualifies_the_boundary() -> None:
+    """A total below the node sum is still contradictory (wave 2 item 4, declined)."""
+    rec = graph_record(
+        grant=grant_with(tokens=Limit(bound=FIN, value=10)),
+        edges=((ROOT, "a", alloc(tokens=10)),),
+        consumption={ROOT: spent(tokens=0), "a": spent(tokens=12)},
+        total=Consumption(tokens=5, elapsed_s=100.0),
+    )
+    cert = certify_run(rec)
+    assert cert.verdict is Verdict.UNVERIFIABLE
+    assert not any(e.dimension == "tokens" for e in cert.excesses)
+
+
+def test_floor_never_proves_against_a_disputed_inbound_cap() -> None:
+    """Wave 3 item 5 (CX3-5): edge says 1, node_limits says 2, the child's floor is 2."""
+    rec = graph_record(
+        grant=grant_with(tokens=Limit(bound=FIN, value=10)),
+        edges=((ROOT, "a", alloc(tokens=1)),),
+        consumption={
+            ROOT: spent(tokens=0),
+            "a": spent(
+                tokens=2, lower_bound=frozenset({"tokens"}), per_tool_coverage=Coverage.PARTIAL
+            ),
+        },
+        node_limits={"a": {"tokens": 2}},
+        total=Consumption(elapsed_s=100.0),
+    )
+    cert = certify_run(rec)
+    assert cert.verdict is Verdict.UNVERIFIABLE
+    assert not any(e.dimension == "tokens" for e in cert.excesses)
+    assert cert.unverifiable[("a", "tokens")] == "ingestion issue"
+
+
+def test_disputed_root_cap_disqualifies_the_run_boundary() -> None:
+    """RR2 minor 1: a root node_limits disagreement disputes the boundary cap itself."""
+    rec = graph_record(
+        grant=grant_with(tokens=Limit(bound=FIN, value=100)),
+        edges=((ROOT, "a", alloc(tokens=50)),),
+        consumption={ROOT: spent(tokens=250), "a": spent(tokens=50)},
+        node_limits={ROOT: {"tokens": 500}},
+        total=Consumption(tokens=300, elapsed_s=100.0),
+    )
+    cert = certify_run(rec)
+    assert cert.verdict is Verdict.UNVERIFIABLE
+    assert not any(e.dimension == "tokens" for e in cert.excesses)
+    assert cert.unverifiable[(ROOT, "tokens")] == "ingestion issue"

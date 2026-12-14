@@ -52,7 +52,7 @@ from typing import Any, cast
 from agent_contracts.core.contract import Contract
 from agent_contracts.core.delegation import ConservationViolationError
 from agent_contracts.core.monitor import ResourceMonitor
-from agent_contracts.core.resource_vector import _COST_EPSILON, ResourceVector, _le
+from agent_contracts.core.resource_vector import _COST_EPSILON, ResourceVector, _add, _le, _sub
 
 
 def _synchronized[Method: Callable[..., Any]](method: Method) -> Method:
@@ -637,10 +637,10 @@ class DelegationGraph:
             if limit is None:
                 continue
             tolerance = _COST_EPSILON if dimension == "cost_usd" else 0.0
-            over = not _le(used + allocated, limit, tolerance)
-            if over:
+            committed = _add(used, allocated)  # exact when int and float mix
+            if not _le(committed, limit, tolerance):
                 found.append(
-                    FlowViolation(name, dimension, limit, used, allocated, used + allocated - limit)
+                    FlowViolation(name, dimension, limit, used, allocated, _sub(committed, limit))
                 )
         tools = set(in_flow.per_tool) | set(consumed.per_tool) | set(out_flow.per_tool)
         for tool in sorted(tools):

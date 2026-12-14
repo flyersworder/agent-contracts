@@ -30,12 +30,14 @@ from agent_contracts.certification.model import (
 from agent_contracts.certification.replay import (
     Check,
     Excess,
-    allocation_issues,
+    _shown,
     graph_issues,
     node_dimensions,
     nodes_of,
     replay,
+    structural_issues,
 )
+from agent_contracts.core.resource_vector import _le, _sub
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence
@@ -280,12 +282,14 @@ def _time_check(
         else:
             unverifiable[key] = "not recorded"
         return
-    raw = elapsed - lim.value
-    beyond = raw - tolerance
+    raw_exact = _sub(elapsed, lim.value)
+    raw = _shown(raw_exact)
+    beyond = _shown(_sub(raw_exact, tolerance))
     # The verdict uses the spec's predicate on the sum, not on the difference:
-    # the two round differently at the boundary.
-    # A zero tolerance is never added, so an int time compares exactly.
-    if elapsed > lim.value + tolerance if tolerance else elapsed > lim.value:
+    # the two round differently at the boundary. ``_le`` keeps two floats on
+    # the float path and compares exactly whenever an int takes part, so the
+    # tolerance never rounds an int grant (a zero tolerance is never added).
+    if not _le(elapsed, lim.value, tolerance):
         excesses.append(
             Excess(
                 node=_ROOT,
@@ -345,11 +349,12 @@ def certify_run(
     for iss in mine:
         for _node, dim in targets(iss):
             skip.add((iss.node, dim))
-    # The run-boundary check uses no edge, so an issue about an ALLOCATION (an
-    # omitted edge value, a disagreeing node limit) does not flag its evidence.
-    allocations = allocation_issues(record)
+    # The run-boundary check uses no edge and no node cap, and an absent node
+    # entry is missing (not contradictory) telemetry: a STRUCTURAL issue does
+    # not flag the spend evidence it reads.
+    structural = structural_issues(record)
     spend_skip = {
-        (iss.node, dim) for iss in mine if iss not in allocations for _node, dim in targets(iss)
+        (iss.node, dim) for iss in mine if iss not in structural for _node, dim in targets(iss)
     }
 
     rep = replay(record, skip=frozenset(skip), boundary_skip=frozenset(spend_skip))

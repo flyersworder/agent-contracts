@@ -104,7 +104,16 @@ class _TraceError(Exception):
 
 
 def _read_trace(path: Path) -> tuple[int, bool]:
-    """(tool-return count, floor). Raises ``_TraceError`` with a content-free reason."""
+    """(executed count, floor). Raises ``_TraceError`` with a content-free reason.
+
+    Calls and returns are matched by ``tool_call_id`` across the WHOLE trace.
+    The count is the number of distinct call ids with a ``tool-return``. It is
+    exact only when every call carries an id, every call id has a return, and
+    every return carries the id of exactly one call, once. Anything else (an
+    outstanding call in any message, including the last; a call or return
+    with no id; a duplicate return id; a return no call asked for; a repeated
+    call id) leaves executions unaccounted for, so the count is a floor.
+    """
     try:
         with gzip.open(path, "rt", encoding="utf-8") as fh:
             messages = json.load(fh)
@@ -118,24 +127,34 @@ def _read_trace(path: Path) -> tuple[int, bool]:
         raise _TraceError("trace is not a list of messages")
     if not messages:
         raise _TraceError("trace has no messages")
-    returns = 0
-    last_requested = False
-    last_answered = False
+    calls: Counter[str] = Counter()
+    returns: Counter[str] = Counter()
+    anonymous = False  # a call or return with no usable id
     for msg in messages:
         parts = msg.get("parts") if isinstance(msg, dict) else None
         if not isinstance(parts, list):
             raise _TraceError("trace has a message without a parts list")
-        kinds: list[str] = []
         for part in parts:
             kind = part.get("part_kind") if isinstance(part, dict) else None
             if not isinstance(kind, str):
                 raise _TraceError("trace has a part without a string part_kind")
-            kinds.append(kind)
-        returns += kinds.count(_TOOL_RETURN)
-        last_requested = _TOOL_CALL in kinds
-        last_answered = _TOOL_RETURN in kinds
-    floor = bool(messages) and last_requested and not last_answered
-    return returns, floor
+            if kind not in (_TOOL_CALL, _TOOL_RETURN):
+                continue
+            call_id = part.get("tool_call_id")
+            if not isinstance(call_id, str) or not call_id:
+                anonymous = True
+            elif kind == _TOOL_CALL:
+                calls[call_id] += 1
+            else:
+                returns[call_id] += 1
+    matched = set(calls) & set(returns)
+    exact = (
+        not anonymous
+        and set(calls) == set(returns)
+        and all(n == 1 for n in calls.values())
+        and all(n == 1 for n in returns.values())
+    )
+    return len(matched), not exact
 
 
 _SLUG = re.compile(r"[^A-Za-z0-9._-]+")

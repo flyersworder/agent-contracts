@@ -12,7 +12,8 @@ violation only when they exceed the in-flow. Time is not handled here.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+from fractions import Fraction
+from typing import TYPE_CHECKING, Any
 
 from agent_contracts.certification.canonical import OMIT_IF_DEFAULT
 from agent_contracts.certification.model import (
@@ -28,7 +29,7 @@ from agent_contracts.certification.model import (
 from agent_contracts.core.contract import Contract, ResourceConstraints
 from agent_contracts.core.delegation import ConservationViolationError
 from agent_contracts.core.delegation_graph import CycleError, DelegationGraph, GraphLintError
-from agent_contracts.core.resource_vector import _COST_EPSILON, _le
+from agent_contracts.core.resource_vector import _COST_EPSILON, _add, _le, _sub
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -173,18 +174,20 @@ def _plan_node(
     def compare_floor(dim: str, limit: int | float | None, floor: int | float | None) -> None:
         out = budget.out_flow.get(dim, 0)
         cap = 0 if limit is None else limit
-        if floor is not None and _exceeds(dim, floor + out, cap):
+        committed = None if floor is None else _add(floor, out)  # exact when types mix
+        if committed is not None and _exceeds(dim, committed, cap):
+            over = _shown(_sub(committed, cap))
             plan.floor_excesses.append(
                 Excess(
                     node=node,
                     dimension=dim,
                     phase=phase_of(dim),
-                    limit=limit,
-                    used=floor,
-                    out_flow=out,
-                    excess=floor + out - cap,
+                    limit=_shown(limit),
+                    used=_shown(floor),
+                    out_flow=_shown(out),
+                    excess=over,
                     tolerance=0.0,
-                    beyond_tolerance=floor + out - cap,
+                    beyond_tolerance=over,
                     floor=True,
                 )
             )
@@ -262,7 +265,11 @@ def _plan_node(
 
 
 def _charge(graph: DelegationGraph, node: str, plan: _Plan) -> None:
-    """Charge a node's exact values; each named call once, by name."""
+    """Charge a node's exact values; each named call once, by name.
+
+    The counters are set in bulk on the node's fresh monitor, so replay is
+    O(nodes + named tools) however large a recorded count is.
+    """
     usage = graph.monitor_for(node).usage
     if "tokens" in plan.charge_scalar:
         usage.add_tokens(int(plan.charge_scalar["tokens"]))
@@ -271,20 +278,19 @@ def _charge(graph: DelegationGraph, node: str, plan: _Plan) -> None:
         # 0.0, and 0.0 + n rounds an int cost above 2**53.
         usage.cost_usd = 0
         usage.add_cost(plan.charge_scalar["cost_usd"])
-    for _ in range(int(plan.charge_scalar.get("iterations", 0))):
-        usage.add_iteration()
+    usage.iterations += int(plan.charge_scalar.get("iterations", 0))
     aggregate = "tool_invocations" in plan.exact
     charged_named = 0
     for tool, (count, is_floor) in plan.named.items():
         if is_floor:
             continue  # floors, skipped and unproven counts are never charged by name
         if f"{_TOOL}{tool}" in plan.exact or aggregate:
-            for _ in range(int(count)):
-                usage.add_tool_invocation(tool)
+            usage.tool_usage_by_name[tool] = usage.tool_usage_by_name.get(tool, 0) + int(count)
+            usage.tool_invocations += int(count)
             charged_named += int(count)
     if aggregate:
-        for _ in range(int(plan.charge_scalar["tool_invocations"]) - charged_named):
-            usage.add_tool_invocation()
+        rest = int(plan.charge_scalar["tool_invocations"]) - charged_named
+        usage.tool_invocations += max(0, rest)
 
 
 # ---------------------------------------------------------------- graph construction
@@ -486,6 +492,7 @@ def _budget(
             is_root=True,
             tools_applicable=tools_applicable,
             floor_out=floor_out,
+            unknown_in=unknown_in,
         )
     assert graph is not None
     inflow = graph.in_flow(node)
@@ -578,8 +585,10 @@ def replay(
     reason "malformed delegation graph" (``graph_issues`` reports why).
 
     ``boundary_skip`` (default: ``skip``) is what the run-boundary check reads:
-    the issues that flag recorded CONSUMPTION. A caller excludes the allocation
-    issues (:func:`allocation_issues`) from it, since that check uses no edge.
+    the issues that flag recorded CONSUMPTION. A caller excludes the structural
+    issues (:func:`structural_issues`) from it: that check uses no edge, and an
+    absent node entry is missing telemetry, not contradictory telemetry. The
+    run boundary runs even when the graph cannot be built.
     """
     grant = record.grant
     nodes = nodes_of(record)
@@ -593,10 +602,23 @@ def replay(
     built = _build(record)
     graph = built.graph
     if graph is None:
-        return _all_unverifiable(record, nodes, MALFORMED_REASON)
+        # The run boundary needs only the root grant, the run total and the
+        # node values, so a graph that cannot be built does not hide it.
+        broken = _all_unverifiable(record, nodes, MALFORMED_REASON)
+        run = _run_boundary(record, flagged, [], phase_of)
+        return ReplayResult(
+            excesses=tuple(run),
+            checked=frozenset((e.node, e.dimension) for e in run),
+            unverifiable=broken.unverifiable,
+        )
     # The explicit 0 stated for an omitted scalar is a placeholder, never a grant:
     # the target is skipped, the source judged only by a floor (see _floor_out).
     skip = skip | {(target, dim) for _, target, dim in built.missing}
+    # A node_limits entry disagreeing with the derived in-flow disputes that cap:
+    # no node-level comparison may use it, exact or floor.
+    disputed: dict[str, set[str]] = {}
+    for node, dim, _message in _limit_disagreements(record, built):
+        disputed.setdefault(node, set()).add(dim)
 
     excesses: list[Excess] = []
     checked: set[Check] = set()
@@ -609,7 +631,12 @@ def replay(
             return (None, dim) in skip or (node, dim) in skip
 
         budget = _budget(
-            record, node, cons, graph, _floor_out(built, node), _unknown_in(built, node)
+            record,
+            node,
+            cons,
+            graph,
+            _floor_out(built, node),
+            _unknown_in(built, node) | frozenset(disputed.get(node, ())),
         )
         plan = _plan_node(node, cons, budget, skipped, phase_of)
         plans[node] = plan
@@ -633,12 +660,12 @@ def replay(
                 node=v.node_id,
                 dimension=v.dimension,
                 phase=phase_of(v.dimension),
-                limit=v.in_flow,
-                used=v.consumed,
-                out_flow=v.out_flow,
-                excess=v.deficit,
+                limit=_shown(v.in_flow),
+                used=_shown(v.consumed),
+                out_flow=_shown(v.out_flow),
+                excess=_shown(v.deficit),
                 tolerance=0.0,
-                beyond_tolerance=v.deficit,
+                beyond_tolerance=_shown(v.deficit),
                 floor=False,
             )
         )
@@ -654,13 +681,31 @@ def replay(
     )
 
 
-def _exceeds(dim: str, used: int | float, cap: int | float) -> bool:
+def _exceeds(dim: str, used: int | float | Fraction, cap: int | float | Fraction) -> bool:
     """``used > cap``: cost beyond one epsilon, counts exactly.
 
-    Two ints always compare exactly (see ``resource_vector._le``): the cost
-    epsilon is below one whole unit, and adding it would round above 2**53.
+    Whenever an int (or a ``Fraction``) takes part the comparison is exact in
+    rationals; two floats keep the float path (see ``resource_vector._le``).
     """
     return not _le(used, cap, _COST_EPSILON if dim == "cost_usd" else 0.0)
+
+
+def _shown(value: object) -> Any:
+    """A value as an ``Excess`` reports it: an exact ``Fraction`` becomes a number.
+
+    Exact mixed arithmetic decides every comparison; only the reported figure
+    is converted, to an int when it is integral and a float otherwise.
+    """
+    if isinstance(value, Fraction):
+        return value.numerator if value.denominator == 1 else float(value)
+    return value
+
+
+def _exact_sum(values: list[int | float]) -> int | float | Fraction:
+    """The exact sum: ints and floats alone keep Python's sum, a mix is rational."""
+    if all(type(v) is int for v in values) or all(type(v) is float for v in values):
+        return sum(values)
+    return sum((Fraction(v) for v in values), Fraction(0))
 
 
 def _usable(cons: Consumption, dim: str, skipped: bool) -> tuple[int | float, bool] | None:
@@ -704,7 +749,7 @@ def _run_boundary(
         if any(e.dimension == dim for e in excesses):
             continue
         disputed = any(d == dim for _, d in flagged)
-        bounds: list[tuple[int | float, bool]] = []
+        bounds: list[tuple[int | float | Fraction, bool]] = []
         total, total_floor = _part(record.consumption, dim)
         if total is not None and not disputed:
             bounds.append((total, total_floor))
@@ -719,23 +764,31 @@ def _run_boundary(
         known = [p for p in parts if p is not None]
         if known:
             floor = disputed or len(known) < len(parts) or any(f for _, f in known)
-            bounds.append((sum(v for v, _ in known), floor))
+            values = [v for v, _ in known]
+            # Cost accumulates in rationals (exact), unless every value is an int.
+            exact: int | float | Fraction = (
+                sum(values)
+                if all(type(v) is int for v in values)
+                else sum((Fraction(v) for v in values), Fraction(0))
+            )
+            bounds.append((exact, floor))
         if not bounds:
             continue
         # The larger bound; on a tie the exact one.
         used, floor = max(bounds, key=lambda b: (b[0], not b[1]))
         if _exceeds(dim, used, lim.value):
+            over = _shown(_sub(used, lim.value))
             out.append(
                 Excess(
                     node=_ROOT,
                     dimension=dim,
                     phase=phase_of(dim),
                     limit=lim.value,
-                    used=used,
+                    used=_shown(used),
                     out_flow=0,
-                    excess=used - lim.value,
+                    excess=over,
                     tolerance=0.0,
-                    beyond_tolerance=used - lim.value,
+                    beyond_tolerance=over,
                     floor=floor,
                     scope="run",
                 )
@@ -762,7 +815,7 @@ def _all_unverifiable(record: RunRecord, nodes: tuple[str, ...], reason: str) ->
     return ReplayResult(excesses=(), checked=frozenset(), unverifiable=unverifiable)
 
 
-def _differs(dim: str, a: int | float, b: int | float) -> bool:
+def _differs(dim: str, a: int | float | Fraction, b: int | float | Fraction) -> bool:
     return _exceeds(dim, a, b) or _exceeds(dim, b, a)
 
 
@@ -795,14 +848,15 @@ def _total_mismatch(record: RunRecord, dim: str) -> str | None:
         _part(record.graph.consumption.get(n, Consumption()), dim) for n in record.graph.all_nodes
     ]
     known = [v for v, _ in parts if v is not None]
-    total_parts = sum(known)
+    total_parts = sum(known)  # as reported in the message
+    exact_parts = _exact_sum(known)  # as compared: exact when int and float mix
     all_exact = all(v is not None and not f for v, f in parts)
     mismatch = False
     if all_exact and not total_floor:
-        mismatch = _differs(dim, total, total_parts)
-    elif not total_floor and _exceeds(dim, total_parts, total):
+        mismatch = _differs(dim, total, exact_parts)
+    elif not total_floor and _exceeds(dim, exact_parts, total):
         mismatch = True  # the parts' proven spend already exceeds the exact total
-    elif total_floor and all_exact and _exceeds(dim, total, total_parts):
+    elif total_floor and all_exact and _exceeds(dim, total, exact_parts):
         mismatch = True  # the total's floor exceeds the exactly known parts
     if not mismatch:
         return None
@@ -811,51 +865,45 @@ def _total_mismatch(record: RunRecord, dim: str) -> str | None:
     )
 
 
-def allocation_issues(record: RunRecord) -> tuple[IngestionIssue, ...]:
-    """The issues of :func:`graph_issues` that concern ALLOCATIONS, not spend.
+def structural_issues(record: RunRecord) -> tuple[IngestionIssue, ...]:
+    """The issues of :func:`graph_issues` that do not flag recorded SPEND.
 
-    An edge omitting an applicable scalar, and a ``node_limits`` entry
-    disagreeing with the derived in-flow. Neither says anything about what a
-    node consumed, so the run-boundary check (which uses no edge) ignores them.
+    A node with no consumption entry (missing telemetry, not contradictory: the
+    node sum just becomes a floor), a graph that cannot be built, an edge
+    omitting an applicable scalar, and a non-root ``node_limits`` entry
+    disagreeing with the derived in-flow. The run-boundary check uses no edge
+    and no node cap, so it ignores them. A ROOT ``node_limits`` disagreement is
+    not structural: it disputes the grant the boundary compares against, so it
+    flags that dimension there too.
     """
-    if record.graph is None:
-        return ()
-    return tuple(_allocation_issues(record, _build(record)))
+    return tuple(i for i, structural in _graph_issues(record) if structural)
 
 
-def _allocation_issues(record: RunRecord, built: _Built) -> list[IngestionIssue]:
+def _limit_disagreements(record: RunRecord, built: _Built) -> list[tuple[str, str, str]]:
+    """(node, dimension, message) for each ``node_limits`` entry the edges contradict."""
     spec = record.graph
-    assert spec is not None
-    grant = record.grant
-    out: list[IngestionIssue] = []
-
-    def issue(message: str, *, node: str, dims: frozenset[str]) -> None:
-        out.append(
-            IngestionIssue(
-                source=record.source, message=message, key=record.key, dimensions=dims, node=node
-            )
-        )
-
-    for source, target, dim in built.missing:
-        msg = f"edge {source}->{target} does not state applicable dimension {dim}"
-        issue(msg, node=target, dims=frozenset({dim}))
     graph = built.graph
-    if graph is not None:
-        for node in sorted(spec.node_limits):
-            inflow = graph.in_flow(node)
-            for dim, stated in sorted(spec.node_limits[node].items()):
-                if not _allocated(grant, dim):
-                    continue  # never allocated: nothing derived to validate against
-                derived = _vector_value(inflow, dim)
-                if derived is None and node != _ROOT and dim.startswith(_TOOL):
-                    derived = 0 if stated == 0 else None  # never granted is zero here
-                if derived is None or _differs(dim, stated, derived):
-                    issue(
+    if spec is None or graph is None:
+        return []
+    out: list[tuple[str, str, str]] = []
+    for node in sorted(spec.node_limits):
+        inflow = graph.in_flow(node)
+        for dim, stated in sorted(spec.node_limits[node].items()):
+            if not _allocated(record.grant, dim):
+                continue  # never allocated: nothing derived to validate against
+            derived = _vector_value(inflow, dim)
+            if derived is None and node != _ROOT and dim.startswith(_TOOL):
+                derived = 0 if stated == 0 else None  # never granted is zero here
+            if derived is None or _differs(dim, stated, derived):
+                shown = "unbounded" if derived is None else repr(_shown(derived))
+                out.append(
+                    (
+                        node,
+                        dim,
                         f"node {node!r} limit {dim} {stated!r} disagrees with the in-flow "
-                        f"the edges derive ({'unbounded' if derived is None else repr(derived)})",
-                        node=node,
-                        dims=frozenset({dim}),
+                        f"the edges derive ({shown})",
                     )
+                )
     return out
 
 
@@ -870,15 +918,33 @@ def graph_issues(record: RunRecord) -> tuple[IngestionIssue, ...]:
     consumption (counts exactly, cost within the core epsilon; incomplete-derived
     values are unknown).
     """
+    return tuple(i for i, _structural in _graph_issues(record))
+
+
+def _graph_issues(record: RunRecord) -> list[tuple[IngestionIssue, bool]]:
+    """Every graph issue, in report order, with whether it is structural."""
     spec = record.graph
     if spec is None:
-        return ()
-    out: list[IngestionIssue] = []
+        return []
+    out: list[tuple[IngestionIssue, bool]] = []
 
-    def issue(message: str, *, node: str | None = None, dims: frozenset[str] = frozenset()) -> None:
+    def issue(
+        message: str,
+        *,
+        structural: bool,
+        node: str | None = None,
+        dims: frozenset[str] = frozenset(),
+    ) -> None:
         out.append(
-            IngestionIssue(
-                source=record.source, message=message, key=record.key, dimensions=dims, node=node
+            (
+                IngestionIssue(
+                    source=record.source,
+                    message=message,
+                    key=record.key,
+                    dimensions=dims,
+                    node=node,
+                ),
+                structural,
             )
         )
 
@@ -886,14 +952,23 @@ def graph_issues(record: RunRecord) -> tuple[IngestionIssue, ...]:
         if node not in spec.consumption:
             issue(
                 f"graph node {node!r} has no consumption entry",
+                structural=True,
                 node=node,
                 dims=conserved_dimensions(record, node),
             )
 
     built = _build(record)
     if built.error is not None:
-        issue(f"{MALFORMED_REASON}: {built.error}", dims=conserved_dimensions(record))
-    out += _allocation_issues(record, built)
+        issue(
+            f"{MALFORMED_REASON}: {built.error}",
+            structural=True,
+            dims=conserved_dimensions(record),
+        )
+    for source, target, dim in built.missing:
+        msg = f"edge {source}->{target} does not state applicable dimension {dim}"
+        issue(msg, structural=True, node=target, dims=frozenset({dim}))
+    for node, dim, disagreement in _limit_disagreements(record, built):
+        issue(disagreement, structural=node != _ROOT, node=node, dims=frozenset({dim}))
 
     tools = {f"{_TOOL}{t}" for t in record.consumption.per_tool}
     for cons in spec.consumption.values():
@@ -901,5 +976,5 @@ def graph_issues(record: RunRecord) -> tuple[IngestionIssue, ...]:
     for dim in (*_SCALARS, *sorted(tools)):
         message = _total_mismatch(record, dim)
         if message is not None:
-            issue(message, dims=frozenset({dim}))
-    return tuple(out)
+            issue(message, structural=False, dims=frozenset({dim}))
+    return out
