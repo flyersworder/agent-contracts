@@ -301,4 +301,35 @@ why they differ.
   certified only via the reconstructed per-scout tool split, because per-scout
   tool use is not recorded.
 
+## Not built yet (assessed 2026-12-14)
+
+Both items below are on hold until a user appears.
+
+**Native records from `ResourceMonitor` / `DelegationGraph`.** Write a
+`RunRecord` from the live objects at the end of a run, so nothing has to be
+reconstructed. The caller would supply identity (comparison, arm, task,
+repeat) and the score. Its distinctive value is per-node grants in a
+delegation graph, and the only known code that runs those is the chamber
+harness.
+
+**A pydantic-evals bridge.** pydantic-ai already enforces budgets
+(`UsageLimits`) and pydantic-evals checks them per case (`MaxToolCalls`,
+`MaxModelRequests`, `MaxDuration`). Delegate agents share one usage pool, so
+there are no per-node grants. What certification would add is the
+unverifiable-versus-violated distinction, late stops, and the comparison
+outputs (C1-C7). An adapter that reads only a report is not feasible:
+
+- A case whose task raises, including `UsageLimitExceeded`, is a failure and
+  keeps no metrics, so every stopped run would be UNVERIFIABLE.
+- The applied `UsageLimits` are not in the report.
+- Tool calls are counted from the live span tree, not stored as a metric.
+- Cost is a `Decimal`, which the binary64 input rule refuses.
+
+A working design needs a small task wrapper. It runs the agent under its
+`UsageLimits`, catches `UsageLimitExceeded`, and records the limits, the run's
+`RunUsage` (tool calls included) and the stop as eval metrics and attributes.
+A converter then turns the report into records. Unchecked: whether a report
+round-trips through a file, and how per-case duration maps onto the time
+check.
+
 See also the [record format](spend-certification-record-format.md).
