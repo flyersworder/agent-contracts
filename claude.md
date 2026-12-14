@@ -3,9 +3,9 @@
 **Agent Contracts** is a formal framework for governing autonomous AI agents through explicit resource constraints and temporal boundaries, with a Causal Chamber research pillar (AAMAS 2027) built on top of it.
 
 - **Repository**: https://github.com/flyersworder/agent-contracts
-- **Package**: `ai-agent-contracts` on PyPI, version 0.6.0
+- **Package**: `ai-agent-contracts` on PyPI, version 0.6.1
 - **Python**: >=3.12; **package manager**: uv; src-layout
-- **Status**: Production-ready, v0.6.0; 2705 tests passing / 10 skipped, 94% coverage.
+- **Status**: Production-ready, v0.6.1; 2714 tests passing / 10 skipped, 94% coverage.
 
 ## Commands
 

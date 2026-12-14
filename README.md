@@ -502,7 +502,7 @@ agent-contracts/
 
 ## Status
 
-**v0.6.0 — production ready.** 1,507 tests, 1 skipped, **91% coverage**,
+**v0.6.1 — production ready.** 2,714 tests, 10 skipped, **94% coverage**,
 `mypy --strict` clean, CI green on Python 3.12 and 3.13.
 
 | Area | State |
@@ -557,4 +557,4 @@ Qing Ye (with assistance from Claude, Anthropic).
 
 ---
 
-**v0.6.0** · Last updated 13 December 2026
+**v0.6.1** · Last updated 14 December 2026

@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-14
+
+### Fixed
+
+- **`np.float32` (and other non-`float` real) cost and time inputs are stored as Python floats** in `ResourceVector`, `ResourceConstraints` and `ResourceUsage` (constructor, `add_cost`, `add_api_call(cost=)`, `add_compute_time`). They were kept as `np.float32`, so `DelegationGraph` conservation ran at float32 precision: a grant of `2**24` dollars accepted two allocations totalling a dollar more. `np.float64` is already a `float` and keeps its type. (#143)
+- **Harbor adapter** (evaluation, not shipped): an applied timeout grant (base × multiplier) that is not a finite binary64 value is an issue on `time_s` instead of a raw `ValueError`; `legacy()` no longer raises `OverflowError` on a base beyond float range; and a negative config number is fatal whatever its size (`-(2**53 + 1)` was an issue while `-1` was fatal). (#142)
+
 ## [0.6.0] - 2026-12-13
 
 ### Added
@@ -189,7 +196,8 @@ explicit resource constraints and temporal boundaries.
 - License changed from CC-BY-4.0 (paper) to Apache-2.0 (software)
 - PyPI package name: `ai-agent-contracts` (the name `agent-contracts` was already taken)
 
-[Unreleased]: https://github.com/flyersworder/agent-contracts/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/flyersworder/agent-contracts/compare/v0.6.1...HEAD
+[0.6.1]: https://github.com/flyersworder/agent-contracts/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/flyersworder/agent-contracts/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/flyersworder/agent-contracts/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/flyersworder/agent-contracts/compare/v0.3.2...v0.4.0
