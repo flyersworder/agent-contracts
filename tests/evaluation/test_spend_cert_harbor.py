@@ -168,14 +168,22 @@ def test_timeouts_need_commit(tmp_path: Path) -> None:
 
 
 def test_untested_revision(tmp_path: Path) -> None:
+    """Fix wave 3 item 7 (CX3-6): an untested revision is never echoed, even well-formed."""
     write_trial(tmp_path)
-    tmo = timeouts(commit="f" * 40)
-    with pytest.raises(IngestionError):
+    untested = "f" * 40
+    tmo = timeouts(commit=untested)
+    with pytest.raises(IngestionError) as info:
         load(tmp_path, tmo)
+    echoed = untested in str(info.value)
+    assert not echoed, "the refusal echoed an untested revision"
+    assert _unlisted(untested) in str(info.value)
     data = load(tmp_path, tmo, allow_untested=True)
-    assert any("f" * 40 in n for n in data.notes)
+    assert any(_unlisted(untested) in n for n in data.notes)
     report = certify_runs(data, cfg())
-    assert any("f" * 40 in n for n in report.notes)
+    text = "\n".join([repr(data), report.to_json(), report.to_markdown()])
+    leaked = untested in text
+    assert not leaked, "an untested revision reached an output"
+    assert data.records[0].grant.derivation.benchmark_revision == _unlisted(untested)
 
 
 # ---------------------------------------------------------------- mapping
@@ -211,9 +219,10 @@ def test_record_mapping(tmp_path: Path) -> None:
 
 
 def test_recorded_harbor_version(tmp_path: Path) -> None:
+    """A recorded version outside KNOWN_HARBOR_VERSIONS (empty) is unlisted."""
     write_trial(tmp_path, extra={"harbor_version": "0.9.1"})
     data = load(tmp_path)
-    assert data.records[0].grant.derivation.harness_version == "0.9.1"
+    assert data.records[0].grant.derivation.harness_version == _unlisted("0.9.1")
     assert not any("trial.py" in n for n in data.notes)
 
 
@@ -725,7 +734,7 @@ TOKEN = "SyntheticSecretToken_0123456789"  # matches every wave-1 format pattern
 def _unlisted(value: str) -> str:
     import hashlib
 
-    return "unlisted:" + hashlib.sha256(value.encode()).hexdigest()[:12]
+    return "unlisted:" + hashlib.sha256(value.encode("utf-8", "surrogatepass")).hexdigest()[:12]
 
 
 _NOTE_NAME = {"exception_type": "exception_type", "harbor_version": "harbor_version"}
@@ -761,7 +770,7 @@ def test_planted_secret_in_metadata_never_reaches_any_output(
     assert any(f"unlisted {name}" in n for n in data.notes)
     ok = next(r for r in data.records if r.arm == "sub-b")
     assert ok.provenance["exception_type"] == "AgentTimeoutError"
-    assert ok.grant.derivation.harness_version == "0.9"
+    assert ok.grant.derivation.harness_version == _unlisted("0.9")
 
 
 def test_distinct_unlisted_values_stay_distinct(tmp_path: Path) -> None:
@@ -800,40 +809,43 @@ def test_exception_vocabulary_holds_the_real_classes() -> None:
     assert real <= harbor.EXCEPTION_TYPES
 
 
-@pytest.mark.parametrize(
-    ("version", "listed"),
-    [
-        ("0.9", True),
-        ("0.9.1", True),
-        ("1.2.3.4", True),
-        ("2.0rc1", True),
-        ("1.0a1", True),
-        ("1.0b2", True),
-        ("1.0.dev3", True),
-        ("1.0.post2", True),
-        ("1", False),
-        ("v1.0", False),
-        ("1.0-beta", False),
-        ("1.2.3.4.5", False),
-        ("12345.0", False),
-        ("\u0661.\u0660", False),  # Arabic-Indic digits: \d would accept them
-    ],
-)
-def test_harbor_version_format(tmp_path: Path, version: str, listed: bool) -> None:
+def test_known_harbor_versions_is_empty() -> None:
+    """No real trial records a version, so nothing is known to be one."""
+    assert not harbor.KNOWN_HARBOR_VERSIONS
+
+
+@pytest.mark.parametrize("version", ["0.9", "0.9.1", "1234.5678", "2.0rc1", "unrecorded"])
+def test_every_recorded_harbor_version_is_unlisted(tmp_path: Path, version: str) -> None:
     write_trial(tmp_path, extra={"harbor_version": version})
     (rec,) = load(tmp_path).records
-    expected = version if listed else _unlisted(version)
-    assert rec.grant.derivation.harness_version == expected
+    assert rec.grant.derivation.harness_version == _unlisted(version)
 
 
-@pytest.mark.parametrize(
-    ("commit", "listed"), [("f" * 40, True), ("F" * 40, False), ("f" * 39, False)]
-)
-def test_commit_format(tmp_path: Path, commit: str, listed: bool) -> None:
+def test_absent_harbor_version_is_the_unrecorded_sentinel(tmp_path: Path) -> None:
+    write_trial(tmp_path)
+    (rec,) = load(tmp_path).records
+    assert rec.grant.derivation.harness_version == "unrecorded"
+
+
+@pytest.mark.parametrize("commit", ["f" * 40, "a" * 40, "F" * 40, "f" * 39])
+def test_untested_commit_is_unlisted(tmp_path: Path, commit: str) -> None:
     write_trial(tmp_path)
     (rec,) = load(tmp_path, timeouts(commit=commit), allow_untested=True).records
-    expected = commit if listed else _unlisted(commit)
-    assert rec.grant.derivation.benchmark_revision == expected
+    assert rec.grant.derivation.benchmark_revision == _unlisted(commit)
+
+
+def test_tested_commit_is_verbatim(tmp_path: Path) -> None:
+    write_trial(tmp_path)
+    (rec,) = load(tmp_path).records
+    assert rec.grant.derivation.benchmark_revision == COMMIT
+
+
+def test_lone_surrogate_is_hashed_not_raised(tmp_path: Path) -> None:
+    """Fix wave 3 item 8 (CX3-9): JSON "\\ud800" parses to a lone surrogate."""
+    write_trial(tmp_path, exception="\ud800", extra={"harbor_version": "\ud800"})
+    (rec,) = load(tmp_path).records
+    assert rec.provenance["exception_type"] == _unlisted("\ud800")
+    assert rec.grant.derivation.harness_version == _unlisted("\ud800")
 
 
 def test_unrecognised_revision_is_not_echoed_in_the_refusal(tmp_path: Path) -> None:

@@ -4,8 +4,7 @@ A source field the adapter copies (an exception type, a version, a provider
 tag) can carry anything, including a pasted credential, and would reach record
 reprs, JSONL, JSON and Markdown. A format check cannot tell a credential from a
 value of the right shape, so each such field is checked against a controlled
-vocabulary instead: an allowlist, or a format tight enough to admit no free
-text (a version number, a git SHA). A value outside it is recorded as
+vocabulary instead: a literal allowlist. A value outside it is recorded as
 ``unlisted:`` plus the first 12 hex digits of its SHA-256 and counted for one
 note per field. The hash keeps distinct values distinct, so provenance
 grouping (C6) still separates them, without reproducing the value anywhere.
@@ -21,15 +20,18 @@ from collections import Counter, defaultdict
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    import re
     from collections.abc import Collection
 
 UNLISTED = "unlisted:"
 
 
 def unlisted(value: str) -> str:
-    """The recorded stand-in for a value outside its vocabulary."""
-    return UNLISTED + hashlib.sha256(value.encode()).hexdigest()[:12]
+    """The recorded stand-in for a value outside its vocabulary.
+
+    Encoded with ``surrogatepass``: JSON can carry an escaped lone surrogate
+    (``"\\ud800"``), which strict UTF-8 refuses to encode.
+    """
+    return UNLISTED + hashlib.sha256(value.encode("utf-8", "surrogatepass")).hexdigest()[:12]
 
 
 class FieldCheck:
@@ -42,10 +44,6 @@ class FieldCheck:
     def listed(self, value: str, allowed: Collection[str], name: str) -> str:
         """``value`` if it is in ``allowed``, else its unlisted stand-in."""
         return value if value in allowed else self._unlisted(value, name)
-
-    def matching(self, value: str, pattern: re.Pattern[str], name: str) -> str:
-        """``value`` if ``pattern`` matches all of it, else its unlisted stand-in."""
-        return value if pattern.fullmatch(value) else self._unlisted(value, name)
 
     def _unlisted(self, value: str, name: str) -> str:
         stand_in = unlisted(value)

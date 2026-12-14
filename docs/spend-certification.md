@@ -180,15 +180,20 @@ beside each adapter's tested-range constants:
 | Adapter | Field | Vocabulary |
 |---|---|---|
 | `harbor` | `exception_type` | `EXCEPTION_TYPES`: the classes in the real Terminal-Bench 2.0 trials (AgentSetupTimeoutError, AgentTimeoutError, EnvironmentStartTimeoutError, NonZeroAgentExitCodeError, RewardFileNotFoundError, VerifierTimeoutError, AttributeError, KeyError, NameError, OSError, RuntimeError) plus common Python builtins |
-| `harbor` | `harbor_version` | `HARBOR_VERSION_FORMAT`: 1-4 numeric parts of up to 4 ASCII digits, then at most one `a`/`b`/`rc`/`.dev`/`.post` suffix; the real trials record none |
-| `harbor` | benchmark `commit` | `COMMIT_FORMAT`: a full lowercase 40-hex SHA-1 |
+| `harbor` | `harbor_version` | `KNOWN_HARBOR_VERSIONS`: empty, since no real trial records a version, so every recorded value is unlisted; only the adapter's own `unrecorded` sentinel, written when a trial records none, appears verbatim |
+| `harbor` | benchmark `commit` | `TESTED_REVISIONS`: an untested revision is unlisted everywhere, including the untested-revision error and note |
 | `dabstep` | `provider_tag` | `PROVIDER_TAGS`: `baidu/fp8`, `bedrock-eu/eu.anthropic.claude-sonnet-5`, `openai`, `z-ai` |
 | `dabstep` | `quantization` | `QUANTIZATIONS`: `fp4`, `fp6`, `fp8`, `fp16`, `bf16`, `fp32`, `int4`, `int8`, `unknown` |
 | `dabstep` | `reasoning_effort` | `REASONING_EFFORTS`: `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max` |
 
 Harbor's `legacy_timed_out` is computed from the raw exception string before
-it is mapped. Identity fields (task ids, arms, run ids, models) are copied
-verbatim, because identity must round-trip.
+it is mapped. A lone surrogate (JSON `"\ud800"`) is hashed with
+`surrogatepass`, never raised.
+
+Identity fields (task ids, arms, run ids, models, trial paths) are copied
+verbatim: they are the join key, and must round-trip, stay auditable against
+the source and stay stable across reruns. Run untrusted sources through your
+own identity mapping first.
 
 ## Reconciliation (recorded 2026-12-13)
 

@@ -25,9 +25,10 @@ iterates a config mapping, and never copies one into a record, an issue, a
 derivation or a note. The metadata it does copy is held to controlled
 vocabularies (module constants beside ``TESTED_REVISIONS``): ``exception_type``
 to ``EXCEPTION_TYPES`` (the classes in the real Terminal-Bench 2.0 trials plus
-common Python builtins), ``harbor_version`` to ``HARBOR_VERSION_FORMAT`` (a
-numeric release version) and the timeouts file's ``commit`` to
-``COMMIT_FORMAT`` (a full lowercase SHA-1). A value outside its vocabulary is
+common Python builtins), ``harbor_version`` to ``KNOWN_HARBOR_VERSIONS`` (empty:
+no real trial records one, so only the adapter's own ``unrecorded`` sentinel
+appears verbatim) and the timeouts file's ``commit`` to ``TESTED_REVISIONS``
+(in the untested-revision error and note too). A value outside its vocabulary is
 recorded as ``unlisted:<first 12 hex digits of its SHA-256>`` with one note per
 field, so distinct values stay distinct and none is reproduced. The legacy
 timeout predicate keeps a boolean (``provenance["legacy_timed_out"]``),
@@ -40,7 +41,6 @@ from __future__ import annotations
 
 import json
 import math
-import re
 from collections import defaultdict
 from datetime import UTC, datetime
 from pathlib import Path
@@ -115,12 +115,10 @@ EXCEPTION_TYPES: frozenset[str] = frozenset(
         "CalledProcessError",
     }
 )
-# A release version: 1-4 numeric parts of up to 4 ASCII digits, then at most one
-# a/b/rc/.dev/.post suffix. The real trials record none ("unrecorded").
-HARBOR_VERSION_FORMAT = re.compile(
-    r"[0-9]{1,4}(\.[0-9]{1,4}){1,3}((a|b|rc|\.dev|\.post)[0-9]{1,4})?"
-)
-COMMIT_FORMAT = re.compile(r"[0-9a-f]{40}")  # a full lowercase git SHA-1
+# Harbor versions known to be real. No real trial records one, so it is empty:
+# every recorded value is unlisted, and only the adapter's own "unrecorded"
+# sentinel (written when a trial records none) appears verbatim.
+KNOWN_HARBOR_VERSIONS: frozenset[str] = frozenset()
 
 _FORMULA = (
     "min(override_timeout_sec or base, max_timeout_sec or inf) * "
@@ -301,7 +299,8 @@ def load(
 ) -> IngestionResult:
     raw_commit, bases = _timeouts_by_key(timeouts)
     check = FieldCheck()
-    commit = check.matching(raw_commit, COMMIT_FORMAT, "benchmark commit")
+    # Only a tested revision appears verbatim, in the error and note as anywhere.
+    commit = check.listed(raw_commit, TESTED_REVISIONS, "benchmark commit")
     notes: list[str] = []
     if raw_commit not in TESTED_REVISIONS:
         if not allow_untested:
@@ -354,7 +353,7 @@ def load(
         repeat = str(1 + ranks[(arm, task)].index((ts, rel)))
         version = r.get("harbor_version")
         if isinstance(version, str) and version:
-            version = check.matching(version, HARBOR_VERSION_FORMAT, "harbor_version")
+            version = check.listed(version, KNOWN_HARBOR_VERSIONS, "harbor_version")
         else:
             version = "unrecorded"
         version_seen.add(version)

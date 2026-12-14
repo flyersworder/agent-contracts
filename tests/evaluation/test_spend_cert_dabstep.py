@@ -876,7 +876,7 @@ _DEFAULTS = {"provider_tag": "openai", "quantization": "fp8", "reasoning_effort"
 def _unlisted(value: str) -> str:
     import hashlib
 
-    return "unlisted:" + hashlib.sha256(value.encode()).hexdigest()[:12]
+    return "unlisted:" + hashlib.sha256(value.encode("utf-8", "surrogatepass")).hexdigest()[:12]
 
 
 @pytest.mark.parametrize("field", ["provider_tag", "quantization", "reasoning_effort"])
@@ -957,6 +957,12 @@ def test_provenance_vocabularies_are_the_ruled_ones() -> None:
         "unknown",
     } == dabstep.QUANTIZATIONS
     assert {"none", "minimal", "low", "medium", "high", "xhigh", "max"} == dabstep.REASONING_EFFORTS
+
+
+def test_lone_surrogate_provenance_is_hashed_not_raised(fx: Fixture) -> None:
+    """Fix wave 3 item 8 (CX3-9): JSON "\\ud800" parses to a lone surrogate."""
+    fx.row("t1", "contract", provider_tag="\ud800")
+    assert only(fx.load()).provenance["provider_tag"] == _unlisted("\ud800")
 
 
 def test_model_empty_string_takes_the_note_path(fx: Fixture) -> None:
