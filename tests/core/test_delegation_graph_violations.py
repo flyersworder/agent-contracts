@@ -371,3 +371,150 @@ def test_large_integer_cost_excess_is_attributed_exactly():
     usage.add_cost(big + 4)
     [v] = g.violations()
     assert (v.node_id, v.dimension, v.deficit) == ("root", "cost_usd", 1)
+
+
+# ------------------------------------------------- spend certification fix wave 4
+# Item 4 (RR3-N1): exact decisions, plain public values, non-finite as before.
+
+import json as _json  # noqa: E402
+import math as _math  # noqa: E402
+from fractions import Fraction as _Fraction  # noqa: E402
+
+import pytest as _pytest  # noqa: E402
+
+from agent_contracts.core.contract import Contract as _Contract  # noqa: E402
+from agent_contracts.core.contract import ResourceConstraints as _Resources  # noqa: E402
+from agent_contracts.core.delegation_graph import (  # noqa: E402
+    DelegationGraph as _Graph,
+)
+from agent_contracts.core.delegation_graph import (  # noqa: E402
+    FlowConservationError as _FlowError,
+)
+from agent_contracts.core.delegation_graph import GraphLintError as _LintError  # noqa: E402
+
+
+def _root(**kw: object) -> _Contract:
+    return _Contract(id="r", name="R", resources=_Resources(**kw))  # type: ignore[arg-type]
+
+
+def _plain(value: object) -> None:
+    assert not isinstance(value, _Fraction), value
+
+
+def _plain_vector(v: object) -> None:
+    for name in ("tokens", "cost_usd", "tool_invocations", "iterations"):
+        _plain(getattr(v, name))
+
+
+def test_public_flow_values_carry_no_fraction_at_ordinary_scale() -> None:
+    g = _Graph(_root(cost_usd=10))
+    for n in ("a", "b", "agg"):
+        g.add_node(n)
+    g.allocate("root", "a", cost_usd=1)
+    g.allocate("root", "b", cost_usd=0.1)
+    g.allocate("a", "agg", cost_usd=1)
+    g.allocate("b", "agg", cost_usd=0.1)
+    out = g.out_flow("root")
+    _plain_vector(out)
+    assert out.cost_usd == 1 + 0.1 and type(out.cost_usd) is float
+    inflow = g.in_flow("agg")
+    _plain_vector(inflow)
+    assert inflow.cost_usd == 1 + 0.1
+    assert _json.dumps(inflow.cost_usd) == _json.dumps(1 + 0.1)
+    assert "Fraction" not in repr(inflow)
+    g.seal()
+    _plain_vector(g.residual("root"))
+    assert g.residual("root").cost_usd == 10 - 0.0 - (1 + 0.1)
+    g.monitor_for("agg").usage.add_api_call(cost=0.37)
+    assert g.residual("agg").cost_usd == (1 + 0.1) - 0.37 - 0
+    g.verify()
+    g.monitor_for("agg").usage.add_api_call(cost=1.0)
+    with _pytest.raises(_FlowError) as info:
+        g.check_node("agg")
+    err = info.value
+    for value in (err.deficit, err.in_flow, err.consumed, err.out_flow):
+        _plain(value)
+    assert "/" not in str(err)
+    for v in g.violations():
+        for value in (v.in_flow, v.consumed, v.out_flow, v.deficit):
+            _plain(value)
+    _plain_vector(g.release("a", "agg"))
+
+    g2 = _Graph(_root(cost_usd=5))
+    g2.seal()
+    g2.monitor_for("root").usage.add_api_call(cost=0.37)
+    assert g2.residual("root").cost_usd == 4.63
+    assert type(g2.residual("root").cost_usd) is float
+
+
+def test_mixed_int_float_decision_is_exact_in_core() -> None:
+    """The CX3-1 graph variant at the core: 2**53+2 delegated, 0.5 spent at the root."""
+    big = 2**53
+    g = _Graph(_root(cost_usd=big + 2))
+    g.add_node("a")
+    g.allocate("root", "a", cost_usd=big + 2)
+    g.seal()
+    g.monitor_for("root").usage.cost_usd = 0
+    g.monitor_for("root").usage.add_cost(0.5)
+    [v] = [x for x in g.violations() if x.node_id == "root"]
+    assert (v.dimension, v.deficit) == ("cost_usd", 0.5)
+    _plain(v.deficit)
+    with _pytest.raises(_FlowError):
+        g.check_node("root")
+
+
+def test_inf_cost_grant_behaves_as_before() -> None:
+    g = _Graph(_root(cost_usd=float("inf")))
+    g.add_node("c")
+    g.allocate("root", "c", cost_usd=1)
+    g.seal()
+    g.monitor_for("c").usage.add_api_call(cost=0.5)
+    g.verify()
+    assert g.in_flow("c").cost_usd == 1
+    assert g.residual("root").cost_usd == float("inf")
+    assert g.violations() == []
+    g.monitor_for("c").usage.add_api_call(cost=1.0)
+    [v] = g.violations()
+    assert (v.node_id, v.dimension, v.in_flow, v.consumed, v.deficit) == (
+        "c",
+        "cost_usd",
+        1,
+        1.5,
+        0.5,
+    )
+
+
+def test_nan_cost_grant_behaves_as_before() -> None:
+    """At 418714d a NaN budget refuses every allocation and every seal with spend."""
+    g = _Graph(_root(cost_usd=float("nan")))
+    g.add_node("c")
+    with _pytest.raises(ValueError, match=r"NaN to integer$"):
+        g.allocate("root", "c", cost_usd=1)
+    g2 = _Graph(_root(cost_usd=float("nan")))
+    with _pytest.raises(_LintError):
+        g2.seal()
+    assert _math.isnan(g2.in_flow("root").cost_usd)
+
+
+def test_numpy_float_operands_behave_like_floats() -> None:
+    np = _pytest.importorskip("numpy")
+    g = _Graph(_root(cost_usd=np.float64(1.5)))
+    g.add_node("c")
+    g.allocate("root", "c", cost_usd=np.float64(1.0))
+    g.seal()
+    g.monitor_for("c").usage.add_api_call(cost=1.2)
+    assert g.residual("root").cost_usd == 0.5
+    [v] = g.violations()
+    assert v.dimension == "cost_usd" and v.deficit == 1.2 - 1.0
+    _plain(v.deficit)
+    g2 = _Graph(_root(cost_usd=2))
+    for n in ("c", "d"):
+        g2.add_node(n)
+    g2.allocate("root", "c", cost_usd=np.float64(1.0))
+    g2.allocate("root", "d", cost_usd=1)
+    g2.seal()
+    g2.monitor_for("root").usage.add_api_call(cost=np.float64(0.25))
+    assert g2.out_flow("root").cost_usd == 2.0 and isinstance(g2.out_flow("root").cost_usd, float)
+    assert g2.residual("root").cost_usd == -0.25
+    [v2] = g2.violations()
+    assert (v2.dimension, v2.deficit) == ("cost_usd", 0.25)

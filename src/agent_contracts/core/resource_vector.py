@@ -10,6 +10,7 @@ is unconstrained; a tool absent from an amount counts as zero.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from fractions import Fraction
 from types import MappingProxyType
@@ -33,51 +34,80 @@ if TYPE_CHECKING:
 _COST_EPSILON = 1e-9
 
 
-def _same_kind(a: Any, b: Any) -> bool:
-    """Both ints or both floats: Python arithmetic on them is the current path.
+def _is_mixed(*values: Any) -> bool:
+    """True when exact arithmetic is needed: a ``Fraction``, or an int with a float.
 
-    Anything else (an int with a float, or a ``Fraction``) is MIXED, and mixed
-    arithmetic is done exactly, because the float result of ``int + float``
-    rounds above 2**53 (``(2**53 + 2) + 0.5`` is ``2**53 + 2``).
+    A non-finite float always takes the plain float path (``Fraction`` refuses
+    inf and nan), and two floats (``np.float64`` included: it subclasses float)
+    keep the float path bit for bit.
     """
-    if isinstance(a, bool) or isinstance(b, bool):
+    if any(isinstance(v, float) and not math.isfinite(v) for v in values):
         return False
-    return (type(a) is int and type(b) is int) or (type(a) is float and type(b) is float)
+    if any(isinstance(v, Fraction) for v in values):
+        return True
+    return any(isinstance(v, float) for v in values) and any(isinstance(v, int) for v in values)
 
 
-def _settle(exact: Fraction, *operands: Any) -> Any:
-    """An exact mixed result in the plainest type that holds it exactly.
+def _exact_add(a: Any, b: Any) -> Any:
+    """``a + b`` for a DECISION: exact when int and float mix (or a Fraction).
 
-    A float when a float took part and the value is a float exactly; else an
-    int when it is integral; else the ``Fraction`` itself.
+    May return a ``Fraction``. Never let the result leave core or certification
+    undisplayed: pass it through :func:`_display` first.
     """
-    if any(isinstance(o, float) for o in operands):
-        as_float = float(exact)
-        if as_float == exact:
-            return as_float
-    if exact.denominator == 1:
-        return exact.numerator
-    return exact
-
-
-def _add(a: Any, b: Any) -> Any:
-    """Add two values, treating None as unbounded; mixed int/float exactly."""
     if a is None or b is None:
         return None
-    if _same_kind(a, b):
-        return a + b
-    return _settle(Fraction(a) + Fraction(b), a, b)
+    if _is_mixed(a, b):
+        return Fraction(a) + Fraction(b)
+    return a + b
 
 
-def _sub(a: Any, b: Any) -> Any:
-    """Subtract two values, treating None as unbounded; mixed int/float exactly."""
+def _exact_sub(a: Any, b: Any) -> Any:
+    """``a - b`` for a DECISION; see :func:`_exact_add`."""
     if a is None:
         return None
     if b is None:
         raise ValueError("cannot subtract an unbounded amount from a finite budget")
-    if _same_kind(a, b):
-        return a - b
-    return _settle(Fraction(a) - Fraction(b), a, b)
+    if _is_mixed(a, b):
+        return Fraction(a) - Fraction(b)
+    return a - b
+
+
+def _display(value: Any, *operands: Any) -> Any:
+    """A decision value as it is reported: never a ``Fraction``, never raises.
+
+    A float when any operand is a float, an int when every operand is an int
+    (a non-integral exact value of int operands is shown as a float). A value
+    too large for a float is the int truncated toward zero, which stays a lower
+    bound on a positive excess. Anything that is not a ``Fraction`` passes
+    through unchanged.
+    """
+    if not isinstance(value, Fraction):
+        return value
+    as_int = value.numerator // value.denominator
+    if value < 0 and value.denominator != 1:
+        as_int += 1  # floor division rounds down; truncate toward zero
+    if value.denominator == 1 and not any(isinstance(o, float) for o in operands):
+        return as_int
+    try:
+        return float(value)
+    except OverflowError:
+        return as_int
+
+
+def _add(a: Any, b: Any) -> Any:
+    """Add two values, treating None as unbounded (Python arithmetic: a public value)."""
+    if a is None or b is None:
+        return None
+    return a + b
+
+
+def _sub(a: Any, b: Any) -> Any:
+    """Subtract two values, treating None as unbounded (a public value)."""
+    if a is None:
+        return None
+    if b is None:
+        raise ValueError("cannot subtract an unbounded amount from a finite budget")
+    return a - b
 
 
 def _le(a: Any, b: Any, tolerance: float = 0.0) -> bool:
@@ -86,12 +116,12 @@ def _le(a: Any, b: Any, tolerance: float = 0.0) -> bool:
     ``tolerance`` absorbs IEEE-754 representation error on the cost axis
     (e.g. 0.1 + 0.1 + 0.1 != 0.3). The integer-valued axes must keep exact
     comparison and pass the default of 0.0, which is never added. With a
-    tolerance, two floats keep ``a <= b + tolerance`` bit for bit; whenever an
-    int (or a ``Fraction``) takes part, the comparison is exact in rationals,
-    ``Fraction(a) <= Fraction(b) + Fraction(tolerance)``: adding a float
-    tolerance to an int rounds above 2**53, so ``2**53 + 4 <= 2**53 + 3`` (or a
-    float spend of ``2**53 + 4`` against an int grant of ``2**53 + 3``) would
-    otherwise hold.
+    tolerance, floats (and any non-finite value) keep ``a <= b + tolerance``
+    bit for bit; whenever an int or a ``Fraction`` takes part, the comparison
+    is exact in rationals, ``Fraction(a) <= Fraction(b) + Fraction(tolerance)``:
+    adding a float tolerance to an int rounds above 2**53, so ``2**53 + 4 <=
+    2**53 + 3`` (or a float spend of ``2**53 + 4`` against an int grant of
+    ``2**53 + 3``) would otherwise hold.
     """
     if b is None:
         return True
@@ -99,9 +129,9 @@ def _le(a: Any, b: Any, tolerance: float = 0.0) -> bool:
         return False
     if not tolerance:
         return bool(a <= b)  # Python compares int, float and Fraction exactly
-    if type(a) is float and type(b) is float:
-        return bool(a <= b + tolerance)
-    return bool(Fraction(a) <= Fraction(b) + Fraction(tolerance))
+    if _is_mixed(a, b) or (isinstance(a, int | Fraction) and isinstance(b, int | Fraction)):
+        return bool(Fraction(a) <= Fraction(b) + Fraction(tolerance))
+    return bool(a <= b + tolerance)
 
 
 @dataclass(frozen=True)

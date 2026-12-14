@@ -214,8 +214,21 @@ def _with_score(
     return [replace(r, score=changed[r.key]) if r.key in changed else r for r in records]
 
 
+def _as_float(value: int | float | Fraction) -> float:
+    """``float(value)`` for a reported figure, never raising.
+
+    A value beyond float range is the int truncated toward zero (see
+    ``resource_vector._display``); the annotation stays ``float`` because every
+    in-range value is one.
+    """
+    try:
+        return float(value)
+    except OverflowError:
+        return int(value)
+
+
 def _median(values: Sequence[float]) -> float | None:
-    return float(statistics.median(values)) if values else None
+    return _as_float(statistics.median(values)) if values else None
 
 
 # ---------------------------------------------------------------- outputs
@@ -514,10 +527,14 @@ def _c7(records: Sequence[RunRecord], arms: Sequence[str]) -> dict[str, dict[str
                 if floor:
                     n_floor += 1
                     continue
-                exact.append(float(value))
+                exact.append(_as_float(value))
                 if eligible:
                     assert lim is not None and lim.value is not None
-                    utilisation.append(float(value) / float(lim.value))
+                    try:
+                        share = float(value) / float(lim.value)
+                    except OverflowError:  # beyond float range: divide exactly
+                        share = _as_float(Fraction(value) / Fraction(lim.value))
+                    utilisation.append(share)
             per_dim[dim] = SpendStat(
                 n_recorded=len(exact),
                 median=_median(exact),
@@ -545,7 +562,7 @@ def _late_stops(certs: Sequence[RunCertificate]) -> dict[str, dict[str, LateStop
         for f in c.findings:
             if f.label is Label.STOPPED_LATE and f.excess is not None:
                 groups[_config_key(c.record)][f.excess.dimension].append(
-                    (float(f.excess.excess), f.excess.floor)
+                    (_as_float(f.excess.excess), f.excess.floor)
                 )
     out: dict[str, dict[str, LateStopSummary]] = {}
     for key, dims in sorted(groups.items()):

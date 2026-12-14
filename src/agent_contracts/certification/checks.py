@@ -30,14 +30,13 @@ from agent_contracts.certification.model import (
 from agent_contracts.certification.replay import (
     Check,
     Excess,
-    _shown,
     graph_issues,
     node_dimensions,
     nodes_of,
     replay,
     structural_issues,
 )
-from agent_contracts.core.resource_vector import _le, _sub
+from agent_contracts.core.resource_vector import _display, _exact_sub, _le
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence
@@ -282,14 +281,16 @@ def _time_check(
         else:
             unverifiable[key] = "not recorded"
         return
-    raw_exact = _sub(elapsed, lim.value)
-    raw = _shown(raw_exact)
-    beyond = _shown(_sub(raw_exact, tolerance))
     # The verdict uses the spec's predicate on the sum, not on the difference:
     # the two round differently at the boundary. ``_le`` keeps two floats on
     # the float path and compares exactly whenever an int takes part, so the
     # tolerance never rounds an int grant (a zero tolerance is never added).
+    # Decide first: the excess is computed only when there is one, and its
+    # display never raises (``_display`` truncates what a float cannot hold).
     if not _le(elapsed, lim.value, tolerance):
+        raw_exact = _exact_sub(elapsed, lim.value)
+        raw = _display(raw_exact, elapsed, lim.value)
+        beyond = _display(_exact_sub(raw_exact, tolerance), elapsed, lim.value, tolerance)
         excesses.append(
             Excess(
                 node=_ROOT,

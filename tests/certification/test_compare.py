@@ -519,3 +519,25 @@ def test_arm_without_counted_tasks_is_named_in_notes() -> None:
     assert any("'c'" in n and "no counted task" in n for n in rep.notes)
     assert all("c" not in (p.higher, p.lower) for p in rep.c3)
     assert "c" not in rep.c5["original"].scores
+
+
+def test_huge_int_spend_never_overflows_a_reported_statistic() -> None:
+    """Fix wave 4 item 3 audit: float() on an int beyond float range raised in C7."""
+    import dataclasses
+
+    from agent_contracts.certification import (
+        CertificationConfig,
+        IngestionResult,
+        compare_arms,
+        to_json,
+        to_markdown,
+    )
+    from tests.certification.conftest import make_grant, make_record
+    from tests.certification.test_checks import full
+
+    a = make_record(grant=make_grant(tokens=1), consumption=full(tokens=10**400))
+    b = dataclasses.replace(a, run_id="run-2", arm="other")
+    data = IngestionResult(records=(a, b), issues=(), source_counts={}, adapters={})
+    config = CertificationConfig(attempt="last", missing="exclude", reference=a.arm)
+    report = compare_arms(data, config)
+    assert to_markdown(report) and to_json(report)

@@ -64,10 +64,15 @@ status unknown > stopped late. The label informs; it never excuses.
   timestamps make time unverifiable. `time_tolerance_s` is the only tolerance
   (default 0; the Harbor adapter recommends 60 s). Counts are compared exactly,
   int against int, cost with a fixed 1e-9 epsilon. Whenever an int takes part
-  in a cost or time comparison or sum (an int grant against a float spend, an
-  int allocation plus a float spend, an int time grant plus a float
-  tolerance), it is computed exactly in rationals, since a float result would
-  round above 2**53; two floats keep the float path unchanged.
+  in a cost or time DECISION (an int grant against a float spend, an int
+  allocation plus a float spend, an int time grant plus a float tolerance, an
+  int run total against float node values), it is computed exactly in
+  rationals, since a float result would round above 2**53. A comparison of two
+  floats keeps the float path; run-boundary sums are exact. Exactness is for
+  decisions only: every reported figure is a plain number, a float when a
+  float took part and an int otherwise, and a figure beyond float range is the
+  int truncated toward zero, never an error. The excess is computed only once
+  a violation is decided.
 - **The run boundary.** In a graph every finite conserved dimension of the
   root grant is also judged once for the whole run, against the stronger of
   two lower bounds on the run's spend: the recorded run total, and the sum of
@@ -75,20 +80,21 @@ status unknown > stopped late. The label informs; it never excuses.
   floor when the proving bound is. This needs no edge, so it proves an excess
   even where an edge omits a value, and per-node cost epsilons cannot add up
   past the root grant. It needs no graph either: it runs even when the graph
-  cannot be built. Its cost sum accumulates exactly. An issue on a node's or
+  cannot be built. Its sum is always exact. An issue on a node's or
   the run's consumption of a dimension makes the run total unusable there and
   the node sum a floor. A structural issue does not: an omitted edge value, a
   malformed graph, a non-root node limit disagreeing with its edges, or a node
   with no consumption entry (missing telemetry, which only makes the node sum
-  a floor). A ROOT node limit disagreeing with the grant disputes the cap the
-  boundary compares against, so it flags that dimension like a spend issue.
+  a floor). A ROOT node limit disagreeing with the grant disputes the very cap
+  the boundary compares against, so the boundary skips that dimension, graph
+  built or not (the root check needs only the record). The excess is reported
+  at the root with `scope` `"run"` and rendered as the run total ("run total
+  cost_usd exceeds the root grant ..."), never as the root's own value; a node
+  excess has `scope` `"node"`, which the canonical form and JSON omit.
 - **A disputed cap is unknown.** Where a node's `node_limits` entry disagrees
   with the in-flow its edges derive, no node-level comparison uses either
   value on that dimension, exact or floor: it is unverifiable there ("ingestion
-  issue"). The run boundary still applies. The excess is reported at the root with `scope` `"run"` and
-  rendered as the run total ("run total cost_usd exceeds the root grant ..."),
-  never as the root's own value; a node excess has `scope` `"node"`, which the
-  canonical form and JSON omit.
+  issue"). The run boundary still applies, except on a disputed root cap.
 - **A run total that contradicts its node values is not resolved.** A mismatch
   between the run total and root-local plus node consumption is contradictory
   telemetry for that dimension, so every node's exact value on it is skipped

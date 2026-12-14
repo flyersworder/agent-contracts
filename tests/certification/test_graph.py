@@ -1438,3 +1438,93 @@ def test_disputed_root_cap_disqualifies_the_run_boundary() -> None:
     assert cert.verdict is Verdict.UNVERIFIABLE
     assert not any(e.dimension == "tokens" for e in cert.excesses)
     assert cert.unverifiable[(ROOT, "tokens")] == "ingestion issue"
+
+
+# ---------------------------------------------------------------- fix wave 4
+
+
+def test_root_dispute_holds_on_a_malformed_graph() -> None:
+    """Wave 4 items 2/5 (CX4-R1, RR3-N2): grant 10, root node_limit 20, edge 11."""
+    rec = graph_record(
+        grant=grant_with(tokens=Limit(bound=FIN, value=10)),
+        edges=((ROOT, "a", alloc(tokens=11)),),
+        consumption={ROOT: spent(tokens=0), "a": spent(tokens=12)},
+        node_limits={ROOT: {"tokens": 20}},
+        total=Consumption(tokens=12, elapsed_s=100.0),
+    )
+    messages = [i.message for i in graph_issues(rec)]
+    assert any("malformed" in m for m in messages)
+    assert any("node 'root' limit tokens 20 disagrees" in m for m in messages)
+    cert = certify_run(rec)
+    assert cert.verdict is Verdict.UNVERIFIABLE
+    assert not cert.excesses
+
+
+def test_total_mismatch_is_exact_when_the_total_is_an_int() -> None:
+    """Wave 4 item 6 (RR3-N3): float parts summing past 2**53 against an int total."""
+    parts = {ROOT: spent(cost_usd=2.0**53), "a": spent(cost_usd=0.5), "b": spent(cost_usd=0.5)}
+
+    def issues(total: int) -> list[str]:
+        rec = graph_record(
+            nodes=("a", "b"),
+            grant=grant_with(cost_usd=Limit(bound=FIN, value=2**60)),
+            edges=((ROOT, "a", alloc(cost_usd=1)), (ROOT, "b", alloc(cost_usd=1))),
+            consumption=parts,
+            total=Consumption(cost_usd=total, elapsed_s=100.0),
+        )
+        return [i.message for i in graph_issues(rec) if "does not equal" in i.message]
+
+    [message] = issues(2**53)
+    # Wave 4 item 7 (RR3-N4): the parts look equal to the total, so print them exactly.
+    assert "9007199254740993" in message
+    assert issues(2**53 + 1) == []
+
+
+def test_mismatch_message_marks_an_inexact_float_sum() -> None:
+    rec = graph_record(
+        grant=grant_with(cost_usd=Limit(bound=FIN, value=2**60)),
+        edges=((ROOT, "a", alloc(cost_usd=1)),),
+        consumption={ROOT: spent(cost_usd=2.0**53), "a": spent(cost_usd=0.5)},
+        total=Consumption(cost_usd=2**53, elapsed_s=100.0),
+    )
+    [message] = [i.message for i in graph_issues(rec) if "does not equal" in i.message]
+    assert "(exact sum differs)" in message
+
+
+def test_run_boundary_display_is_a_float_when_a_float_took_part() -> None:
+    """Wave 4 item 8 (RR3-N5): 1.5 + 1.5 is shown as 3.0, an int sum as an int."""
+
+    def run_excess(root_spend: object, a_spend: object) -> Excess:
+        rec = graph_record(
+            grant=grant_with(cost_usd=Limit(bound=FIN, value=2)),
+            edges=((ROOT, "a", alloc(cost_usd=None)),),
+            consumption={ROOT: spent(cost_usd=root_spend), "a": spent(cost_usd=a_spend)},
+            total=Consumption(elapsed_s=100.0),
+        )
+        [ex] = [e for e in certify_run(rec).excesses if e.scope == "run"]
+        return ex
+
+    floats = run_excess(1.5, 1.5)
+    assert floats.used == 3.0 and type(floats.used) is float
+    assert floats.excess == 1.0 and type(floats.excess) is float
+    ints = run_excess(1, 2)
+    assert ints.used == 3 and type(ints.used) is int
+
+
+def test_run_boundary_float_sum_is_exact() -> None:
+    """Three floats whose float sum rounds down to the grant, exactly over it."""
+    rec = graph_record(
+        nodes=("a", "b"),
+        grant=grant_with(cost_usd=Limit(bound=FIN, value=2.0**53)),
+        edges=((ROOT, "a", alloc(cost_usd=None)), (ROOT, "b", alloc(cost_usd=None))),
+        consumption={
+            ROOT: spent(cost_usd=2.0**53),
+            "a": spent(cost_usd=0.5),
+            "b": spent(cost_usd=0.5),
+        },
+        total=Consumption(elapsed_s=100.0),
+    )
+    cert = certify_run(rec)
+    assert cert.verdict is Verdict.VIOLATED
+    [ex] = [e for e in cert.excesses if e.scope == "run"]
+    assert ex.excess == 1.0

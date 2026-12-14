@@ -3,6 +3,7 @@ from __future__ import annotations
 import dataclasses
 import math
 import random
+import sys
 
 import pytest
 
@@ -511,3 +512,28 @@ def test_time_tolerance_never_rounds_an_int_grant() -> None:
         grant=make_grant(time_s=big + 3), consumption=full(elapsed_s=float(big + 4))
     )
     assert certify_run(floated, time_tolerance_s=0.25).verdict is Verdict.VIOLATED
+
+
+def test_time_arithmetic_never_overflows() -> None:
+    """Fix wave 4 item 3 (CX4-R2): decide first; display never raises."""
+    rec = make_record(grant=make_grant(time_s=10**308), consumption=full(elapsed_s=0))
+    assert certify_run(rec, time_tolerance_s=1e308).verdict is Verdict.CERTIFIED
+    top = int(sys.float_info.max)  # the largest elapsed time a record accepts
+    huge = make_record(grant=make_grant(time_s=1), consumption=full(elapsed_s=top))
+    cert = certify_run(huge, time_tolerance_s=0.5)
+    assert cert.verdict is Verdict.VIOLATED
+    [ex] = [e for e in cert.excesses if e.dimension == "time_s"]
+    assert ex.excess == top - 1 and type(ex.excess) is int
+    assert ex.beyond_tolerance == float(top) and type(ex.beyond_tolerance) is float
+    from agent_contracts.certification import (
+        CertificationConfig,
+        IngestionResult,
+        certify_runs,
+        to_json,
+        to_markdown,
+    )
+
+    data = IngestionResult(records=(huge,), issues=(), source_counts={}, adapters={})
+    config = CertificationConfig(attempt="last", missing="exclude", time_tolerance_s=0.5)
+    report = certify_runs(data, config)
+    assert to_markdown(report) and to_json(report)

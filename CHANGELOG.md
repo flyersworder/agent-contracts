@@ -24,7 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **Integer counts are compared exactly in `ResourceVector` and `DelegationGraph`.** A zero tolerance is no longer added to an integer limit, which turned it into a float and rounded counts above `2**53` (so a spend of `2**53 + 4` fitted a grant of `2**53 + 3`). Cost is now exact whenever an int takes part: a mixed int/float cost comparison is made in rationals (`Fraction(a) <= Fraction(b) + Fraction(1e-9)`), a mixed `ResourceVector` sum or difference is exact (a float when the value is one, else an int, else a `Fraction`), and `ResourceVector.ZERO` carries an int cost zero. Two floats keep the float path bit for bit.
+- **Integer counts are compared exactly in `ResourceVector` and `DelegationGraph`.** A zero tolerance is no longer added to an integer limit, which turned it into a float and rounded counts above `2**53` (so a spend of `2**53 + 4` fitted a grant of `2**53 + 3`). Cost DECISIONS are now exact whenever an int takes part: a mixed int/float cost comparison is made in rationals (`Fraction(a) <= Fraction(b) + Fraction(1e-9)`), and `DelegationGraph`'s conservation checks sum a node's consumption and out-flow exactly before comparing. Public values are unchanged: `ResourceVector` arithmetic, `in_flow`, `out_flow`, `residual`, `release`, `FlowViolation` and `FlowConservationError` carry plain numbers (a float when a float took part, an int otherwise), never a `Fraction`. Non-finite and `np.float64` costs take the float path as before. `ResourceVector.ZERO` carries an int cost zero. Two floats keep the float path bit for bit.
 
 ## [0.5.0] - 2026-08-22
 

@@ -214,15 +214,38 @@ def test_le_mixed_int_float_cost_is_exact():
     assert ResourceVector(cost_usd=Fraction(1, 3)) <= ResourceVector(cost_usd=1)
 
 
-def test_mixed_int_float_cost_sum_is_exact():
+def test_mixed_vector_sum_is_a_plain_number():
+    """Fix wave 4 item 4 (RR3-N1): a public sum never carries a Fraction.
+
+    Exactness is for decisions only; a public value is a float when a float
+    took part and an int when every operand was an int.
+    """
     from fractions import Fraction
 
     big = 2**53
     total = ResourceVector(cost_usd=big + 2) + ResourceVector(cost_usd=0.5)
-    assert total.cost_usd == Fraction(big + 2) + Fraction(1, 2)
+    assert type(total.cost_usd) is float and total.cost_usd == (big + 2) + 0.5
     back = total - ResourceVector(cost_usd=0.5)
-    assert back.cost_usd == big + 2
+    assert type(back.cost_usd) is float
+    ints = ResourceVector(cost_usd=big + 2) + ResourceVector(cost_usd=1)
+    assert ints.cost_usd == big + 3 and type(ints.cost_usd) is int
     floats = ResourceVector(cost_usd=0.1) + ResourceVector(cost_usd=0.2)
     assert floats.cost_usd == 0.1 + 0.2 and isinstance(floats.cost_usd, float)
     same = ResourceVector(cost_usd=0.5) + ResourceVector.ZERO
     assert same.cost_usd == 0.5 and isinstance(same.cost_usd, float)
+    mixed = ResourceVector(cost_usd=1) + ResourceVector(cost_usd=0.1)
+    assert not isinstance(mixed.cost_usd, Fraction) and mixed.cost_usd == 1 + 0.1
+
+
+def test_display_helper_never_raises_on_overflow():
+    """Fix wave 4 item 3 (CX4-R2): a huge exact excess displays as a truncated int."""
+    from fractions import Fraction
+
+    from agent_contracts.core.resource_vector import _display
+
+    huge = Fraction(10**400) + Fraction(1, 2)
+    assert _display(huge, 0.5) == 10**400  # float() overflows: truncate toward zero
+    assert _display(Fraction(3, 2), 0.5) == 1.5 and type(_display(Fraction(3, 2), 0.5)) is float
+    assert _display(Fraction(6, 2), 1.5) == 3.0 and type(_display(Fraction(6, 2), 1.5)) is float
+    assert _display(Fraction(6, 2), 1, 2) == 3 and type(_display(Fraction(6, 2), 1, 2)) is int
+    assert _display(7, 1) == 7 and _display(0.25, 0.25) == 0.25
