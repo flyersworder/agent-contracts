@@ -150,13 +150,16 @@ class ResourceVector:
 
     @classmethod
     def from_constraints(cls, rc: ResourceConstraints) -> ResourceVector:
-        return cls(
-            tokens=rc.tokens,
-            cost_usd=rc.cost_usd,
-            tool_invocations=rc.tool_invocations,
-            iterations=rc.iterations,
-            per_tool=dict(rc.per_tool_limits),
-        )
+        # ``rc`` was checked when it was built, or is itself an arithmetic result
+        # (a node contract's in-flow, via to_constraints): never re-checked here.
+        with _arithmetic_result():
+            return cls(
+                tokens=rc.tokens,
+                cost_usd=rc.cost_usd,
+                tool_invocations=rc.tool_invocations,
+                iterations=rc.iterations,
+                per_tool=dict(rc.per_tool_limits),
+            )
 
     @classmethod
     def from_usage(cls, usage: ResourceUsage) -> ResourceVector:

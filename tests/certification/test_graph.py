@@ -1701,3 +1701,48 @@ def test_certify_runs_never_raises_on_a_loadable_edge_record(tmp_path: Path) -> 
     assert len(report.certificates) == len(records)
     for rec in data.records:
         certify_run(rec)  # and one at a time
+
+
+# ---------------------------------------------------------------- fix wave 8
+# Values near the largest finite double: an exact (Fraction) decision never goes
+# through float(), and an infinite flow never reaches math.ceil.
+
+_MAX = 1.7976931348623157e308
+
+
+@pytest.mark.parametrize(
+    ("root", "total", "expected"),
+    [
+        (1, Consumption(cost_usd=2.0, elapsed_s=1.0), ("unverifiable", [])),
+        (1, None, ("violated", [(ROOT, 0.8), ("a", _MAX), ("b", _MAX)])),
+        (0.0, Consumption(cost_usd=2.0, elapsed_s=1.0), ("unverifiable", [])),
+    ],
+    ids=["total-int-parts", "no-total", "total-float-parts"],
+)
+def test_parts_near_float_max_decide_as_at_418714d(
+    root: Any, total: Consumption | None, expected: tuple[str, list[tuple[str, Any]]]
+) -> None:
+    """rr6 min2: two node spends of the largest double, a root spend, a run total."""
+    rec = graph_record(
+        nodes=("a", "b"),
+        edges=((ROOT, "a", alloc()), (ROOT, "b", alloc())),
+        consumption={
+            ROOT: spent(cost_usd=root),
+            "a": spent(cost_usd=_MAX),
+            "b": spent(cost_usd=_MAX),
+        },
+        **({} if total is None else {"total": total}),
+    )
+    cert = certify_run(rec)
+    assert (cert.verdict.value, [(e.node, e.excess) for e in cert.excesses]) == expected
+
+
+def test_edges_overflowing_to_inf_give_a_verdict() -> None:
+    """rr6 min3: two edges of 1e308 from a grant of the largest double."""
+    rec = graph_record(
+        nodes=("a", "b"),
+        grant=grant_with(cost_usd=Limit(bound=Bound.FINITE, value=_MAX)),
+        edges=((ROOT, "a", alloc(cost_usd=1e308)), (ROOT, "b", alloc(cost_usd=1e308))),
+    )
+    cert = certify_run(rec)
+    assert cert.verdict is not Verdict.CERTIFIED

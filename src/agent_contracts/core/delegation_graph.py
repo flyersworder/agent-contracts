@@ -125,10 +125,22 @@ class FlowConservationError(ConservationViolationError):
         # violation at all.
         super().__init__(
             message,
-            requested=math.ceil(out_flow + consumed),
-            available=math.floor(in_flow) if in_flow is not None else 0,
+            requested=_whole(out_flow + consumed, math.ceil),
+            available=_whole(in_flow, math.floor) if in_flow is not None else 0,
             parent_id=node_id,
         )
+
+
+def _whole(value: float, rounding: Callable[[float], int]) -> int:
+    """``rounding(value)`` for the inherited int fields; inf and nan as they are.
+
+    ``math.ceil`` raises on a non-finite float (OverflowError on inf, ValueError
+    on nan), which would replace the FlowConservationError being raised. A sum of
+    finite allocations can itself be inf (1e308 + 1e308), so it is reported as is.
+    """
+    if isinstance(value, float) and not math.isfinite(value):
+        return value  # type: ignore[return-value]
+    return rounding(value)
 
 
 @dataclass(frozen=True)

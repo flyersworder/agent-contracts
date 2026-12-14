@@ -451,3 +451,23 @@ def test_limit_negativity_never_echoes_the_value(value: object) -> None:
     with pytest.raises(ValueError, match="non-negative") as info:
         Limit(bound=Bound.FINITE, value=value)  # type: ignore[arg-type]
     assert str(value).lstrip("-") not in str(info.value)
+
+
+def test_numpy_float64_is_stored_as_a_plain_float() -> None:
+    """Fix wave 8 M-2: a float subclass digests as its float and round-trips."""
+    np = pytest.importorskip("numpy")
+    from agent_contracts.certification import load_records, records_digest, write_records
+
+    plain = make_record(consumption=Consumption(cost_usd=0.1, elapsed_s=1.0))
+    numpy_rec = make_record(consumption=Consumption(cost_usd=np.float64(0.1), elapsed_s=1.0))
+    assert type(numpy_rec.consumption.cost_usd) is float
+    assert records_digest([numpy_rec]) == records_digest([plain])
+    lim = Limit(bound=Bound.FINITE, value=np.float64(2.5))
+    assert type(lim.value) is float
+    import tempfile
+    from pathlib import Path
+
+    with tempfile.TemporaryDirectory() as d:
+        path = Path(d) / "x.jsonl"
+        write_records(path, [numpy_rec], adapter="test@1", adapter_version="1")
+        assert load_records(path).records[0].consumption.cost_usd == 0.1

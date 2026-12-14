@@ -524,11 +524,17 @@ def test_inf_cost_grant_behaves_as_before() -> None:
 
 
 def test_nan_cost_grant_behaves_as_before() -> None:
-    """At 418714d a NaN budget refuses every allocation and every seal with spend."""
+    """A NaN budget refuses every allocation and every seal with spend.
+
+    At 418714d the refusal escaped as a raw ``ValueError`` from ``math.floor(nan)``
+    inside the error's constructor; fix wave 8 reports the NaN as is, so the
+    refusal is the ``FlowConservationError`` it always meant to be.
+    """
     g = _Graph(_root(cost_usd=float("nan")))
     g.add_node("c")
-    with _pytest.raises(ValueError, match=r"NaN to integer$"):
+    with _pytest.raises(_FlowError) as info:
         g.allocate("root", "c", cost_usd=1)
+    assert _math.isnan(info.value.available)
     g2 = _Graph(_root(cost_usd=float("nan")))
     with _pytest.raises(_LintError):
         g2.seal()
@@ -668,3 +674,44 @@ def test_constraints_negativity_message_never_echoes_the_value() -> None:
     with _pytest.raises(ValueError, match="tokens must be non-negative") as info:
         _Resources(tokens=-123456789)
     assert "123456789" not in str(info.value)
+
+
+# ---------------------------------------------------------------- fix wave 8
+_MAXF = 1.7976931348623157e308
+
+
+def test_over_allocation_to_inf_raises_flow_error_not_overflow() -> None:
+    """rr6 min3: 1e308 + 1e308 is inf, over a grant of the largest double."""
+    g = _Graph(_root(cost_usd=_MAXF))
+    g.add_node("a")
+    g.add_node("b")
+    g.allocate("root", "a", cost_usd=1e308)
+    with _pytest.raises(_FlowError) as info:
+        g.allocate("root", "b", cost_usd=1e308)
+    assert info.value.out_flow == float("inf")
+    assert info.value.requested == float("inf")  # reported as-is, never ceil'd
+
+
+def test_nan_allocation_raises_flow_error_not_value_error() -> None:
+    g = _Graph(_root(cost_usd=1.0))
+    g.add_node("a")
+    with _pytest.raises(_FlowError) as info:
+        g.allocate("root", "a", cost_usd=float("nan"))
+    assert _math.isnan(info.value.requested)
+
+
+def test_from_constraints_of_a_fan_in_node_contract() -> None:
+    """rr6 probe_ctx: a node contract's in-flow of int 2**54 is an arithmetic result."""
+    from agent_contracts.core.resource_vector import ResourceVector
+
+    g = _Graph(_root(cost_usd=2.0**54))
+    for n in ("a", "b", "c"):
+        g.add_node(n)
+    g.allocate("root", "a", cost_usd=_B)
+    g.allocate("root", "b", cost_usd=_B)
+    g.allocate("a", "c", cost_usd=_B)
+    g.allocate("b", "c", cost_usd=_B)
+    g.seal()
+    rc = g.contract_for("c").resources
+    assert rc.cost_usd == 2**54
+    assert ResourceVector.from_constraints(rc).cost_usd == 2**54

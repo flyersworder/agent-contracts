@@ -692,7 +692,12 @@ def _exceeds(dim: str, used: int | float | Fraction, cap: int | float | Fraction
     Whenever an int (or a ``Fraction``) takes part the comparison is exact in
     rationals; two floats keep the float path (see ``resource_vector._le``).
     """
-    return not _le(used, cap, _COST_EPSILON if dim == "cost_usd" else 0.0)
+    tolerance = _COST_EPSILON if dim == "cost_usd" else 0.0
+    if isinstance(used, Fraction) or isinstance(cap, Fraction):
+        # Core ``_le`` adds the tolerance in float arithmetic, which would call
+        # float() on an exact sum: rounded below float max, OverflowError above.
+        return not _exact_le(used, cap, tolerance)
+    return not _le(used, cap, tolerance)
 
 
 def _is_mixed(*values: object) -> bool:
@@ -718,12 +723,19 @@ def _exact_sub(a: int | float | Fraction, b: int | float | Fraction) -> int | fl
 
 
 def _exact_le(a: int | float | Fraction, b: int | float | Fraction, tolerance: float) -> bool:
-    """``a <= b + tolerance``: two floats on the float path, else exactly."""
+    """``a <= b + tolerance``: two floats on the float path, else exactly.
+
+    A non-finite operand absorbs any finite tolerance, so it is compared as is:
+    ``Fraction`` cannot hold inf or nan, and ``Fraction + float`` would call
+    float() on a ``Fraction`` beyond float range.
+    """
     if not tolerance:
         return bool(a <= b)  # Python compares int, float and Fraction exactly
-    if _is_mixed(a, b, tolerance) and not (isinstance(a, float) and isinstance(b, float)):
-        return Fraction(a) <= Fraction(b) + Fraction(tolerance)
-    return bool(a <= b + tolerance)
+    if isinstance(a, float) and isinstance(b, float):
+        return bool(a <= b + tolerance)
+    if any(isinstance(v, float) and not math.isfinite(v) for v in (a, b)):
+        return bool(a <= b)
+    return Fraction(a) <= Fraction(b) + Fraction(tolerance)
 
 
 def _display(value: object, *operands: object) -> Any:

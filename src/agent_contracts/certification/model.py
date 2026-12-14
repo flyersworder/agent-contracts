@@ -88,16 +88,19 @@ def _check_count(value: object, name: str) -> None:
 def _plain_number(value: object) -> object:
     """A numpy (or other) scalar as the plain int or float it equals; else unchanged.
 
-    An int or a float (a float subclass such as ``np.float64`` included) passes
-    through as is. A numpy int becomes its ``int`` (``operator.index``), and a
-    non-rational real whose ``float()`` round trip loses nothing (``np.float32``)
-    becomes that float. Anything else (bool, ``Decimal``, ``Fraction``, ``str``)
-    is returned unchanged for the checks to refuse.
+    A plain int or float passes through. A float subclass (``np.float64``)
+    becomes its ``float``, so it digests and serialises as the float does. A
+    numpy int becomes its ``int`` (``operator.index``), and a non-rational real
+    whose ``float()`` round trip loses nothing (``np.float32``) becomes that
+    float. Anything else (bool, ``Decimal``, ``Fraction``, ``str``) is returned
+    unchanged for the checks to refuse.
     """
-    if isinstance(value, (bool, int, float)):
+    if isinstance(value, bool) or type(value) in (int, float):
         return value
+    if isinstance(value, float):
+        return float(value)
     if isinstance(value, numbers.Integral):
-        return operator.index(value)
+        return int(operator.index(value))
     if isinstance(value, numbers.Real) and not isinstance(value, numbers.Rational):
         as_float = float(value)
         if as_float == value or math.isnan(as_float):
