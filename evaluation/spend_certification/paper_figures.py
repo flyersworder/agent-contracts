@@ -54,6 +54,7 @@ TIMEOUT_KEYS = (
     ("verifier", "override_timeout_sec"),
     ("verifier", "max_timeout_sec"),
 )
+SWEBENCH_VERIFIED_TASKS = 500  # instances in SWE-bench Verified
 DABSTEP_CONTRAST = ("deepseek-v4-flash", "contract", "manual_prompt")
 # The constant the cells ran under (adapters/chamber.py docstring) and today's WT
 # figure; the WT section checks that the verdicts agree under both.
@@ -230,8 +231,14 @@ def swebench(path: Path) -> None:
     print("## SWE-bench Verified bash-only (generic JSONL, no adapter)\n")
     data = load_records(path)
     # The leaderboard scores an instance with no published run as unresolved (one
-    # entry publishes 441 of 500 runs), so a missing task counts as a failure here.
-    config = CertificationConfig(attempt="last", missing="as_failure")
+    # entry publishes 441 of 500 runs), so every arm is scored over the full task
+    # list, and a task it did not publish counts as a failure.
+    tasks = {r.task_id for r in data.records}
+    if len(tasks) != SWEBENCH_VERIFIED_TASKS:
+        raise SystemExit(f"expected {SWEBENCH_VERIFIED_TASKS} distinct tasks, found {len(tasks)}")
+    arms = {r.arm for r in data.records}
+    manifest = frozenset((a, t, "0") for a in arms for t in tasks)
+    config = CertificationConfig(attempt="last", missing="as_failure", manifest=manifest)
     report = certify_runs(data, config)
     c5 = compare_arms(data, config).c5
     orig, appl = c5["original"], c5["applied"]
@@ -258,8 +265,14 @@ def swebench(path: Path) -> None:
     moved = [a for a in orig.ranks if orig.ranks[a] != appl.ranks.get(a)]
     print(f"- rank changes: {moved or 'none'}")
     print(f"- reversals {list(appl.reversals)}; new ties {list(appl.ties)}")
-    short = {a: len(c) for a, c in by_arm.items() if len(c) != max(map(len, by_arm.values()))}
-    print(f"- entries with fewer published runs (missing runs scored as failures): {short}\n")
+    published: dict[str, set[str]] = {}
+    for r in data.records:
+        published.setdefault(r.arm, set()).add(r.task_id)
+    short = {a: len(t) for a, t in published.items() if len(t) < SWEBENCH_VERIFIED_TASKS}
+    print(
+        f"- entries publishing fewer than {SWEBENCH_VERIFIED_TASKS} tasks "
+        f"(the rest scored as failures): {short}\n"
+    )
     print("| entry | n | certified | violated | unverifiable | original (rank) | applied (rank) |")
     print("|---|---|---|---|---|---|---|")
     for arm in sorted(by_arm, key=lambda a: orig.ranks.get(a, len(by_arm) + 1)):
