@@ -1,6 +1,6 @@
 """Regenerate every spend-certification figure cited in the paper.
 
-The spend-certification paper cites figures from three case studies. This
+The spend-certification paper cites figures from four case studies. This
 script prints each of them straight from the library
 (``certify_runs``, ``compare_arms``, ``certify_run``) and the adapters, so a
 figure in the paper is never copied from an old report. Each section runs only
@@ -11,7 +11,8 @@ when its input is given:
         --tbench-timeouts runs/spend-cert/tbench-tasks/timeouts.json \\
         --dabstep-results <agentic-data-contracts>/experiments/dabstep-contract-eval/results \\
         --chamber-wt runs/m6-wt-ladder-final.parquet \\
-        --chamber-lt <light-tunnel all-low archive>.parquet
+        --chamber-lt <light-tunnel all-low archive>.parquet \\
+        --swebench-records <records written by swebench_records.py>.jsonl
 
 Terminal-Bench job and trial configs can hold credentials, so this script reads
 only the named multiplier and timeout keys from them and prints nothing else
@@ -32,6 +33,7 @@ from agent_contracts.certification import (
     certify_run,
     certify_runs,
     compare_arms,
+    load_records,
 )
 from evaluation.spend_certification.adapters import chamber, dabstep, harbor
 
@@ -224,6 +226,48 @@ def chamber_lt(archives: Sequence[Path]) -> None:
     print()
 
 
+def swebench(path: Path) -> None:
+    print("## SWE-bench Verified bash-only (generic JSONL, no adapter)\n")
+    data = load_records(path)
+    config = CertificationConfig(attempt="last", missing="exclude")
+    report = certify_runs(data, config)
+    c5 = compare_arms(data, config).c5
+    orig, appl = c5["original"], c5["applied"]
+    by_arm: dict[str, list[Any]] = {}
+    for cert in report.certificates:
+        by_arm.setdefault(cert.record.arm, []).append(cert)
+
+    def recorded(certs: Sequence[Any]) -> bool:
+        return certs[0].record.grant.limits["cost_usd"].bound.value == "finite"
+
+    print(f"records {len(data.records)}, issues {len(data.issues)}, entries {len(by_arm)}\n")
+    for label, want in (("recorded grant", True), ("unrecorded grant", False)):
+        group = [c for certs in by_arm.values() if recorded(certs) == want for c in certs]
+        arms = sum(recorded(certs) == want for certs in by_arm.values())
+        print(f"- {label}: {arms} entries, {len(group)} runs, {dict(_verdicts(group))}")
+    violated = [c for c in report.certificates if c.verdict.value == "violated"]
+    stops = Counter(
+        "stopped late"
+        if c.record.stops
+        else ("observed, no stop" if c.record.stop_status == "observed" else "stop not reported")
+        for c in violated
+    )
+    solved = sum(c.record.score == 1.0 for c in violated)
+    print(f"- violated runs by stop: {dict(stops)}; solved among them: {solved}")
+    print(f"- re-scored as failures (C5 applied): {sum(appl.n_rescored.values())}")
+    moved = [a for a in orig.ranks if orig.ranks[a] != appl.ranks.get(a)]
+    print(f"- rank changes: {moved or 'none'}; reversals {list(appl.reversals)}\n")
+    print("| entry | n | certified | violated | unverifiable | original (rank) | applied (rank) |")
+    print("|---|---|---|---|---|---|---|")
+    for arm in sorted(by_arm, key=lambda a: orig.ranks.get(a, len(by_arm) + 1)):
+        v = _verdicts(by_arm[arm])
+        print(
+            f"| {arm} | {len(by_arm[arm])} | {v['certified']} | {v['violated']} "
+            f"| {v['unverifiable']} | {_score(orig, arm)} | {_score(appl, arm)} |"
+        )
+    print()
+
+
 def main(argv: Sequence[str] | None = None) -> None:
     p = argparse.ArgumentParser(description="Regenerate the paper's spend-certification figures.")
     p.add_argument("--tbench-data", type=Path)
@@ -231,10 +275,17 @@ def main(argv: Sequence[str] | None = None) -> None:
     p.add_argument("--dabstep-results", type=Path)
     p.add_argument("--chamber-wt", type=Path)
     p.add_argument("--chamber-lt", type=Path, action="append", default=[])
+    p.add_argument("--swebench-records", type=Path)
     args = p.parse_args(argv)
     if bool(args.tbench_data) != bool(args.tbench_timeouts):
         p.error("--tbench-data and --tbench-timeouts go together")
-    if not (args.tbench_data or args.dabstep_results or args.chamber_wt or args.chamber_lt):
+    if not (
+        args.tbench_data
+        or args.dabstep_results
+        or args.chamber_wt
+        or args.chamber_lt
+        or args.swebench_records
+    ):
         p.error("give at least one input")
     if args.tbench_data:
         tbench(args.tbench_data, args.tbench_timeouts)
@@ -244,6 +295,8 @@ def main(argv: Sequence[str] | None = None) -> None:
         chamber_wt(args.chamber_wt)
     if args.chamber_lt:
         chamber_lt(args.chamber_lt)
+    if args.swebench_records:
+        swebench(args.swebench_records)
 
 
 if __name__ == "__main__":
