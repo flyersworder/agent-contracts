@@ -229,7 +229,9 @@ def chamber_lt(archives: Sequence[Path]) -> None:
 def swebench(path: Path) -> None:
     print("## SWE-bench Verified bash-only (generic JSONL, no adapter)\n")
     data = load_records(path)
-    config = CertificationConfig(attempt="last", missing="exclude")
+    # The leaderboard scores an instance with no published run as unresolved (one
+    # entry publishes 441 of 500 runs), so a missing task counts as a failure here.
+    config = CertificationConfig(attempt="last", missing="as_failure")
     report = certify_runs(data, config)
     c5 = compare_arms(data, config).c5
     orig, appl = c5["original"], c5["applied"]
@@ -254,7 +256,10 @@ def swebench(path: Path) -> None:
     print(f"- solved among them: {solved}")
     print(f"- re-scored as failures (C5 applied): {sum(appl.n_rescored.values())}")
     moved = [a for a in orig.ranks if orig.ranks[a] != appl.ranks.get(a)]
-    print(f"- rank changes: {moved or 'none'}; reversals {list(appl.reversals)}\n")
+    print(f"- rank changes: {moved or 'none'}")
+    print(f"- reversals {list(appl.reversals)}; new ties {list(appl.ties)}")
+    short = {a: len(c) for a, c in by_arm.items() if len(c) != max(map(len, by_arm.values()))}
+    print(f"- entries with fewer published runs (missing runs scored as failures): {short}\n")
     print("| entry | n | certified | violated | unverifiable | original (rank) | applied (rank) |")
     print("|---|---|---|---|---|---|---|")
     for arm in sorted(by_arm, key=lambda a: orig.ranks.get(a, len(by_arm) + 1)):
