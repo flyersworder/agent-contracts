@@ -238,7 +238,8 @@ def swebench(path: Path) -> None:
         by_arm.setdefault(cert.record.arm, []).append(cert)
 
     def recorded(certs: Sequence[Any]) -> bool:
-        return certs[0].record.grant.limits["cost_usd"].bound.value == "finite"
+        # the converter's own classification, not a bound (a 0 limit is "unbounded")
+        return certs[0].record.grant.derivation.inputs.get("grant") == "recorded"
 
     print(f"records {len(data.records)}, issues {len(data.issues)}, entries {len(by_arm)}\n")
     for label, want in (("recorded grant", True), ("unrecorded grant", False)):
@@ -246,14 +247,11 @@ def swebench(path: Path) -> None:
         arms = sum(recorded(certs) == want for certs in by_arm.values())
         print(f"- {label}: {arms} entries, {len(group)} runs, {dict(_verdicts(group))}")
     violated = [c for c in report.certificates if c.verdict.value == "violated"]
-    stops = Counter(
-        "stopped late"
-        if c.record.stops
-        else ("observed, no stop" if c.record.stop_status == "observed" else "stop not reported")
-        for c in violated
-    )
+    labels = Counter(c.label.value if c.label is not None else "-" for c in violated)
+    observed = Counter(c.record.stop_status.value for c in violated)
     solved = sum(c.record.score == 1.0 for c in violated)
-    print(f"- violated runs by stop: {dict(stops)}; solved among them: {solved}")
+    print(f"- violated runs by label: {dict(labels)}; stop status {dict(observed)}")
+    print(f"- solved among them: {solved}")
     print(f"- re-scored as failures (C5 applied): {sum(appl.n_rescored.values())}")
     moved = [a for a in orig.ranks if orig.ranks[a] != appl.ranks.get(a)]
     print(f"- rank changes: {moved or 'none'}; reversals {list(appl.reversals)}\n")

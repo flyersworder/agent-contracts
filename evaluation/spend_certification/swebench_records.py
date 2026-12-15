@@ -39,6 +39,7 @@ accepted only as plain names.
 from __future__ import annotations
 
 import json
+import math
 import re
 import sys
 from pathlib import Path
@@ -62,7 +63,21 @@ def _safe(name: str) -> bool:
 
 
 def _num(x: object) -> TypeGuard[int | float]:
-    return isinstance(x, (int, float)) and not isinstance(x, bool)
+    """A finite JSON number (json.loads accepts NaN and Infinity; they are not values)."""
+    return isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
+
+
+def _load_object(path: Path) -> dict[str, Any] | None:
+    """The file's top-level JSON object, or None if it is unreadable or not an object."""
+    try:
+        value = json.loads(path.read_text())
+    except (OSError, UnicodeDecodeError, ValueError):
+        return None
+    return value if isinstance(value, dict) else None
+
+
+def _dict(value: object) -> dict[str, Any]:
+    return value if isinstance(value, dict) else {}
 
 
 def _limit(value: object, *, count: bool) -> dict[str, Any]:
@@ -81,15 +96,20 @@ def _limit(value: object, *, count: bool) -> dict[str, Any]:
 def _grant(trajs: Path, entry: str) -> tuple[dict[str, Any], dict[str, Any]]:
     """(limits for cost_usd and iterations, derivation inputs) for one entry."""
     f = trajs / f"{entry}.json"
-    agent: dict[str, Any] = {}
-    if f.exists():
-        info = json.loads(f.read_text()).get("info") or {}
-        agent = (info.get("config") or {}).get("agent") or {}
-    step, cost = agent.get("step_limit"), agent.get("cost_limit")
+    traj = _load_object(f) if f.exists() else None
+    agent = _dict(_dict(_dict(traj).get("info")).get("config")).get("agent")
+    step, cost = _dict(agent).get("step_limit"), _dict(agent).get("cost_limit")
     if not (_num(step) and _num(cost)):  # the pilot's rule: both recorded, or neither counts
+        why = (
+            "trajectory not online"
+            if not f.exists()
+            else "trajectory unreadable"
+            if traj is None
+            else "trajectory records no limits"
+        )
         return (
             {"iterations": {"bound": "unknown"}, "cost_usd": {"bound": "unknown"}},
-            {"grant": "unrecorded", "trajectory_online": f.exists()},
+            {"grant": "unrecorded", "why": why},
         )
     return (
         {"iterations": _limit(step, count=True), "cost_usd": _limit(cost, count=False)},
@@ -115,8 +135,18 @@ def _stop_dimension(limits: dict[str, Any], cost: float | None, calls: int | Non
     return "unknown"
 
 
+def _skip_issue(what: str, why: str) -> dict[str, Any]:
+    """An unattributable issue; the offending name is never echoed."""
+    return {"kind": "issue", "issue": {"source": "entries/", "message": f"skipped {what}: {why}"}}
+
+
 def convert(data: Path) -> tuple[list[dict[str, Any]], list[dict[str, Any]], int]:
-    """(records, issues, entries skipped as unsafe) for every published entry."""
+    """(records, issues, entries and runs skipped) for every published entry.
+
+    A skipped entry (unsafe name, unreadable details) or run (unsafe id, not an
+    object) is also written as an unattributable issue, so the report shows
+    coverage is incomplete.
+    """
     records: list[dict[str, Any]] = []
     issues: list[dict[str, Any]] = []
     skipped = 0
@@ -124,8 +154,12 @@ def convert(data: Path) -> tuple[list[dict[str, Any]], list[dict[str, Any]], int
         details = d / "per_instance_details.json"
         if not details.exists():
             continue
-        if not _safe(d.name):
+        runs = _load_object(details) if _safe(d.name) else None
+        if runs is None:
             skipped += 1
+            issues.append(
+                _skip_issue("an entry", "unsafe name or unreadable per_instance_details.json")
+            )
             continue
         entry = d.name
         limits, inputs = _grant(data / "trajs", entry)
@@ -146,9 +180,12 @@ def convert(data: Path) -> tuple[list[dict[str, Any]], list[dict[str, Any]], int
             },
             "derivation": derivation,
         }
-        for iid, v in json.loads(details.read_text()).items():
+        for iid, v in runs.items():
             if not isinstance(v, dict) or not _safe(iid):
                 skipped += 1
+                issues.append(
+                    _skip_issue(f"a run of {entry}", "unsafe instance id or not an object")
+                )
                 continue
             raw_cost, raw_calls = v.get("cost"), v.get("api_calls")
             cost = float(raw_cost) if _num(raw_cost) and raw_cost > 0 else None
