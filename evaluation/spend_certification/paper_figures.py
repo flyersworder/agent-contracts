@@ -237,7 +237,8 @@ def swebench(path: Path) -> None:
     if len(tasks) != SWEBENCH_VERIFIED_TASKS:
         raise SystemExit(f"expected {SWEBENCH_VERIFIED_TASKS} distinct tasks, found {len(tasks)}")
     arms = {r.arm for r in data.records}
-    manifest = frozenset((a, t, "0") for a in arms for t in tasks)
+    repeats = {r.repeat for r in data.records}  # cells are (arm, task, repeat)
+    manifest = frozenset((a, t, rep) for a in arms for t in tasks for rep in repeats)
     config = CertificationConfig(attempt="last", missing="as_failure", manifest=manifest)
     report = certify_runs(data, config)
     c5 = compare_arms(data, config).c5
