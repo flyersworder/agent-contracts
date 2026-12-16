@@ -2,15 +2,20 @@
 
 from __future__ import annotations
 
+import http.client
+import io
 import json
+import urllib.error
 from typing import TYPE_CHECKING, Any
 
 import pytest
 
 from agent_contracts.certification import (
     CertificationConfig,
+    Consumption,
     IngestionError,
     IngestionResult,
+    certify_run,
     certify_runs,
     compare_arms,
     load_records,
@@ -208,3 +213,117 @@ def test_usual_rate_gap() -> None:
     data = IngestionResult(records=records, issues=(), source_counts={}, adapters={})
     # low solves 1 of its 2 unstopped tasks, so its stopped failure is worth 0.5
     assert paper_figures.usual_rate_gap(data, "ref", "low") == (pytest.approx(0.5), 0.5)
+
+
+def test_usual_rate_gap_uses_the_selected_attempt_only() -> None:
+    # low's retry of t2 has no score: the task leaves, its first attempt does not return
+    spec = [
+        ("ref", "t1", 1, 1.0),
+        ("ref", "t2", 1, 1.0),
+        ("low", "t1", 1, 0.0),
+        ("low", "t2", 1, 1.0),
+        ("low", "t2", 2, None),
+    ]
+    records = tuple(
+        make_record(run_id=f"{arm}-{task}-{n}", arm=arm, task_id=task, attempt=n, score=score)
+        for arm, task, n, score in spec
+    )
+    data = IngestionResult(records=records, issues=(), source_counts={}, adapters={})
+    assert paper_figures.usual_rate_gap(data, "ref", "low") == (1.0, 0.0)
+
+
+def test_dabstep_row_names_the_arm_that_leads() -> None:
+    scores = {("contract", "t1"): 0.0, ("manual_prompt", "t1"): 1.0}
+    records = tuple(
+        make_record(run_id=arm, arm=arm, task_id=task, score=score)
+        for (arm, task), score in scores.items()
+    )
+    data = IngestionResult(records=records, issues=(), source_counts={}, adapters={})
+    row = paper_figures.dabstep_row(data, "contract", "manual_prompt")
+    assert row == "manual_prompt | 1.0000 | 1.0000 | 1.0000 (rate 0.0000)"
+
+
+def test_dollars_over_skips_runs_over_on_calls_alone() -> None:
+    over_calls = Consumption(tokens=1, tool_invocations=1, iterations=11, elapsed_s=1.0)
+    over_cost = Consumption(
+        tokens=1, cost_usd=1.25, tool_invocations=1, iterations=1, elapsed_s=1.0
+    )
+    certs = [certify_run(make_record(consumption=c)) for c in (over_calls, over_cost)]
+    assert [c.verdict.value for c in certs] == ["violated", "violated"]
+    assert paper_figures.dollars_over(certs) == [0.25]
+
+
+def test_run_totals_skip_a_run_without_a_recorded_total(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    no_total = Consumption(cost_usd=2.0, tool_invocations=1, iterations=1, elapsed_s=1.0)
+    half = Consumption(tokens=500, cost_usd=2.0, tool_invocations=1, iterations=1, elapsed_s=1.0)
+    paper_figures.print_run_totals([certify_run(make_record(consumption=no_total))])
+    paper_figures.print_run_totals(
+        [certify_run(make_record(consumption=c)) for c in (no_total, half)]
+    )
+    first, second = capsys.readouterr().out.splitlines()
+    assert "1 without a recorded total" in first
+    assert "largest total 50%" in second and "1 without a recorded total" in second
+
+
+def answer(monkeypatch: pytest.MonkeyPatch, *results: Any) -> list[str]:
+    """Make urlopen give these results in turn; returns the URLs asked for."""
+    asked: list[str] = []
+    queue = list(results)
+
+    def urlopen(request: Any, timeout: float) -> Any:
+        asked.append(request.full_url)
+        result = queue.pop(0)
+        if isinstance(result, int):
+            raise urllib.error.HTTPError(
+                request.full_url, result, "", http.client.HTTPMessage(), None
+            )
+        return result
+
+    monkeypatch.setattr(swebench_fetch.urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(swebench_fetch.time, "sleep", lambda s: None)
+    return asked
+
+
+class Dropped(io.BytesIO):
+    def read(self, *args: Any) -> bytes:
+        raise http.client.IncompleteRead(b"half")
+
+
+def test_get_takes_403_as_missing_only_from_the_bucket(monkeypatch: pytest.MonkeyPatch) -> None:
+    answer(monkeypatch, 403)
+    assert swebench_fetch.get(f"{swebench_fetch.S3}/x") is None
+    asked = answer(monkeypatch, *[403] * 5)
+    with pytest.raises(SystemExit, match="HTTP 403"):
+        swebench_fetch.get("https://api.github.com/x")
+    assert len(asked) == 5
+
+
+def test_get_retries_a_dropped_connection(monkeypatch: pytest.MonkeyPatch) -> None:
+    answer(monkeypatch, Dropped(), io.BytesIO(b"whole"))
+    assert swebench_fetch.get("https://example.org/x") == b"whole"
+
+
+def test_a_missing_entry_listing_is_an_error(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(swebench_fetch, "get", lambda url, first=None: None)
+    with pytest.raises(SystemExit, match="no mini-SWE-agent entries"):
+        swebench_fetch.fetch_entries(tmp_path)
+
+
+def test_save_leaves_no_partial_file(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    path = tmp_path / "new" / "x.json"
+    swebench_fetch.save(path, b"{}")
+    assert path.read_bytes() == b"{}"
+
+    def full_disk(self: Any, body: bytes) -> int:
+        with self.open("wb") as fh:
+            fh.write(body[:1])
+        raise OSError("disk full")
+
+    monkeypatch.setattr(type(path), "write_bytes", full_disk)
+    with pytest.raises(OSError, match="disk full"):
+        swebench_fetch.save(tmp_path / "y.json", b"{}")
+    assert not (tmp_path / "y.json").exists()

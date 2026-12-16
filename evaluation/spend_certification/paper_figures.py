@@ -35,6 +35,7 @@ from agent_contracts.certification import (
     compare_arms,
     load_records,
 )
+from agent_contracts.certification.population import select_attempts
 from evaluation.spend_certification.adapters import chamber, dabstep, harbor
 
 if TYPE_CHECKING:
@@ -201,9 +202,10 @@ def usual_rate_gap(data: IngestionResult, reference: str, other: str) -> tuple[f
     complete-case comparison.
     """
     by_arm: dict[str, dict[str, Any]] = {}
-    for r in data.records:
+    for r in select_attempts(data.records, "last")[0]:
+        runs = by_arm.setdefault(r.arm, {})
         if r.score is not None:
-            by_arm.setdefault(r.arm, {})[r.task_id] = r
+            runs[r.task_id] = r
     shared = sorted(set.intersection(*(set(runs) for runs in by_arm.values())))
     ref, low = by_arm[reference], by_arm[other]
     free = [low[t].score for t in shared if not low[t].stops]
@@ -214,17 +216,38 @@ def usual_rate_gap(data: IngestionResult, reference: str, other: str) -> tuple[f
     return sum(ref[t].score for t in shared) / len(shared) - sum(credited) / len(shared), rate
 
 
+def dabstep_row(data: IngestionResult, reference: str, other: str) -> str:
+    """The pair's leader and its gap: recorded, worst case, and at the usual rate."""
+    config = CertificationConfig(attempt="last", missing="complete_case", reference=reference)
+    pair = next(
+        p for p in compare_arms(data, config).c3 if {p.higher, p.lower} == {reference, other}
+    )
+    usual, rate = usual_rate_gap(data, pair.higher, pair.lower)
+    return f"{pair.higher} | {pair.gap:.4f} | {pair.bound_gap:.4f} | {usual:.4f} (rate {rate:.4f})"
+
+
+def dollars_over(certs: Sequence[Any]) -> list[float]:
+    """Sorted dollars over the limit, for the runs that were over on cost."""
+    return sorted(e.excess for c in certs for e in c.excesses if e.dimension == "cost_usd")
+
+
 def print_run_totals(certs: Sequence[Any]) -> None:
     """Would a check of the run total alone have seen the graph violations?"""
     violated = [c for c in certs if c.verdict.value == "violated"]
     if not violated:
         return
     nodes = Counter(e.node for c in violated for e in c.excesses)
-    shares = [c.record.consumption.tokens / c.record.grant.limits["tokens"].value for c in violated]
-    print(
-        f"  violated {len(violated)}, excess at {dict(nodes)}; run total over the run's grant: "
-        f"{sum(s > 1 for s in shares)}, largest total {max(shares):.0%} of the grant"
-    )
+    shares = [
+        c.record.consumption.tokens / c.record.grant.limits["tokens"].value
+        for c in violated
+        if c.record.consumption.tokens is not None
+    ]
+    totals = [f"run total over the run's grant: {sum(s > 1 for s in shares)}"]
+    if shares:
+        totals.append(f"largest total {max(shares):.0%} of the grant")
+    if unrecorded := len(violated) - len(shares):
+        totals.append(f"{unrecorded} without a recorded total")
+    print(f"  violated {len(violated)}, excess at {dict(nodes)}; {', '.join(totals)}")
 
 
 def dabstep_figures(results: Path) -> None:
@@ -244,15 +267,10 @@ def dabstep_figures(results: Path) -> None:
     model, reference, other = DABSTEP_CONTRAST
     config = CertificationConfig(attempt="last", missing="complete_case", reference=reference)
     print(f"\n{reference} vs {other}, every model:")
-    print("| model | gap | worst case | stopped runs at the usual rate |")
-    print("|---|---|---|---|")
+    print("| model | leader | gap | worst case | stopped runs at the usual rate |")
+    print("|---|---|---|---|---|")
     for name in sorted({r.comparison for r in data.records}):
-        subset = _subset(data, name)
-        pair = next(
-            p for p in compare_arms(subset, config).c3 if {p.higher, p.lower} == {reference, other}
-        )
-        usual, rate = usual_rate_gap(subset, reference, other)
-        print(f"| {name} | {pair.gap:.4f} | {pair.bound_gap:.4f} | {usual:.4f} (rate {rate:.4f}) |")
+        print(f"| {name} | {dabstep_row(_subset(data, name), reference, other)} |")
     cmp_ = compare_arms(_subset(data, model), config)
     c3 = next(p for p in cmp_.c3 if p.higher == reference and p.lower == other)
     c4 = next(c for c in cmp_.c4 or () if c.other == other)
@@ -352,9 +370,7 @@ def swebench(path: Path) -> None:
     )
     print(f"- limits read from each run's own trajectory (calls, $): {dict(limits)}")
     violated = [c for c in report.certificates if c.verdict.value == "violated"]
-    over = sorted(
-        c.record.consumption.cost_usd - c.record.grant.limits["cost_usd"].value for c in violated
-    )
+    over = dollars_over(violated)
     if over:
         print(
             f"- dollars over the limit: median {over[len(over) // 2]:.3f}, max {over[-1]:.2f}; "

@@ -21,6 +21,7 @@ ids are accepted only as plain names before they reach a path or a URL.
 
 from __future__ import annotations
 
+import http.client
 import json
 import re
 import sys
@@ -64,13 +65,22 @@ def get(url: str, first: int | None = None) -> bytes | None:
             with urllib.request.urlopen(request, timeout=60) as response:
                 return response.read() if first is None else response.read(first)
         except urllib.error.HTTPError as exc:
-            if exc.code in (403, 404):  # the bucket answers 403 for a missing key
+            # the bucket answers 403 for a missing key; elsewhere 403 is a refusal
+            if exc.code == 404 or (exc.code == 403 and url.startswith(S3)):
                 return None
-            error: Exception = exc
-        except OSError as exc:
-            error = exc
+            error = f"HTTP {exc.code}"
+        except (OSError, http.client.HTTPException) as exc:
+            error = type(exc).__name__
         time.sleep(2**attempt)
-    raise SystemExit(f"download failed: {url} ({type(error).__name__}); rerun to resume")
+    raise SystemExit(f"download failed: {url} ({error}); rerun to resume")
+
+
+def save(path: Path, body: bytes) -> None:
+    """Write whole or not at all: a rerun takes a file that exists as complete."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    part = path.with_name(path.name + ".part")
+    part.write_bytes(body)
+    part.replace(path)
 
 
 def scan_head(text: str) -> dict[str, Any]:
@@ -122,6 +132,8 @@ def fetch_entries(data: Path) -> dict[str, dict[str, Any]]:
     api = "https://api.github.com/repos/SWE-bench/experiments/contents/evaluation/verified"
     listing = json.loads(get(f"{api}?ref={EXPERIMENTS}") or b"[]")
     names = [d["name"] for d in listing if d["type"] == "dir" and "mini-v" in d["name"]]
+    if not names:
+        raise SystemExit(f"no mini-SWE-agent entries listed at {api}")
     out: dict[str, dict[str, Any]] = {}
     for entry in sorted(n for n in names if _safe(n)):
         path = data / "entries" / entry / "per_instance_details.json"
@@ -133,8 +145,7 @@ def fetch_entries(data: Path) -> dict[str, dict[str, Any]]:
             if body is None:
                 print(f"no per-run details: {entry}")
                 continue
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(body)
+            save(path, body)
         out[entry] = json.loads(path.read_text())
     print(f"{len(names)} entries, {len(out)} with per-run details")
     return out
@@ -146,7 +157,6 @@ def main(argv: list[str]) -> int:
         return 2
     data = Path(argv[1])
     entries = fetch_entries(data)
-    (data / "trajs").mkdir(exist_ok=True)
     jobs: list[tuple[str, str]] = []
     for entry, details in entries.items():
         path = data / "trajs" / f"{entry}.json"
@@ -155,7 +165,7 @@ def main(argv: list[str]) -> int:
             if body is None:
                 print(f"trajectory not online: {entry}")
                 continue
-            path.write_bytes(body)
+            save(path, body)
         if agent_limits(json.loads(path.read_text())):
             jobs += [(entry, iid) for iid in details if _safe(iid)]
         else:
@@ -165,7 +175,7 @@ def main(argv: list[str]) -> int:
     if out.exists():
         # an interrupted write can leave half a line at the end
         lines = [ln for ln in out.read_text().splitlines(keepends=True) if ln.endswith("\n")]
-        out.write_text("".join(lines))
+        save(out, "".join(lines).encode())
         done = {(r["entry"], r["iid"]) for r in map(json.loads, lines)}
     todo = [j for j in jobs if j not in done]
     print(f"reading limits from {len(todo)} trajectories ({len(done)} already read)", flush=True)
