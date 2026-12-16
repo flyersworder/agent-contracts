@@ -16,7 +16,6 @@ Run from the agent-contracts repo root:
 from __future__ import annotations
 
 import dataclasses
-import json
 import math
 import sys
 from collections import Counter
@@ -24,14 +23,13 @@ from pathlib import Path
 
 from agent_contracts.certification import certify_runs, compare_arms
 from evaluation.spend_certification.adapters import harbor
-from evaluation.spend_certification.paper_figures import TBENCH_MODEL
+from evaluation.spend_certification.paper_figures import load_tbench, tbench_config
 
 TOP = "pilot-real__claude-opus-4-6"
 
 
 def verdicts(data, tau):
-    cfg = harbor.config(attempt="last", missing="exclude")
-    cfg = dataclasses.replace(cfg, time_tolerance_s=tau)
+    cfg = dataclasses.replace(tbench_config(data), time_tolerance_s=tau)
     report = certify_runs(data, cfg)
     by_arm: dict[str, Counter] = {}
     for c in report.certificates:
@@ -63,7 +61,7 @@ def same_zone(data):
 
 
 def main(tb: str, timeouts: str) -> None:
-    data = harbor.load(Path(tb), json.loads(Path(timeouts).read_text()), model=TBENCH_MODEL)
+    data = load_tbench(Path(tb), Path(timeouts))
     print("(a) tolerance")
     for tau in (0.0, 30.0, 60.0, 120.0):
         by_arm, std = verdicts(data, tau)

@@ -7,7 +7,7 @@ figure in the paper is never copied from an old report. Each section runs only
 when its input is given:
 
     PYTHONPATH=. uv run python -m evaluation.spend_certification.paper_figures \\
-        --tbench-data runs/spend-cert/tbench-data/submissions/terminal-bench/2.0 \\
+        --tbench-data <leaderboard checkout>/submissions/terminal-bench/2.0 \\
         --tbench-timeouts runs/spend-cert/tbench-tasks/timeouts.json \\
         --dabstep-results <agentic-data-contracts>/experiments/dabstep-contract-eval/results \\
         --chamber-wt runs/m6-wt-ladder-final.parquet \\
@@ -16,7 +16,7 @@ when its input is given:
 
 Terminal-Bench job and trial configs can hold credentials, so this script reads
 only the named multiplier and timeout keys from them and prints nothing else
-from those files.
+from those files. How to obtain each input: ``paper_analysis/README.md``.
 """
 
 from __future__ import annotations
@@ -41,6 +41,23 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
 TBENCH_MODEL = "claude-opus-4.6"
+# The ranking set: the submissions whose only model is Claude Opus 4.6.
+TBENCH_RANKED = (
+    "Capy__Claude-Opus-4.6",
+    "Crux__Claude-Opus-4.6",
+    "Droid__Claude-Opus-4.6",
+    "Forge__Opus-4.6",
+    "Judy__Claude-Opus-4.6",
+    "MAYA__Claude-4.6-opus",
+    "Meta-Harness__Claude-Opus-4.6",
+    "Mux__Claude-Opus-4.6",
+    "Terminus-KIRA__Claude-Opus-4.6",
+    "Terminus2__Claude-Opus-4.6",
+    "WozCode__Claude-Opus-4.6",
+    "copilot-cli__claude-opus-4.6",
+    "logos__claude-opus-4.6",
+    "pilot-real__claude-opus-4-6",
+)
 MULTIPLIER_KEYS = (
     "timeout_multiplier",
     "agent_timeout_multiplier",
@@ -74,17 +91,50 @@ def _verdicts(certs: Sequence[Any]) -> Counter[str]:
     return Counter(c.verdict.value for c in certs)
 
 
+def load_tbench(data_dir: Path, timeouts: Path) -> IngestionResult:
+    """The ranking set's trials; ``data_dir`` may hold every submission."""
+    return harbor.load(
+        data_dir,
+        json.loads(timeouts.read_text()),
+        model=TBENCH_MODEL,
+        submissions=TBENCH_RANKED,
+    )
+
+
+def tbench_config(data: IngestionResult, **fields: Any) -> CertificationConfig:
+    """Harbor's scoring: a trial that ran but has no score counts as a failure."""
+    cells = frozenset((r.arm, r.task_id, r.repeat) for r in data.records)
+    return harbor.config(attempt="last", missing="as_failure", manifest=cells, **fields)
+
+
+def limit_settings(data_dir: Path, submissions: Sequence[str]) -> Counter[tuple[str, str, Any]]:
+    """Settings that change a time limit, over every job and trial config."""
+    settings: Counter[tuple[str, str, Any]] = Counter()
+    for arm in submissions:
+        for cfg in sorted((data_dir / arm).rglob("config.json")):
+            raw = json.loads(cfg.read_text())
+            for key in MULTIPLIER_KEYS:
+                if raw.get(key) is not None and raw[key] != 1.0:
+                    settings[(arm, key, raw[key])] += 1
+            for section, key in TIMEOUT_KEYS:
+                part = raw.get(section)
+                if isinstance(part, dict) and part.get(key) is not None:
+                    settings[(arm, f"{section}.{key}", part[key])] += 1
+    return settings
+
+
 def tbench(data_dir: Path, timeouts: Path) -> None:
-    print("## Terminal-Bench 2.0\n")
-    data = harbor.load(data_dir, json.loads(timeouts.read_text()), model=TBENCH_MODEL)
-    config = harbor.config(attempt="last", missing="exclude")
+    print("## Terminal-Bench 2.0, ranking set (Claude Opus 4.6)\n")
+    data = load_tbench(data_dir, timeouts)
+    config = tbench_config(data)
     report = certify_runs(data, config)
     c5 = compare_arms(data, config).c5
     legacy = harbor.legacy(data)
     by_arm: dict[str, list[Any]] = {}
     for cert in report.certificates:
         by_arm.setdefault(cert.record.arm, []).append(cert)
-    print(f"records {len(data.records)}, arms {len(by_arm)}\n")
+    unscored = sum(r.score is None for r in data.records)
+    print(f"records {len(data.records)}, arms {len(by_arm)}, unscored {unscored} (as failures)\n")
     print(
         "| arm | n | certified | violated | unverifiable | R7 | original (rank) "
         "| standard (rank) | re-scored | beyond standard | solved |"
@@ -117,17 +167,7 @@ def tbench(data_dir: Path, timeouts: Path) -> None:
     # job and trial config, including the timeout override and cap keys.
     print("\nConfig settings that change a time limit, counted over all job and trial configs")
     print("(only these keys are read):")
-    settings: Counter[tuple[str, str, Any]] = Counter()
-    for cfg in sorted(data_dir.rglob("config.json")):
-        raw = json.loads(cfg.read_text())
-        arm = cfg.relative_to(data_dir).parts[0]
-        for key in MULTIPLIER_KEYS:
-            if raw.get(key) is not None and raw[key] != 1.0:
-                settings[(arm, key, raw[key])] += 1
-        for section, key in TIMEOUT_KEYS:
-            part = raw.get(section)
-            if isinstance(part, dict) and part.get(key) is not None:
-                settings[(arm, f"{section}.{key}", part[key])] += 1
+    settings = limit_settings(data_dir, TBENCH_RANKED)
     for (arm, key, value), n in sorted(settings.items(), key=str):
         print(f"- {arm}: {key} = {value} in {n} configs")
     if not settings:
@@ -153,6 +193,40 @@ def _subset(data: IngestionResult, comparison: str) -> IngestionResult:
     )
 
 
+def usual_rate_gap(data: IngestionResult, reference: str, other: str) -> tuple[float, float]:
+    """(reference - other, rate) if other's stopped failures were solved at its usual rate.
+
+    The usual rate is ``other``'s mean score on the tasks where it was not
+    stopped. Only tasks that every arm has a score for are counted, as in the
+    complete-case comparison.
+    """
+    by_arm: dict[str, dict[str, Any]] = {}
+    for r in data.records:
+        if r.score is not None:
+            by_arm.setdefault(r.arm, {})[r.task_id] = r
+    shared = sorted(set.intersection(*(set(runs) for runs in by_arm.values())))
+    ref, low = by_arm[reference], by_arm[other]
+    free = [low[t].score for t in shared if not low[t].stops]
+    if not free:
+        raise ValueError(f"{other} was stopped on every shared task: no usual rate")
+    rate = sum(free) / len(free)
+    credited = [max(low[t].score, rate) if low[t].stops else low[t].score for t in shared]
+    return sum(ref[t].score for t in shared) / len(shared) - sum(credited) / len(shared), rate
+
+
+def print_run_totals(certs: Sequence[Any]) -> None:
+    """Would a check of the run total alone have seen the graph violations?"""
+    violated = [c for c in certs if c.verdict.value == "violated"]
+    if not violated:
+        return
+    nodes = Counter(e.node for c in violated for e in c.excesses)
+    shares = [c.record.consumption.tokens / c.record.grant.limits["tokens"].value for c in violated]
+    print(
+        f"  violated {len(violated)}, excess at {dict(nodes)}; run total over the run's grant: "
+        f"{sum(s > 1 for s in shares)}, largest total {max(shares):.0%} of the grant"
+    )
+
+
 def dabstep_figures(results: Path) -> None:
     print("## DABStep\n")
     data = dabstep.load(results)
@@ -168,10 +242,18 @@ def dabstep_figures(results: Path) -> None:
         certs = [c for c in report.certificates if c.record.comparison == model]
         print(f"- {model}: {dict(_verdicts(certs))}")
     model, reference, other = DABSTEP_CONTRAST
-    cmp_ = compare_arms(
-        _subset(data, model),
-        CertificationConfig(attempt="last", missing="complete_case", reference=reference),
-    )
+    config = CertificationConfig(attempt="last", missing="complete_case", reference=reference)
+    print(f"\n{reference} vs {other}, every model:")
+    print("| model | gap | worst case | stopped runs at the usual rate |")
+    print("|---|---|---|---|")
+    for name in sorted({r.comparison for r in data.records}):
+        subset = _subset(data, name)
+        pair = next(
+            p for p in compare_arms(subset, config).c3 if {p.higher, p.lower} == {reference, other}
+        )
+        usual, rate = usual_rate_gap(subset, reference, other)
+        print(f"| {name} | {pair.gap:.4f} | {pair.bound_gap:.4f} | {usual:.4f} (rate {rate:.4f}) |")
+    cmp_ = compare_arms(_subset(data, model), config)
     c3 = next(p for p in cmp_.c3 if p.higher == reference and p.lower == other)
     c4 = next(c for c in cmp_.c4 or () if c.other == other)
     print(f"\n{model}, {reference} vs {other}:")
@@ -193,11 +275,13 @@ def chamber_wt(archive: Path) -> None:
     results = {}
     for c95 in (C95_NEGOTIATE_RAN, C95_NEGOTIATE_WT_TODAY):
         data = chamber.load(cells, chamber="wt", c95_negotiate=c95, calibration_source="paper")
-        results[c95] = _verdicts([certify_run(r) for r in data.records])
+        certs = [certify_run(r) for r in data.records]
+        results[c95] = _verdicts(certs)
         legacy = int(chamber.legacy(cells, chamber="wt", c95_negotiate=c95).sum())
         print(
             f"- c95_negotiate {c95}: {len(cells)} cells, {dict(results[c95])}, legacy certified {legacy}"
         )
+        print_run_totals(certs)
     agree = results[C95_NEGOTIATE_RAN] == results[C95_NEGOTIATE_WT_TODAY]
     print(f"- verdicts identical under both constants: {agree}\n")
 
@@ -219,11 +303,13 @@ def chamber_lt(archives: Sequence[Path]) -> None:
             data = chamber.load(
                 group, chamber="lt", c95_negotiate=C95_NEGOTIATE_RAN, calibration_source="paper"
             )
-            verdicts = _verdicts([certify_run(r) for r in data.records])
+            certs = [certify_run(r) for r in data.records]
+            verdicts = _verdicts(certs)
             recorded = int(group.conservation_certified.astype(bool).sum())
             print(
                 f"- {archive.stem} {arm}: n={len(group)}, run-time certified {recorded}, {dict(verdicts)}"
             )
+            print_run_totals(certs)
     print()
 
 
@@ -249,14 +335,31 @@ def swebench(path: Path) -> None:
 
     def recorded(certs: Sequence[Any]) -> bool:
         # the converter's own classification, not a bound (a 0 limit is "unbounded")
-        return certs[0].record.grant.derivation.inputs.get("grant") == "recorded"
+        return any(c.record.grant.derivation.inputs.get("grant") == "recorded" for c in certs)
 
     print(f"records {len(data.records)}, issues {len(data.issues)}, entries {len(by_arm)}\n")
     for label, want in (("recorded grant", True), ("unrecorded grant", False)):
         group = [c for certs in by_arm.values() if recorded(certs) == want for c in certs]
         arms = sum(recorded(certs) == want for certs in by_arm.values())
         print(f"- {label}: {arms} entries, {len(group)} runs, {dict(_verdicts(group))}")
+    limits = Counter(
+        (
+            c.record.grant.derivation.inputs["step_limit"],
+            c.record.grant.derivation.inputs["cost_limit"],
+        )
+        for c in report.certificates
+        if c.record.grant.derivation.inputs.get("grant") == "recorded"
+    )
+    print(f"- limits read from each run's own trajectory (calls, $): {dict(limits)}")
     violated = [c for c in report.certificates if c.verdict.value == "violated"]
+    over = sorted(
+        c.record.consumption.cost_usd - c.record.grant.limits["cost_usd"].value for c in violated
+    )
+    if over:
+        print(
+            f"- dollars over the limit: median {over[len(over) // 2]:.3f}, max {over[-1]:.2f}; "
+            f"{sum(x <= 0.05 for x in over)} within 5 cents, {sum(x <= 0.30 for x in over)} within 30"
+        )
     labels = Counter(c.label.value if c.label is not None else "-" for c in violated)
     observed = Counter(c.record.stop_status.value for c in violated)
     solved = sum(c.record.score == 1.0 for c in violated)

@@ -126,6 +126,9 @@ headline gap is to it. Spec:
 - **Adapters** (`evaluation/spend_certification/adapters/`, not shipped):
   `harbor`, `dabstep`, `chamber`. Each can emit its pilot's `legacy()` predicate;
   reconciliation figures are in that doc.
+- **Paper reproduction** (`evaluation/spend_certification/paper_analysis/README.md`): where every
+  input comes from, and the command behind each figure. Rankings use 14 Opus 4.6 submissions
+  (`TBENCH_RANKED`); verdicts cover all 75.
 - **Adapter-free entry point**: the generic JSONL record format,
   `docs/spend-certification-record-format.md` (`write_records`, `load_records`).
   A doc test loads its example, so the page cannot drift.

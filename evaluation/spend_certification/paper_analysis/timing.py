@@ -11,7 +11,6 @@ one core. Prints one row per benchmark.
 
 from __future__ import annotations
 
-import json
 import platform
 import subprocess
 import sys
@@ -24,12 +23,13 @@ from agent_contracts.certification import (
     compare_arms,
     load_records,
 )
-from evaluation.spend_certification.adapters import dabstep, harbor
+from evaluation.spend_certification.adapters import dabstep
 from evaluation.spend_certification.paper_figures import (
     DABSTEP_CONTRAST,
     SWEBENCH_VERIFIED_TASKS,
-    TBENCH_MODEL,
     _subset,
+    load_tbench,
+    tbench_config,
 )
 
 
@@ -70,11 +70,10 @@ def main(tb: str, tb_timeouts: str, swe: str, dab: str) -> None:
     except OSError:  # no sysctl (e.g. Linux)
         cpu = ""
     print(f"machine: {cpu or platform.processor()}, Python {platform.python_version()}")
-    timeouts = json.loads(Path(tb_timeouts).read_text())
     row(
         "Terminal-Bench",
-        lambda: harbor.load(Path(tb), timeouts, model=TBENCH_MODEL),
-        lambda d: harbor.config(attempt="last", missing="exclude"),
+        lambda: load_tbench(Path(tb), Path(tb_timeouts)),
+        tbench_config,
     )
     row("SWE-bench", lambda: load_records(Path(swe)), swebench_config)
     _, reference, _ = DABSTEP_CONTRAST

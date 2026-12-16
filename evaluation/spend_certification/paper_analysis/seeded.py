@@ -14,7 +14,6 @@ run total stays within the grant.
 from __future__ import annotations
 
 import dataclasses
-import json
 import random
 import sys
 from collections import Counter
@@ -32,7 +31,7 @@ from agent_contracts.certification.model import (
     StopStatus,
 )
 from evaluation.spend_certification.adapters import harbor
-from evaluation.spend_certification.paper_figures import TBENCH_MODEL
+from evaluation.spend_certification.paper_figures import load_tbench
 
 N = 100
 TAU = harbor.TIME_TOLERANCE_S
@@ -211,7 +210,7 @@ def fan_in() -> None:
 
 
 def main(tb: str, timeouts: str) -> None:
-    data = harbor.load(Path(tb), json.loads(Path(timeouts).read_text()), model=TBENCH_MODEL)
+    data = load_tbench(Path(tb), Path(timeouts))
     single_run_faults(data)
     naive_detection()
     fan_in()
