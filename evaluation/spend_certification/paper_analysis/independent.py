@@ -10,7 +10,7 @@ result.json (four timeout fields of the config, the agent_execution span; no
 other config field is touched), applies Harbor's timeout formula as written in
 Harbor's source, and calls a trial violated if its agent time exceeds the
 grant by more than 60 s, unverifiable if a timestamp is missing or has no
-timezone, certified otherwise. It is then compared with the library's verdicts.
+timezone, certified otherwise. It covers every submission in TBENCH_DATA, and is then compared with the library's verdicts.
 """
 
 from __future__ import annotations
@@ -69,9 +69,8 @@ def main(tb: str, timeouts_path: str) -> None:
     mine = independent(Path(tb), timeouts)
     from agent_contracts.certification import certify_runs
     from evaluation.spend_certification.adapters import harbor
-    from evaluation.spend_certification.paper_figures import TBENCH_MODEL
 
-    data = harbor.load(Path(tb), timeouts, model=TBENCH_MODEL)
+    data = harbor.load(Path(tb), timeouts, model="all")
     lib = {
         c.record.run_id: c.verdict.value
         for c in certify_runs(data, harbor.config(attempt="last", missing="exclude")).certificates

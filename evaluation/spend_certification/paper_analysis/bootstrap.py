@@ -5,22 +5,21 @@ Run from the agent-contracts repo root:
     PYTHONPATH=. uv run python evaluation/spend_certification/paper_analysis/bootstrap.py \
         TBENCH_DATA TBENCH_TIMEOUTS
 
-Scores are means over tasks (each task's scored trials averaged first), as in
-C5. 'standard' scores a trial as a failure when its agent time exceeds the
+Scores are means over tasks (each task's trials averaged first, a trial without
+a score as a failure), as in C5. 'standard' scores a trial as a failure when its agent time exceeds the
 standard grant plus tau. Tasks are resampled with replacement, the same draw
 for every submission, 2,000 times (seed 0).
 """
 
 from __future__ import annotations
 
-import json
 import random
 import sys
 from collections import defaultdict
 from pathlib import Path
 
 from evaluation.spend_certification.adapters import harbor
-from evaluation.spend_certification.paper_figures import TBENCH_MODEL
+from evaluation.spend_certification.paper_figures import load_tbench
 
 B = 2000
 TAU = harbor.TIME_TOLERANCE_S
@@ -29,13 +28,12 @@ TAU = harbor.TIME_TOLERANCE_S
 def per_task(data):
     orig, std = defaultdict(lambda: defaultdict(list)), defaultdict(lambda: defaultdict(list))
     for r in data.records:
-        if r.score is None:
-            continue
+        value = r.score or 0.0
         e = r.consumption.elapsed_s
         sg = r.standard_grant.limits["time_s"].value if r.standard_grant else None
         beyond = e is not None and sg is not None and e > sg + TAU
-        orig[r.arm][r.task_id].append(r.score)
-        std[r.arm][r.task_id].append(0.0 if beyond else r.score)
+        orig[r.arm][r.task_id].append(value)
+        std[r.arm][r.task_id].append(0.0 if beyond else value)
     return orig, std
 
 
@@ -48,12 +46,11 @@ def score(tbl, tasks):
 
 
 def ranks(s):
-    order = sorted(s, key=lambda a: -s[a])
-    return {a: i + 1 for i, a in enumerate(order)}
+    return {a: 1 + sum(v > s[a] + 1e-12 for v in s.values()) for a in s}  # ties share a rank
 
 
 def main(tb: str, timeouts: str) -> None:
-    data = harbor.load(Path(tb), json.loads(Path(timeouts).read_text()), model=TBENCH_MODEL)
+    data = load_tbench(Path(tb), Path(timeouts))
     orig, std = per_task(data)
     tasks = sorted({t for by in orig.values() for t in by})
     rng = random.Random(0)

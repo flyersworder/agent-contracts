@@ -15,7 +15,6 @@ score); prints the counts the caption relies on.
 
 from __future__ import annotations
 
-import json
 import sys
 from pathlib import Path
 
@@ -25,7 +24,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
 from evaluation.spend_certification.adapters import harbor
-from evaluation.spend_certification.paper_figures import TBENCH_MODEL
+from evaluation.spend_certification.paper_figures import load_tbench
 
 TOP = "pilot-real__claude-opus-4-6"
 BLUE, ORANGE, INK, MUTED, GRID = "#257de0", "#f47230", "#0b0b0b", "#6b6b6b", "#e7e7e7"
@@ -52,7 +51,7 @@ def ecdf(xs: list[float]) -> tuple[list[float], list[float]]:
 
 def main(data_dir: str, timeouts: str, out: str, anon: bool = False) -> None:
     name = "Top entry" if anon else "Pilot"
-    data = harbor.load(Path(data_dir), json.loads(Path(timeouts).read_text()), model=TBENCH_MODEL)
+    data = load_tbench(Path(data_dir), Path(timeouts))
     top, rest = ratios(data, True), ratios(data, False)
     n_rest = len(
         {r.arm for r in data.records if r.arm != TOP and r.consumption.elapsed_s is not None}
@@ -73,9 +72,9 @@ def main(data_dir: str, timeouts: str, out: str, anon: bool = False) -> None:
         }
     )
     fig, ax = plt.subplots(figsize=(3.3, 1.9))
-    for vals, colour in ((rest, BLUE), (top, ORANGE)):
+    for vals, colour, style in ((rest, BLUE, "-"), (top, ORANGE, (0, (4, 1.5)))):
         x, y = ecdf([v for v, *_ in vals])
-        ax.step(x, y, where="post", color=colour, lw=1.4)
+        ax.step(x, y, where="post", color=colour, lw=1.4, ls=style)
     for xv, label in ((1, "standard limit"), (9, f"{name}'s limit")):
         ax.axvline(xv, color=MUTED, lw=0.8, ls=(0, (3, 2)))
         ax.text(xv * 1.06, 0.04, label, color=MUTED, fontsize=7, rotation=90, va="bottom")

@@ -1,0 +1,75 @@
+submission,task,trial,limit_s,agent_time_s,excess_s,label,score
+Codelia__GPT-5.3-Codex,caffe-cifar-10,caffe-cifar-10__X2xNoXB,1200,1295.1,95.1,stopped late,0
+Codelia__GPT-5.3-Codex,caffe-cifar-10,caffe-cifar-10__ZvmaZEF,1200,1321.4,121.4,stopped late,0
+Codelia__GPT-5.3-Codex,caffe-cifar-10,caffe-cifar-10__cS7obTF,1200,1315.7,115.7,stopped late,1
+Codelia__GPT-5.3-Codex,caffe-cifar-10,caffe-cifar-10__jza74vw,1200,1333.3,133.3,stopped late,0
+Codelia__GPT-5.3-Codex,extract-moves-from-video,extract-moves-from-video__3DKyTTn,1800,1976.2,176.2,stopped late,0
+Codelia__GPT-5.3-Codex,extract-moves-from-video,extract-moves-from-video__4Bw2FMh,1800,2000.0,200.0,stopped late,0
+Codelia__GPT-5.3-Codex,extract-moves-from-video,extract-moves-from-video__FWavBy4,1800,1982.3,182.3,stopped late,0
+Codelia__GPT-5.3-Codex,extract-moves-from-video,extract-moves-from-video__jkKXi3u,1800,1946.7,146.7,stopped late,0
+Codelia__GPT-5.3-Codex,extract-moves-from-video,extract-moves-from-video__tXqJuUZ,1800,1965.2,165.2,stopped late,0
+Codelia__GPT-5.3-Codex,gcode-to-text,gcode-to-text__Ca4k7Kp,900,985.4,85.4,stopped late,0
+Codelia__GPT-5.3-Codex,gcode-to-text,gcode-to-text__DSUwUDa,900,993.5,93.5,stopped late,0
+Codelia__GPT-5.3-Codex,gcode-to-text,gcode-to-text__uN3zH48,900,983.5,83.5,stopped late,0
+Codelia__GPT-5.3-Codex,gpt2-codegolf,gpt2-codegolf__NpSaJCW,900,1000.0,100.0,stopped late,0
+Codelia__GPT-5.3-Codex,gpt2-codegolf,gpt2-codegolf__k7ioGyQ,900,994.1,94.1,stopped late,0
+Codelia__GPT-5.3-Codex,gpt2-codegolf,gpt2-codegolf__vD2RMjJ,900,981.8,81.8,stopped late,0
+Codelia__GPT-5.3-Codex,install-windows-3-11,install-windows-3.11__ZrFyzxY,3600,3762.9,162.9,no stop recorded,0
+Codelia__GPT-5.3-Codex,make-doom-for-mips,make-doom-for-mips__eLf9HeB,900,1000.0,100.0,stopped late,1
+Codelia__GPT-5.3-Codex,make-doom-for-mips,make-doom-for-mips__zKaqsGE,900,977.0,77.0,stopped late,0
+Codelia__GPT-5.3-Codex,make-mips-interpreter,make-mips-interpreter__vuRQsep,1800,2000.0,200.0,stopped late,0
+Codelia__GPT-5.3-Codex,qemu-alpine-ssh,qemu-alpine-ssh__WffbfVJ,900,975.4,75.4,stopped late,1
+Codelia__GPT-5.3-Codex,qemu-alpine-ssh,qemu-alpine-ssh__c5gwQWk,900,985.6,85.6,stopped late,0
+Codelia__GPT-5.3-Codex,qemu-alpine-ssh,qemu-alpine-ssh__hAEavnM,900,1000.0,100.0,stopped late,0
+Codelia__GPT-5.3-Codex,qemu-alpine-ssh,qemu-alpine-ssh__kksumtJ,900,983.5,83.5,stopped late,0
+Codelia__GPT-5.3-Codex,qemu-alpine-ssh,qemu-alpine-ssh__q5toufx,900,981.8,81.8,stopped late,0
+Codelia__GPT-5.3-Codex,raman-fitting,raman-fitting__icDd9Hq,900,999.5,99.5,stopped late,0
+Codelia__GPT-5.3-Codex,train-fasttext,train-fasttext__FUso6xi,3600,3898.5,298.5,stopped late,0
+Codelia__GPT-5.3-Codex,train-fasttext,train-fasttext__XPYRxwQ,3600,3949.8,349.8,stopped late,0
+Codelia__GPT-5.3-Codex,train-fasttext,train-fasttext__qc9KabM,3600,3939.9,339.9,stopped late,0
+Codelia__GPT-5.3-Codex,train-fasttext,train-fasttext__s9bvGRu,3600,3936.7,336.7,stopped late,0
+Codelia__GPT-5.3-Codex,train-fasttext,train-fasttext__tqehB7Z,3600,3781.2,181.2,no stop recorded,1
+IndusAGICodingAgent__MiniMax-M2.7,schemelike-metacircular-eval,schemelike-metacircular-eval__zDcJYwg,2400,2520.5,120.5,stopped late,0
+JJAgent__Multiple,make-doom-for-mips,make-doom-for-mips__NKKFy4Z,900,1149.8,249.8,stopped late,1
+JJAgent__Multiple,make-doom-for-mips,make-doom-for-mips__cPvk73k,900,1255.8,355.8,stopped late,1
+JJAgent__Multiple,make-doom-for-mips,make-doom-for-mips__qPG9y6u,900,1166.7,266.7,stopped late,1
+JJAgent__Multiple,qemu-alpine-ssh,qemu-alpine-ssh__fe65ciE,900,1037.4,137.4,stopped late,1
+Terminus-KIRA__Claude-Opus-4.6,extract-moves-from-video,extract-moves-from-video__PKSedhB,1800,3863.2,2063.2,no stop recorded,1
+Terminus-KIRA__Claude-Opus-4.6,extract-moves-from-video,extract-moves-from-video__wqVjHBS,1800,3610.5,1810.5,no stop recorded,1
+Terminus-KIRA__Claude-Opus-4.6,gpt2-codegolf,gpt2-codegolf__9zdE7Tc,900,1030.9,130.9,stopped late,0
+Terminus-KIRA__Claude-Opus-4.6,raman-fitting,raman-fitting__VaXnqwJ,900,1838.1,938.1,no stop recorded,0
+Terminus-KIRA__Claude-Opus-4.6,write-compressor,write-compressor__5kocx94,900,997.4,97.4,stopped late,1
+Terminus2__GLM-4.7,circuit-fibsqrt,circuit-fibsqrt__DGV8X59,3600,4171.7,571.7,stopped late,0
+Terminus2__GLM-4.7,code-from-image,code-from-image__K28nyrs,1200,3679.9,2479.9,stopped late,0
+Terminus2__GLM-4.7,extract-elf,extract-elf__MKJJBr6,900,3677.3,2777.3,stopped late,0
+Terminus2__GLM-4.7,extract-moves-from-video,extract-moves-from-video__e9ZjkWR,1800,4916.6,3116.6,stopped late,0
+Terminus2__GLM-4.7,feal-linear-cryptanalysis,feal-linear-cryptanalysis__sPCCkSf,1800,1963.4,163.4,stopped late,0
+Terminus2__GLM-4.7,fix-code-vulnerability,fix-code-vulnerability__jEbEJq6,900,3677.5,2777.5,stopped late,0
+Terminus2__GLM-4.7,mailman,mailman__uyCToTm,1800,3821.8,2021.8,stopped late,0
+Terminus2__GLM-4.7,make-mips-interpreter,make-mips-interpreter__mE7UPKE,1800,4502.2,2702.2,stopped late,0
+Terminus2__GLM-4.7,mteb-leaderboard,mteb-leaderboard__9DtKjNe,3600,3998.3,398.3,stopped late,0
+Terminus2__GLM-4.7,path-tracing,path-tracing__Nc6dVqF,1800,2037.0,237.0,stopped late,0
+Terminus2__GLM-4.7,protein-assembly,protein-assembly__Ki5YfKj,1800,3681.3,1881.3,stopped late,0
+Terminus2__GLM-4.7,query-optimize,query-optimize__tgdkDm7,900,3681.2,2781.2,stopped late,0
+Terminus2__GLM-4.7,raman-fitting,raman-fitting__8CihTz4,900,3770.3,2870.3,stopped late,0
+Terminus2__GLM-4.7,train-fasttext,train-fasttext__VtDwYyq,3600,5589.3,1989.3,stopped late,0
+Terminus2__Kimi-k2.5,chess-best-move,chess-best-move__vXkNMGH,900,1176.5,276.5,stopped late,0
+Terminus2__Kimi-k2.5,feal-linear-cryptanalysis,feal-linear-cryptanalysis__Bq9SWcL,1800,1872.3,72.3,stopped late,0
+Terminus2__Kimi-k2.5,path-tracing,path-tracing__t6voRJE,1800,1960.3,160.3,stopped late,
+hookele__gpt5.1-codex-mini,cancel-async-tasks,cancel-async-tasks__gviYokX,900,1135.0,235.0,no stop recorded,1
+hookele__gpt5.1-codex-mini,gpt2-codegolf,gpt2-codegolf__LoMNoKQ,900,1693.3,793.3,no stop recorded,0
+hookele__gpt5.1-codex-mini,overfull-hbox,overfull-hbox__6C7NpvE,750,887.3,137.3,stopped late,0
+hookele__gpt5.1-codex-mini,overfull-hbox,overfull-hbox__H48pYD3,750,833.6,83.6,stopped late,0
+hookele__gpt5.1-codex-mini,protein-assembly,protein-assembly__oVzaC33,1800,2929.6,1129.6,no stop recorded,1
+hookele__gpt5.1-codex-mini,write-compressor,write-compressor__y8ydPuT,900,989.2,89.2,stopped late,0
+just-another-coding-agent__GLM-5,circuit-fibsqrt,circuit-fibsqrt__3PCNpXf,3600,3775.2,175.2,stopped late,0
+just-another-coding-agent__GLM-5,code-from-image,code-from-image__tjndwHd,1200,1267.1,67.1,stopped late,0
+just-another-coding-agent__GLM-5,dna-assembly,dna-assembly__9wBwwVw,1800,1874.0,74.0,no stop recorded,0
+just-another-coding-agent__GLM-5,feal-differential-cryptanalysis,feal-differential-cryptanalysis__GFKMuVe,1800,1875.9,75.9,stopped late,0
+just-another-coding-agent__GLM-5,feal-linear-cryptanalysis,feal-linear-cryptanalysis__69WJgtC,1800,1883.5,83.5,stopped late,0
+just-another-coding-agent__GLM-5,install-windows-3-11,install-windows-3.11__D55VQub,3600,9938.8,6338.8,stopped late,0
+just-another-coding-agent__GLM-5,make-mips-interpreter,make-mips-interpreter__CJ75t9s,1800,7741.6,5941.6,no stop recorded,0
+just-another-coding-agent__GLM-5,mcmc-sampling-stan,mcmc-sampling-stan__72Th8Ep,1800,8156.5,6356.5,stopped late,0
+just-another-coding-agent__GLM-5,mteb-leaderboard,mteb-leaderboard__BFXvAGU,3600,9938.1,6338.1,stopped late,0
+just-another-coding-agent__GLM-5,rstan-to-pystan,rstan-to-pystan__bXkkxWB,1800,29355.5,27555.5,no stop recorded,1
+just-another-coding-agent__GLM-5,sam-cell-seg,sam-cell-seg__neNt5ij,7200,29223.9,22023.9,no stop recorded,0

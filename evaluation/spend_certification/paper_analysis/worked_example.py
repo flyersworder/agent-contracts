@@ -13,20 +13,18 @@ certificate, nothing is typed by hand.
 
 from __future__ import annotations
 
-import json
 import sys
 from pathlib import Path
 
 from agent_contracts.certification import certify_runs
-from evaluation.spend_certification.adapters import harbor
-from evaluation.spend_certification.paper_figures import TBENCH_MODEL
+from evaluation.spend_certification.paper_figures import load_tbench, tbench_config
 
 ARM, TASK = "Terminus-KIRA", "extract-moves-from-video"
 
 
 def main(data_dir: str, timeouts: str, out: str) -> None:
-    data = harbor.load(Path(data_dir), json.loads(Path(timeouts).read_text()), model=TBENCH_MODEL)
-    rep = certify_runs(data, harbor.config(attempt="last", missing="exclude"))
+    data = load_tbench(Path(data_dir), Path(timeouts))
+    rep = certify_runs(data, tbench_config(data))
     certs = [
         c
         for c in rep.certificates
@@ -44,7 +42,8 @@ def main(data_dir: str, timeouts: str, out: str) -> None:
         f"grant      time_s <= {r.grant.limits['time_s'].value:.0f} s",
         "  formula  min(override or base, cap) x multiplier",
         f"  inputs   base={i['base']:.0f}, multiplier={i['timeout_multiplier']},",
-        f"           agent multiplier={i['agent_timeout_multiplier']}, override={i['override_timeout_sec']}",
+        f"           agent multiplier={i['agent_timeout_multiplier']}, override={i['override_timeout_sec']},",
+        f"           cap={i['max_timeout_sec']}",
         f"used       time_s = {r.consumption.elapsed_s:.0f} s (agent phase)",
         f"stops      {stops} (stop status: {r.stop_status.value})",
         f"score      {r.score:g}",

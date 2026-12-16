@@ -66,7 +66,7 @@ from agent_contracts.core.contract import BINARY64_EXACT_INT_BOUND
 from evaluation.spend_certification.adapters._fields import FieldCheck
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Collection, Mapping
 
 HARBOR_ADAPTER = ("harbor", "1")
 TIME_TOLERANCE_S = 60.0
@@ -358,7 +358,9 @@ def load(
     *,
     model: str,
     allow_untested: bool = False,
+    submissions: Collection[str] | None = None,
 ) -> IngestionResult:
+    """Read every trial under ``data_dir``, or only those of the named ``submissions``."""
     raw_commit, bases = _timeouts_by_key(timeouts)
     check = FieldCheck()
     # Only a tested revision appears verbatim, in the error and note as anywhere.
@@ -376,7 +378,13 @@ def load(
     unattributable: list[IngestionIssue] = []
     skipped_job = 0
     unreadable = 0
-    for sub in sorted(p for p in data_dir.iterdir() if p.is_dir()):
+    subs = sorted(p for p in data_dir.iterdir() if p.is_dir())
+    if submissions is not None:
+        absent = set(submissions) - {p.name for p in subs}
+        if absent:
+            raise IngestionError(f"{len(absent)} of the requested submissions are not in the data")
+        subs = [p for p in subs if p.name in submissions]
+    for sub in subs:
         for path in sorted(sub.glob("*/*/result.json")):
             rel = path.relative_to(data_dir).as_posix()
             try:

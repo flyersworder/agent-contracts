@@ -1,0 +1,329 @@
+"""The paper's reproduction scripts, on made-up records (no downloads, no network)."""
+
+from __future__ import annotations
+
+import http.client
+import io
+import json
+import urllib.error
+from typing import TYPE_CHECKING, Any
+
+import pytest
+
+from agent_contracts.certification import (
+    CertificationConfig,
+    Consumption,
+    IngestionError,
+    IngestionResult,
+    certify_run,
+    certify_runs,
+    compare_arms,
+    load_records,
+)
+from evaluation.spend_certification import paper_figures, swebench_fetch, swebench_records
+from evaluation.spend_certification.adapters import harbor
+from evaluation.spend_certification.paper_analysis import (
+    bootstrap,
+    swebench_reports,
+    tbench_all,
+    tbench_timeouts,
+)
+from tests.certification.conftest import make_record
+from tests.evaluation.test_spend_cert_harbor import timeouts, write_trial
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+ENTRY = "20260101_mini-v2.0.0_model-a"
+OLD = "20250101_mini-v1.0.0_model-b"
+
+
+def trajectory(step: Any = 250, cost: Any = 3.0, status: str = "Submitted") -> dict[str, Any]:
+    agent = {"step_limit": step, "cost_limit": cost}
+    return {"info": {"config": {"agent": agent}, "exit_status": status}, "messages": []}
+
+
+def write_swebench(data: Path, limits: list[dict[str, Any]]) -> None:
+    runs = {
+        "a-1": {"cost": 1.0, "api_calls": 10, "resolved": True},
+        "a-2": {"cost": 3.2, "api_calls": 90, "resolved": False},
+        "a-3": {"cost": 1.0, "api_calls": 10, "resolved": False},
+    }
+    for entry, traj in ((ENTRY, trajectory()), (OLD, {"info": {"exit_status": "Submitted"}})):
+        (data / "entries" / entry).mkdir(parents=True)
+        (data / "entries" / entry / "per_instance_details.json").write_text(json.dumps(runs))
+        (data / "trajs").mkdir(exist_ok=True)
+        (data / "trajs" / f"{entry}.json").write_text(json.dumps(traj))
+    (data / "limits.jsonl").write_text("".join(json.dumps(r) + "\n" for r in limits))
+
+
+def limits_row(iid: str, cost: float = 3.0, status: str = "Submitted") -> dict[str, Any]:
+    return {
+        "entry": ENTRY,
+        "iid": iid,
+        "step_limit": 250,
+        "cost_limit": cost,
+        "exit_status": status,
+    }
+
+
+def certified(data: Path, tmp_path: Path) -> dict[str, Any]:
+    out = tmp_path / "records.jsonl"
+    assert swebench_records.main(["x", str(data), str(out)]) == 0
+    loaded = load_records(out)
+    report = certify_runs(loaded, CertificationConfig(attempt="last", missing="exclude"))
+    return {c.record.run_id: c for c in report.certificates}
+
+
+def test_swebench_grant_is_each_runs_own(tmp_path: Path) -> None:
+    data = tmp_path / "data"
+    # a-1 ran under a lower limit than the entry's sampled trajectory shows
+    write_swebench(data, [limits_row("a-1", cost=0.5), limits_row("a-2", status="LimitsExceeded")])
+    certs = certified(data, tmp_path)
+    assert certs[f"{ENTRY}/a-1"].verdict.value == "violated"
+    late = certs[f"{ENTRY}/a-2"]
+    assert (late.verdict.value, late.label.value) == ("violated", "stopped late")
+    assert [s.dimension for s in late.record.stops] == ["cost_usd"]
+
+
+def test_swebench_unread_limits_are_unverifiable_never_violated(tmp_path: Path) -> None:
+    data = tmp_path / "data"
+    write_swebench(data, [limits_row("a-1")])
+    certs = certified(data, tmp_path)
+    assert certs[f"{ENTRY}/a-1"].verdict.value == "certified"
+    for run in (f"{ENTRY}/a-2", f"{ENTRY}/a-3", f"{OLD}/a-1", f"{OLD}/a-2"):
+        assert certs[run].verdict.value == "unverifiable"
+        assert certs[run].record.grant.derivation.inputs["grant"] == "unrecorded"
+
+
+def test_scan_head_ignores_text_the_model_wrote() -> None:
+    real = trajectory(status="LimitsExceeded")
+    real["info"] = {"submission": json.dumps(trajectory(step=1, cost=99.0)), **real["info"]}
+    assert swebench_fetch.scan_head(json.dumps(real)) == {
+        "step_limit": 250,
+        "cost_limit": 3.0,
+        "exit_status": "LimitsExceeded",
+    }
+
+
+def test_scan_head_does_not_read_a_number_cut_off_by_the_range() -> None:
+    text = json.dumps(trajectory())
+    cut = text[: text.index("250") + 2]
+    assert swebench_fetch.scan_head(cut) == {}
+
+
+def test_read_run_falls_back_to_the_whole_file(monkeypatch: pytest.MonkeyPatch) -> None:
+    body = json.dumps({"messages": ["x" * 2_000_000], **trajectory()}).encode()
+    monkeypatch.setattr(swebench_fetch, "get", lambda url, first=None: body[:first])
+    row = swebench_fetch.read_run(ENTRY, "a-1")
+    assert (row["step_limit"], row["cost_limit"], row["exit_status"]) == (250, 3.0, "Submitted")
+
+
+def test_read_run_records_a_missing_trajectory_as_unread(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(swebench_fetch, "get", lambda url, first=None: None)
+    assert swebench_fetch.read_run(ENTRY, "a-1") == {"entry": ENTRY, "iid": "a-1"}
+
+
+def test_sample_is_the_most_expensive_run_with_a_safe_name() -> None:
+    runs = {"a": {"cost": 1.0}, "b": {"cost": 2.0}, "../c": {"cost": 9.0}, "d": None}
+    assert swebench_fetch.sample(runs) == "b"
+
+
+@pytest.mark.parametrize(
+    ("report", "want"),
+    [
+        ({"resolved": True}, True),
+        ({"a-1": {"resolved": False}}, False),
+        ({"a-1": {"resolved": True}, "a-2": {"resolved": False}}, None),
+        ({}, None),
+        (None, None),
+    ],
+)
+def test_report_outcome(report: object, want: bool | None) -> None:
+    assert swebench_reports.resolved(report) is want
+
+
+def test_harbor_loads_only_the_named_submissions(tmp_path: Path) -> None:
+    for arm in ("sub-a", "sub-b"):
+        write_trial(tmp_path, arm=arm)
+    data = harbor.load(tmp_path, timeouts(), model="m", submissions=["sub-a"])
+    assert {r.arm for r in data.records} == {"sub-a"}
+    with pytest.raises(IngestionError, match="not in the data"):
+        harbor.load(tmp_path, timeouts(), model="m", submissions=["sub-a", "gone"])
+
+
+def test_unscored_trial_counts_as_a_failure() -> None:
+    records = tuple(
+        make_record(run_id=f"{arm}{i}", arm=arm, repeat=str(i), score=score)
+        for arm, scores in {"a": (1.0, None), "b": (1.0, 1.0)}.items()
+        for i, score in enumerate(scores)
+    )
+    data = IngestionResult(records=records, issues=(), source_counts={}, adapters={})
+    scores = compare_arms(data, paper_figures.tbench_config(data)).c5["original"].scores
+    assert scores == {"a": 0.5, "b": 1.0}
+
+
+def test_bootstrap_ranks_share_a_tie() -> None:
+    assert bootstrap.ranks({"a": 0.5, "b": 0.7, "c": 0.5}) == {"a": 2, "b": 1, "c": 2}
+
+
+def test_stated_limit_reads_only_agent_timeouts() -> None:
+    def trial(kind: str, message: str) -> dict[str, Any]:
+        return {"exception_info": {"exception_type": kind, "exception_message": message}}
+
+    message = "Agent execution timed out after 900.0 seconds"
+    assert tbench_all.stated_limit(trial("AgentTimeoutError", message)) == 900.0
+    assert tbench_all.stated_limit(trial("VerifierTimeoutError", message)) is None
+    assert tbench_all.stated_limit(trial("AgentTimeoutError", "no number")) is None
+    assert tbench_all.stated_limit({"exception_info": None}) is None
+
+
+def test_violation_list(tmp_path: Path) -> None:
+    write_trial(tmp_path, trial="t1", agent_sec=100.0)
+    write_trial(tmp_path, trial="t2", agent_sec=1000.0)
+    data = harbor.load(tmp_path, timeouts(), model="all")
+    rows = tbench_all.violations(certify_runs(data, paper_figures.tbench_config(data)))
+    assert [(r["trial"], r["limit_s"], r["excess_s"]) for r in rows] == [("t2", "900", "100.0")]
+
+
+def test_timeouts_from_task_files(tmp_path: Path) -> None:
+    (tmp_path / "alpha").mkdir()
+    (tmp_path / "alpha" / "task.toml").write_text(
+        '[metadata]\ndifficulty = "medium"\n[agent]\ntimeout_sec = 900.0\n'
+    )
+    assert tbench_timeouts.read_tasks(tmp_path) == timeouts()["tasks"]
+
+
+def test_usual_rate_gap() -> None:
+    from agent_contracts.certification import Stop
+
+    stop = (Stop(dimension="tokens", phase="agent", source_event="cap"),)
+    spec = {
+        ("ref", "t1"): (1.0, ()),
+        ("ref", "t2"): (1.0, ()),
+        ("ref", "t3"): (1.0, ()),
+        ("low", "t1"): (1.0, ()),
+        ("low", "t2"): (0.0, ()),
+        ("low", "t3"): (0.0, stop),
+    }
+    records = tuple(
+        make_record(run_id=f"{arm}-{task}", arm=arm, task_id=task, score=score, stops=stops)
+        for (arm, task), (score, stops) in spec.items()
+    )
+    data = IngestionResult(records=records, issues=(), source_counts={}, adapters={})
+    # low solves 1 of its 2 unstopped tasks, so its stopped failure is worth 0.5
+    assert paper_figures.usual_rate_gap(data, "ref", "low") == (pytest.approx(0.5), 0.5)
+
+
+def test_usual_rate_gap_uses_the_selected_attempt_only() -> None:
+    # low's retry of t2 has no score: the task leaves, its first attempt does not return
+    spec = [
+        ("ref", "t1", 1, 1.0),
+        ("ref", "t2", 1, 1.0),
+        ("low", "t1", 1, 0.0),
+        ("low", "t2", 1, 1.0),
+        ("low", "t2", 2, None),
+    ]
+    records = tuple(
+        make_record(run_id=f"{arm}-{task}-{n}", arm=arm, task_id=task, attempt=n, score=score)
+        for arm, task, n, score in spec
+    )
+    data = IngestionResult(records=records, issues=(), source_counts={}, adapters={})
+    assert paper_figures.usual_rate_gap(data, "ref", "low") == (1.0, 0.0)
+
+
+def test_dabstep_row_names_the_arm_that_leads() -> None:
+    scores = {("contract", "t1"): 0.0, ("manual_prompt", "t1"): 1.0}
+    records = tuple(
+        make_record(run_id=arm, arm=arm, task_id=task, score=score)
+        for (arm, task), score in scores.items()
+    )
+    data = IngestionResult(records=records, issues=(), source_counts={}, adapters={})
+    row = paper_figures.dabstep_row(data, "contract", "manual_prompt")
+    assert row == "manual_prompt | 1.0000 | 1.0000 | 1.0000 (rate 0.0000)"
+
+
+def test_dollars_over_skips_runs_over_on_calls_alone() -> None:
+    over_calls = Consumption(tokens=1, tool_invocations=1, iterations=11, elapsed_s=1.0)
+    over_cost = Consumption(
+        tokens=1, cost_usd=1.25, tool_invocations=1, iterations=1, elapsed_s=1.0
+    )
+    certs = [certify_run(make_record(consumption=c)) for c in (over_calls, over_cost)]
+    assert [c.verdict.value for c in certs] == ["violated", "violated"]
+    assert paper_figures.dollars_over(certs) == [0.25]
+
+
+def test_run_totals_skip_a_run_without_a_recorded_total(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    no_total = Consumption(cost_usd=2.0, tool_invocations=1, iterations=1, elapsed_s=1.0)
+    half = Consumption(tokens=500, cost_usd=2.0, tool_invocations=1, iterations=1, elapsed_s=1.0)
+    paper_figures.print_run_totals([certify_run(make_record(consumption=no_total))])
+    paper_figures.print_run_totals(
+        [certify_run(make_record(consumption=c)) for c in (no_total, half)]
+    )
+    first, second = capsys.readouterr().out.splitlines()
+    assert "1 without a recorded total" in first
+    assert "largest total 50%" in second and "1 without a recorded total" in second
+
+
+def answer(monkeypatch: pytest.MonkeyPatch, *results: Any) -> list[str]:
+    """Make urlopen give these results in turn; returns the URLs asked for."""
+    asked: list[str] = []
+    queue = list(results)
+
+    def urlopen(request: Any, timeout: float) -> Any:
+        asked.append(request.full_url)
+        result = queue.pop(0)
+        if isinstance(result, int):
+            raise urllib.error.HTTPError(
+                request.full_url, result, "", http.client.HTTPMessage(), None
+            )
+        return result
+
+    monkeypatch.setattr(swebench_fetch.urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(swebench_fetch.time, "sleep", lambda s: None)
+    return asked
+
+
+class Dropped(io.BytesIO):
+    def read(self, *args: Any) -> bytes:
+        raise http.client.IncompleteRead(b"half")
+
+
+def test_get_takes_403_as_missing_only_from_the_bucket(monkeypatch: pytest.MonkeyPatch) -> None:
+    answer(monkeypatch, 403)
+    assert swebench_fetch.get(f"{swebench_fetch.S3}/x") is None
+    asked = answer(monkeypatch, *[403] * 5)
+    with pytest.raises(SystemExit, match="HTTP 403"):
+        swebench_fetch.get("https://api.github.com/x")
+    assert len(asked) == 5
+
+
+def test_get_retries_a_dropped_connection(monkeypatch: pytest.MonkeyPatch) -> None:
+    answer(monkeypatch, Dropped(), io.BytesIO(b"whole"))
+    assert swebench_fetch.get("https://example.org/x") == b"whole"
+
+
+def test_a_missing_entry_listing_is_an_error(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(swebench_fetch, "get", lambda url, first=None: None)
+    with pytest.raises(SystemExit, match="no mini-SWE-agent entries"):
+        swebench_fetch.fetch_entries(tmp_path)
+
+
+def test_save_leaves_no_partial_file(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    path = tmp_path / "new" / "x.json"
+    swebench_fetch.save(path, b"{}")
+    assert path.read_bytes() == b"{}"
+
+    def full_disk(self: Any, body: bytes) -> int:
+        with self.open("wb") as fh:
+            fh.write(body[:1])
+        raise OSError("disk full")
+
+    monkeypatch.setattr(type(path), "write_bytes", full_disk)
+    with pytest.raises(OSError, match="disk full"):
+        swebench_fetch.save(tmp_path / "y.json", b"{}")
+    assert not (tmp_path / "y.json").exists()

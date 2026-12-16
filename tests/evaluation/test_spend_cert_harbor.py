@@ -29,6 +29,7 @@ from agent_contracts.certification import (
 )
 from evaluation.spend_certification import tbench_report
 from evaluation.spend_certification.adapters import harbor
+from evaluation.spend_certification.paper_figures import TBENCH_RANKED
 
 COMMIT = next(iter(harbor.TESTED_REVISIONS))
 SECRET = "SECRET-DO-NOT-LEAK-0xDEADBEEF"
@@ -528,8 +529,9 @@ def test_legacy_predicates(tmp_path: Path) -> None:
 def test_full_tbench() -> None:
     data_dir = Path(os.environ["TBENCH_DATA"])
     tmo = json.loads(Path(os.environ["TBENCH_TIMEOUTS"]).read_text())
-    data = harbor.load(data_dir, tmo, model="claude-opus-4.6")
+    data = harbor.load(data_dir, tmo, model="claude-opus-4.6", submissions=TBENCH_RANKED)
     df = tbench_report.load_trials(data_dir, tmo["tasks"])
+    df = df[df["scaffold"].isin(TBENCH_RANKED)]
     table = tbench_report.scaffold_table(df).set_index("scaffold")
     got = harbor.legacy(data)
     print(f"{'arm':40} {'trials':>6} {'solved':>6} {'overran':>7} {'beyond':>6}")
