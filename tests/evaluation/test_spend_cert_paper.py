@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import http.client
 import io
 import json
@@ -11,10 +12,13 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from agent_contracts.certification import (
+    Bound,
     CertificationConfig,
     Consumption,
     IngestionError,
     IngestionResult,
+    Limit,
+    Stop,
     certify_run,
     certify_runs,
     compare_arms,
@@ -24,6 +28,7 @@ from evaluation.spend_certification import paper_figures, swebench_fetch, sweben
 from evaluation.spend_certification.adapters import harbor
 from evaluation.spend_certification.paper_analysis import (
     bootstrap,
+    sensitivity,
     swebench_reports,
     tbench_all,
     tbench_timeouts,
@@ -195,8 +200,6 @@ def test_timeouts_from_task_files(tmp_path: Path) -> None:
 
 
 def test_usual_rate_gap() -> None:
-    from agent_contracts.certification import Stop
-
     stop = (Stop(dimension="tokens", phase="agent", source_event="cap"),)
     spec = {
         ("ref", "t1"): (1.0, ()),
@@ -230,6 +233,92 @@ def test_usual_rate_gap_uses_the_selected_attempt_only() -> None:
     )
     data = IngestionResult(records=records, issues=(), source_counts={}, adapters={})
     assert paper_figures.usual_rate_gap(data, "ref", "low") == (1.0, 0.0)
+
+
+def _pair(spec: dict[tuple[str, str], tuple[float | None, tuple[Any, ...]]]) -> IngestionResult:
+    records = tuple(
+        make_record(run_id=f"{arm}-{task}", arm=arm, task_id=task, score=score, stops=stops)
+        for (arm, task), (score, stops) in spec.items()
+    )
+    return IngestionResult(records=records, issues=(), source_counts={}, adapters={})
+
+
+def test_stop_summary_counts_complete_cases_only() -> None:
+    def stop(dimension: str) -> tuple[Any, ...]:
+        return (Stop(dimension=dimension, phase="agent", source_event="cap"),)
+
+    data = _pair(
+        {
+            ("ref", "t1"): (1.0, ()),
+            ("ref", "t2"): (1.0, ()),
+            ("ref", "t3"): (None, ()),
+            ("low", "t1"): (0.0, stop("tool_invocations")),
+            ("low", "t2"): (1.0, stop("unknown")),
+            ("low", "t3"): (0.0, stop("tool_invocations")),  # ref has no score here
+        }
+    )
+    text = paper_figures.stop_summary(data, "low")
+    assert text.startswith("low: 2 of 2 stopped {'tool_invocations': 1, 'unknown': 1}, 1 failed")
+    assert paper_figures.stop_summary(data, "ref") == "ref: 0 of 2 stopped"
+
+
+def test_gap_interval_brackets_the_gap() -> None:
+    spec: dict[tuple[str, str], tuple[float | None, tuple[Any, ...]]] = {}
+    for i in range(40):
+        spec[("ref", f"t{i}")] = (1.0, ())
+        spec[("low", f"t{i}")] = (float(i % 2), ())
+    low, high = paper_figures.gap_interval(_pair(spec), "ref", "low")
+    assert 0.3 < low < 0.5 < high < 0.7
+
+
+def test_token_overspend_is_a_share_of_the_allocation(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    over = Consumption(tokens=1500, cost_usd=0.1, tool_invocations=1, iterations=1, elapsed_s=1.0)
+    paper_figures.print_token_overspend([certify_run(make_record(consumption=over))])
+    paper_figures.print_token_overspend([])
+    assert (
+        capsys.readouterr().out == "- tokens over the allocation: 1, median 50%, range 50% to 50%\n"
+    )
+
+
+def test_middle_estimate(tmp_path: Path) -> None:
+    stop = (Stop(dimension="time_s", phase="agent", source_event="timeout"),)
+    grant = make_record().grant
+    limit = grant.limits["time_s"].value
+
+    def run(arm: str, n: int, score: float, used: float | None, stops: Any = ()) -> Any:
+        return make_record(
+            run_id=f"{arm}-{n}",
+            arm=arm,
+            task_id="t",
+            repeat=str(n),
+            score=score,
+            stops=stops,
+            consumption=Consumption(
+                tokens=1, cost_usd=0.1, tool_invocations=1, iterations=1, elapsed_s=used
+            ),
+            grant=dataclasses.replace(
+                grant, limits={**grant.limits, "time_s": Limit(bound=Bound.FINITE, value=limit * 9)}
+            )
+            if arm == "top"
+            else grant,
+            standard_grant=grant,
+        )
+
+    records = (
+        run("top", 1, 1.0, 1.0),
+        run("top", 2, 1.0, limit * 3),
+        run("other", 1, 1.0, limit, stop),
+        run("other", 2, 0.0, limit, stop),
+        run("blank", 1, 1.0, None, stop),  # times cannot be checked: left out of the rate
+    )
+    data = IngestionResult(records=records, issues=(), source_counts={}, adapters={})
+    got = sensitivity.middle_estimate(data, top="top", tau=0.0)
+    assert (got["stopped"], got["solved"], got["checkable"]) == (2, 1, 2)
+    # one clean solve, plus one over-limit trial worth 1/2: (1 + 0.5) / 2
+    assert got["score"] == pytest.approx(0.75)
+    assert got["rank"] == 2 and got["checkable_ranks"] == (1, 1)
 
 
 def test_dabstep_row_names_the_arm_that_leads() -> None:

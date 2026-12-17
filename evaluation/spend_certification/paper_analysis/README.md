@@ -68,9 +68,9 @@ PYTHONPATH=. uv run python evaluation/spend_certification/paper_analysis/<script
 
 | Script | Submissions | Produces |
 |---|---|---|
-| `tbench_all.py` | all 75 | verdicts per submission, non-standard grants, the derived limit checked against the one Harbor states, violations by tolerance; third argument is the violations CSV |
+| `tbench_all.py` | all 75 | verdicts per submission, non-standard grants, the derived limit checked against the one Harbor states, violations by tolerance and with timezone-less timestamps read as one zone; third argument is the violations CSV |
 | `independent.py` | all 75 | a standard-library reimplementation of the verdicts, compared with the library |
-| `sensitivity.py` | ranking set | verdicts and re-scored ranks at tolerance 0/30/60/120 s, and with timezone-less timestamps read as one zone |
+| `sensitivity.py` | ranking set | verdicts and re-scored ranks at tolerance 0/30/60/120 s, and with timezone-less timestamps read as one zone; how often a stopped trial was still solved, and the top entry's score at that rate |
 | `bootstrap.py` | ranking set | task-bootstrap 95% intervals for scores, ranks and the top entry's re-scored drop |
 | `seeded.py` | ranking set | seeded-fault validation: single-run faults on 100 clean trials, and the fan-in graph case |
 | `tbench_elapsed.py` | ranking set | elapsed-time figure (agent time / standard limit); third argument is the output PDF |

@@ -23,8 +23,10 @@ from __future__ import annotations
 
 import argparse
 import json
+import random
 from collections import Counter
 from pathlib import Path
+from statistics import median
 from typing import TYPE_CHECKING, Any
 
 from agent_contracts.certification import (
@@ -79,6 +81,7 @@ DABSTEP_CONTRAST = ("deepseek-v4-flash", "contract", "manual_prompt")
 C95_NEGOTIATE_RAN = 4138
 C95_NEGOTIATE_WT_TODAY = 6102
 LT_BUDGET_K = 30
+BOOTSTRAP_DRAWS = 2000
 
 
 def _score(rescore: Any, arm: str) -> str:
@@ -194,6 +197,16 @@ def _subset(data: IngestionResult, comparison: str) -> IngestionResult:
     )
 
 
+def complete_cases(data: IngestionResult) -> tuple[list[str], dict[str, dict[str, Any]]]:
+    """The tasks every arm has a score for, and each arm's scored run per task."""
+    by_arm: dict[str, dict[str, Any]] = {}
+    for r in select_attempts(data.records, "last")[0]:
+        runs = by_arm.setdefault(r.arm, {})
+        if r.score is not None:
+            runs[r.task_id] = r
+    return sorted(set.intersection(*(set(runs) for runs in by_arm.values()))), by_arm
+
+
 def usual_rate_gap(data: IngestionResult, reference: str, other: str) -> tuple[float, float]:
     """(reference - other, rate) if other's stopped failures were solved at its usual rate.
 
@@ -201,12 +214,7 @@ def usual_rate_gap(data: IngestionResult, reference: str, other: str) -> tuple[f
     stopped. Only tasks that every arm has a score for are counted, as in the
     complete-case comparison.
     """
-    by_arm: dict[str, dict[str, Any]] = {}
-    for r in select_attempts(data.records, "last")[0]:
-        runs = by_arm.setdefault(r.arm, {})
-        if r.score is not None:
-            runs[r.task_id] = r
-    shared = sorted(set.intersection(*(set(runs) for runs in by_arm.values())))
+    shared, by_arm = complete_cases(data)
     ref, low = by_arm[reference], by_arm[other]
     free = [low[t].score for t in shared if not low[t].stops]
     if not free:
@@ -214,6 +222,36 @@ def usual_rate_gap(data: IngestionResult, reference: str, other: str) -> tuple[f
     rate = sum(free) / len(free)
     credited = [max(low[t].score, rate) if low[t].stops else low[t].score for t in shared]
     return sum(ref[t].score for t in shared) / len(shared) - sum(credited) / len(shared), rate
+
+
+def gap_interval(data: IngestionResult, reference: str, other: str) -> tuple[float, float]:
+    """95% interval of reference - other, resampling the complete-case tasks (seed 0)."""
+    shared, by_arm = complete_cases(data)
+    diffs = [by_arm[reference][t].score - by_arm[other][t].score for t in shared]
+    rng = random.Random(0)
+    draws = sorted(
+        sum(rng.choices(diffs, k=len(diffs))) / len(diffs) for _ in range(BOOTSTRAP_DRAWS)
+    )
+    return draws[int(0.025 * len(draws))], draws[int(0.975 * len(draws)) - 1]
+
+
+def stop_summary(data: IngestionResult, arm: str) -> str:
+    """The arm's stopped runs on the complete-case tasks: how many, why, how many failed."""
+    shared, by_arm = complete_cases(data)
+    stopped = [r for t in shared if (r := by_arm[arm][t]).stops]
+    if not stopped:
+        return f"{arm}: 0 of {len(shared)} stopped"
+    kinds = Counter(s.dimension for r in stopped for s in r.stops)
+    shares = [
+        r.consumption.tokens / r.grant.limits["tokens"].value
+        for r in stopped
+        if r.consumption.tokens is not None
+    ]
+    most = f"{max(shares):.0%}" if shares else "not recorded"
+    return (
+        f"{arm}: {len(stopped)} of {len(shared)} stopped {dict(kinds)}, "
+        f"{sum(r.score == 0 for r in stopped)} failed, largest token use {most} of the grant"
+    )
 
 
 def dabstep_row(data: IngestionResult, reference: str, other: str) -> str:
@@ -250,6 +288,18 @@ def print_run_totals(certs: Sequence[Any]) -> None:
     print(f"  violated {len(violated)}, excess at {dict(nodes)}; {', '.join(totals)}")
 
 
+def print_token_overspend(certs: Sequence[Any]) -> None:
+    """Size of the token excesses, as a share of what the agent was allocated."""
+    over = [
+        e.excess / e.limit for c in certs for e in c.excesses if e.dimension == "tokens" and e.limit
+    ]
+    if over:
+        print(
+            f"- tokens over the allocation: {len(over)}, median {median(over):.0%}, "
+            f"range {min(over):.0%} to {max(over):.0%}"
+        )
+
+
 def dabstep_figures(results: Path) -> None:
     print("## DABStep\n")
     data = dabstep.load(results)
@@ -275,7 +325,11 @@ def dabstep_figures(results: Path) -> None:
     c3 = next(p for p in cmp_.c3 if p.higher == reference and p.lower == other)
     c4 = next(c for c in cmp_.c4 or () if c.other == other)
     print(f"\n{model}, {reference} vs {other}:")
+    low, high = gap_interval(_subset(data, model), reference, other)
     print(f"- C3 gap {c3.gap:.4f}, worst-case bound_gap {c3.bound_gap:.4f}")
+    print(f"- 95% interval of the gap [{low:.3f}, {high:.3f}] ({BOOTSTRAP_DRAWS} draws over tasks)")
+    for arm in (reference, other):
+        print(f"- {stop_summary(_subset(data, model), arm)}")
     print(
         f"- C4 shared tasks {c4.shared_tasks}, stopped {c4.stopped_tasks}, "
         f"net on stopped {c4.net_on_stopped} of net {c4.net_total} = {c4.ratio}"
@@ -283,7 +337,8 @@ def dabstep_figures(results: Path) -> None:
     print()
 
 
-def chamber_wt(archive: Path) -> None:
+def chamber_wt(archive: Path) -> list[Any]:
+    """Print the wind-tunnel verdicts; returns the certificates under the constant that ran."""
     import pandas as pd
 
     print("## Chamber, wind tunnel\n")
@@ -291,10 +346,13 @@ def chamber_wt(archive: Path) -> None:
     frame = frame.loc[:, ~frame.columns.duplicated()]
     cells = frame[frame.conservation_certified.notna()]
     results = {}
+    ran: list[Any] = []
     for c95 in (C95_NEGOTIATE_RAN, C95_NEGOTIATE_WT_TODAY):
         data = chamber.load(cells, chamber="wt", c95_negotiate=c95, calibration_source="paper")
         certs = [certify_run(r) for r in data.records]
         results[c95] = _verdicts(certs)
+        if c95 == C95_NEGOTIATE_RAN:
+            ran = certs
         legacy = int(chamber.legacy(cells, chamber="wt", c95_negotiate=c95).sum())
         print(
             f"- c95_negotiate {c95}: {len(cells)} cells, {dict(results[c95])}, legacy certified {legacy}"
@@ -302,33 +360,36 @@ def chamber_wt(archive: Path) -> None:
         print_run_totals(certs)
     agree = results[C95_NEGOTIATE_RAN] == results[C95_NEGOTIATE_WT_TODAY]
     print(f"- verdicts identical under both constants: {agree}\n")
+    return ran
 
 
-def chamber_lt(archives: Sequence[Path]) -> None:
+def chamber_lt(archives: Sequence[Path]) -> list[Any]:
+    """Print the light-tunnel verdicts; returns the certificates at the audited budget."""
     import pandas as pd
 
     print(f"## Chamber, light tunnel (k={LT_BUDGET_K}, cells with a delegation graph)\n")
+    audited: list[Any] = []
     for archive in archives:
         frame = pd.read_parquet(archive)
         frame = frame.loc[:, ~frame.columns.duplicated()]
         cells = frame[
-            (frame.status == "ok")
-            & (frame.chamber == "lt")
-            & (frame.budget_k == LT_BUDGET_K)
-            & frame.conservation_certified.notna()
+            (frame.status == "ok") & (frame.chamber == "lt") & frame.conservation_certified.notna()
         ]
-        for arm, group in cells.groupby("agent_name"):
+        for (k, arm), group in cells.groupby(["budget_k", "agent_name"]):
             data = chamber.load(
                 group, chamber="lt", c95_negotiate=C95_NEGOTIATE_RAN, calibration_source="paper"
             )
             certs = [certify_run(r) for r in data.records]
             verdicts = _verdicts(certs)
             recorded = int(group.conservation_certified.astype(bool).sum())
+            if k == LT_BUDGET_K:
+                audited += certs
             print(
-                f"- {archive.stem} {arm}: n={len(group)}, run-time certified {recorded}, {dict(verdicts)}"
+                f"- {archive.stem} {arm}{'' if k == LT_BUDGET_K else f' (k={k}, not audited)'}: n={len(group)}, run-time certified {recorded}, {dict(verdicts)}"
             )
             print_run_totals(certs)
     print()
+    return audited
 
 
 def swebench(path: Path) -> None:
@@ -427,10 +488,16 @@ def main(argv: Sequence[str] | None = None) -> None:
         tbench(args.tbench_data, args.tbench_timeouts)
     if args.dabstep_results:
         dabstep_figures(args.dabstep_results)
+    chamber_certs: list[Any] = []
     if args.chamber_wt:
-        chamber_wt(args.chamber_wt)
+        chamber_certs += chamber_wt(args.chamber_wt)
     if args.chamber_lt:
-        chamber_lt(args.chamber_lt)
+        chamber_certs += chamber_lt(args.chamber_lt)
+    if chamber_certs:
+        print("## Chamber, the audited runs together\n")
+        print(f"- {len(chamber_certs)} runs, {dict(_verdicts(chamber_certs))}")
+        print_token_overspend(chamber_certs)
+        print()
     if args.swebench_records:
         swebench(args.swebench_records)
 

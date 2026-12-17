@@ -12,7 +12,8 @@ Prints:
 - the derived grant checked against Harbor itself: when Harbor stops an agent,
   its error message states the limit it enforced. Only that number is read from
   the message;
-- the verdict counts at tolerance 0/30/60/120 s.
+- the verdict counts at tolerance 0/30/60/120 s, and at 60 s with timestamps that
+  lack a timezone read as one zone.
 
 The CSV lists every violated trial. "Violated" means that the agent time
 exceeded the grant as derived by the harbor adapter; it does not say why, and a
@@ -31,6 +32,7 @@ from pathlib import Path
 
 from agent_contracts.certification import certify_runs, compare_arms
 from evaluation.spend_certification.adapters import harbor
+from evaluation.spend_certification.paper_analysis.sensitivity import same_zone
 from evaluation.spend_certification.paper_figures import limit_settings, tbench_config
 
 STATED = re.compile(r"timed out after (\d+(?:\.\d+)?) seconds")
@@ -134,6 +136,13 @@ def main(tb: str, timeouts: str, out: str | None = None) -> None:
         rep = certify_runs(data, dataclasses.replace(cfg, time_tolerance_s=tau))
         bad = [c.record.arm for c in rep.certificates if c.verdict.value == "violated"]
         print(f"tolerance {tau:.0f} s: {len(bad)} violations in {len(set(bad))} submissions")
+    zoned = certify_runs(same_zone(data)[0], cfg)
+    bad = [c.record.arm for c in zoned.certificates if c.verdict.value == "violated"]
+    blank_runs = sum(c.verdict.value == "unverifiable" for c in zoned.certificates)
+    print(
+        f"one zone, tolerance {harbor.TIME_TOLERANCE_S:.0f} s: {len(bad)} violations in "
+        f"{len(set(bad))} submissions, {blank_runs} trials still unverifiable"
+    )
     if out:
         with Path(out).open("w", newline="") as fh:
             w = csv.DictWriter(fh, fieldnames=COLUMNS, lineterminator="\n")
