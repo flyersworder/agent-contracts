@@ -1,0 +1,382 @@
+[
+  {
+    "benchmark": "BioMysteryBench",
+    "version": "Vals AI leaderboard 'Bio Mystery Bench', updated 2026-12-12: 39 entries, Terminus 2 harness (agent version 2.0.0 in every opened trajectory), 90 tasks x 3 runs implied by the scores (83.70% = 226/270). Anthropic's own post describes 99 questions and compares Claude models only; the public data is the 5-problem BioMysteryBench-preview (Hugging Face sha 51c9024, 2026-07-07).",
+    "accessed": "2026-12-18",
+    "included": true,
+    "exclusion_reason": "",
+    "q1": {
+      "answer": "yes",
+      "dimension": "steps (agent turns) and time",
+      "value": "200 agent turns; four hours (14,400 s) of wall-clock execution per task",
+      "where": "documentation",
+      "evidence": "Vals methodology: 'Tasks were limited to 200 agent turns and four hours of wall-clock execution. Each displayed score is the mean of three independent full-benchmark runs.' Anthropic's post states no per-run limit.",
+      "link": "https://www.vals.ai/benchmarks/biomysterybench"
+    },
+    "q2": {
+      "answer": "some",
+      "detail": "397 task-runs are public out of about 10,530 (39 entries x 90 tasks x 3 runs): 27 of 39 entries, 5 of 90 tasks (the 5 preview problems), 3 runs each (81 runs; 397 of 405 present). Each has pass, latency, input/output tokens, cost and a 'sanitized' ATIF-v1.7 trajectory; all 397 trajectories were downloaded (about 165 MB) and only field names, step sources, timestamps and totals were read. The leaderboard itself gives per-entry means (Cost/Test, Tokens/Test, Duration/Test) for all 39.",
+      "link": "https://www.vals.ai/benchmarks/biomysterybench/trajectories (index: https://www.vals.ai/_astro/public_trajectories.BGRksCut.json)"
+    },
+    "q3": {
+      "answer": "partly",
+      "filled": "0 of 397",
+      "detail": "No limit field in the run index or in any of the 397 trajectories (no key matching limit/timeout/max/budget). The limit is stated once on the benchmark page for every entry; Vals runs all entries itself. The records agree with it: the largest agent-step count is exactly 200 and the largest latency is 14,400.004 s.",
+      "link": "https://www.vals.ai/benchmarks/biomysterybench"
+    },
+    "q4": {
+      "answer": "yes",
+      "filled": "time 394 of 397; turns 397 of 397 (public runs only; about 10,530 runs exist)",
+      "detail": "Time: 'latency' in seconds in the index, 394 of 397; every trajectory step has a timestamp with timezone (397 of 397), and first-to-last span differs from latency by 16 s on average. Looks like the same clock as the limit: three runs sit at 14,400.00 s. Turns: steps with source 'agent' can be counted in 397 of 397 trajectories (max 200); final_metrics.total_steps is filled 397 of 397 but also counts user/system steps (203 where agent steps are 200). Tokens and cost: 397 and 368 of 397 (not limited dimensions).",
+      "link": "https://www.vals.ai/_astro/public_trajectories.BGRksCut.json"
+    },
+    "q5": {
+      "answer": "no",
+      "filled": "0 of 397",
+      "detail": "No stop, exit or termination field in the index or trajectories. The ending can only be inferred (exactly 200 agent steps, or latency 14,400.00 s).",
+      "link": "https://www.vals.ai/benchmarks/biomysterybench/trajectories"
+    },
+    "q6": {
+      "answer": "partly",
+      "detail": "Terminus 2 is public in harbor-framework/harbor (src/harbor/agents/terminus_2/terminus_2.py, option max_turns). Vals' own run configuration (the 200 and the four-hour sandbox deadline) was not found. The commit is the repository head on the access date, not a pin of what Vals ran.",
+      "link": "https://github.com/harbor-framework/harbor/blob/b8879c5f53d6e50c594dfed252541cb615213876/src/harbor/agents/terminus_2/terminus_2.py",
+      "commit": "b8879c5f53d6e50c594dfed252541cb615213876"
+    },
+    "q7": {
+      "answer": "yes",
+      "detail": "15 of 397 public runs carry subagent trajectories (44 in all, Terminus 2's context-summarisation helpers), each with its own final_metrics (tokens, cost, steps), 44 of 44. The other 382 runs have none. Whether the parent totals include the helpers' spend was not checked."
+    },
+    "outcome": "partly checkable",
+    "places_looked": [
+      "https://www.vals.ai/benchmarks/biomysterybench (leaderboard and methodology)",
+      "https://www.vals.ai/benchmarks/biomysterybench/trajectories and its JSON index; all 397 trajectory artifacts",
+      "https://www.anthropic.com/research/Evaluating-Claude-For-Bioinformatics-With-BioMysteryBench",
+      "https://huggingface.co/datasets/Anthropic/BioMysteryBench-preview (card and file list)",
+      "https://github.com/harbor-framework/harbor (Terminus 2 source)",
+      "https://www.vals.ai/robots.txt (allows these paths)"
+    ],
+    "open_points": [
+      "Q3 is 'partly' because the limit is a page-level statement, not a field of any run or entry; if a single operator's stated method counts as 'fixed by a rule', Q3 would be yes, and the outcome would still be partly checkable because Q2 is 'some'.",
+      "The task count (90) is inferred from the scores, not stated on the page; the Anthropic post says 99 questions.",
+      "Public trajectories cover only the 5 preview tasks; nothing can be said about limits on the other 85.",
+      "The page's 'settings control' (per-row settings) was not opened; it is described as holding reasoning effort."
+    ],
+    "notable": "12 of 397 public runs ended at exactly 200 agent turns, none above: DeepSeek V4.1 Flash 3 of 3 runs on task hb024, Grok 4.7 3 of 3 on hb024, the two Muse Wonder entries 5 of 6 on hb024, Gemini 3.8 Flash 1 on hb035. 3 runs sit at 14,400.00 s (all Gemini 4 Argon) and 7 are at or above 13,000 s; none above the cap. So about 4% of the public runs reached a limit, concentrated on one task. Cause unknown beyond the coincidence with the stated limits. Source: https://www.vals.ai/_astro/public_trajectories.BGRksCut.json and the trajectory files it lists."
+  },
+  {
+    "benchmark": "SkillsBench",
+    "version": "skillsbench@1.1 (v1.1, 87 tasks), leaderboard at skillsbench.ai 'recomputed 2026-11-24', 27 agent-model configurations (24 paired, 3 with-Skills only). Tasks: benchflow-ai/skillsbench release v1.1, source commit 2773838. Run records: Hugging Face dataset benchflow/skillsbench-leaderboard at f104580 (2026-06-16).",
+    "accessed": "2026-12-18",
+    "included": true,
+    "exclusion_reason": "",
+    "q1": {
+      "answer": "yes",
+      "dimension": "time",
+      "value": "Per-task agent timeout (agent.timeout_sec in each task.md, e.g. 900 s for citation-check); the leaderboard says the applied value varies by row: '10,000 s timeout', '10,800 s timeout', '5x task timeout', and 'timeout varies (re-runs up to 604,800 s)'. In the sampled records the applied values run from 300 s to 604,800 s.",
+      "where": "documentation",
+      "evidence": "Leaderboard: 'Agent timeouts vary by submission and between re-runs; each row shows the limits behind its scored trials.' BenchFlow docs (failed-trials.md): a timeout means 'the agent ran out of time ... raise the task's agent.timeout_sec, or pass --timeout-multiplier'; idle limit 10 minutes. The paper (arXiv 2602.12670) gives no single number.",
+      "link": "https://www.skillsbench.ai/leaderboard"
+    },
+    "q2": {
+      "answer": "all",
+      "detail": "Per-trial folders (config.json, result.json, timing.json, trajectory/) are on Hugging Face for the 24 configurations in official.csv (12,518 selected trials; 21 configurations with full 261+261 coverage). The 3 newest rows (Ling 3.1 Flash on Kilo Code, HY4 and HY3 on Claude Code) have their folders in open pull requests 24, 23 and 18 of the same dataset (directory names seen, files not opened). Sample opened: 298 trials = 60 seeded-random trials from the published selection index plus one random trial from each of the 238 submission-group folders. Caveat: the index of which trials were scored (official-selected/selected_runs.jsonl) covers 3 configurations only, 1,138 of 12,518 selected trials.",
+      "link": "https://huggingface.co/datasets/benchflow/skillsbench-leaderboard/tree/f104580363a9642563593c475620196ecd36687d"
+    },
+    "q3": {
+      "answer": "partly",
+      "filled": "293 of 298 sampled",
+      "detail": "config.json timeout_sec is filled in 60 of 60 sampled scored trials and 233 of 238 group-sample trials; the 5 without it are all 'paper-v1' submissions. The leaderboard marks 6 of 27 rows 'timeout not recorded' (Gemini 3 Flash on Gemini CLI, GPT-5.2 Codex, Opus 4.6, Opus 4.5, Sonnet 4.5, Haiku 4.5 on Claude Code). The idle-timeout setting is filled in 19 of 298.",
+      "link": "https://huggingface.co/datasets/benchflow/skillsbench-leaderboard/tree/f104580363a9642563593c475620196ecd36687d/submissions/skillsbench/v1.1"
+    },
+    "q4": {
+      "answer": "yes",
+      "filled": "295 of 298 sampled",
+      "detail": "result.json timing.agent_execution (seconds) is filled in 295 of 298; timing.total 298 of 298; started_at/finished_at 298 of 298 but with no timezone in any (0 of 298), so the duration is the usable figure. Same quantity as the limit (the agent phase against the agent timeout). 290 trials have both limit and time: 0 above the limit, 4 within 5% of it; the longest agent phase in the sample is 9,070.7 s. Tokens: 178 of 298; cost: 88 of 298 (not limited dimensions).",
+      "link": "https://huggingface.co/datasets/benchflow/skillsbench-leaderboard/tree/f104580363a9642563593c475620196ecd36687d/submissions/skillsbench/v1.1"
+    },
+    "q5": {
+      "answer": "partly",
+      "filled": "7 of 298 sampled (error field); 1,138 of 1,138 in the selection index (timeout flag)",
+      "detail": "result.json has error, error_category, verifier_error_category, idle_timeout_info and partial_trajectory fields. In the sample: error filled in 7, error_category in 0, idle_timeout_info in 0. A normal ending has no explicit reason; only failures leave one. The selection index has a per-trial 'timeout' flag (false in all 1,138, because timed-out trials are replaced where a healthy re-run exists). The paper gives totals only: of 9,396 selected trials, 72 command timeouts and 5 agent timeouts.",
+      "link": "https://huggingface.co/datasets/benchflow/skillsbench-leaderboard/blob/f104580363a9642563593c475620196ecd36687d/official-selected/selected_runs.jsonl"
+    },
+    "q6": {
+      "answer": "yes",
+      "detail": "The BenchFlow harness is public: src/benchflow/rollout/_deadline.py applies the per-phase deadlines from the task's agent.timeout_sec, with --timeout-multiplier and an idle limit. The commit is the repository head on the access date; which harness version each trial ran under was not checked, and the 'paper-v1' submissions may predate it. Task limits: benchflow-ai/skillsbench tasks/<id>/task.md at 2773838.",
+      "link": "https://github.com/benchflow-ai/benchflow/blob/18cc7e8085205bb711daeb6ae7bee2b3dde8b834/src/benchflow/rollout/_deadline.py",
+      "commit": "18cc7e8085205bb711daeb6ae7bee2b3dde8b834 (harness); 27738384b1df694ea2ae466e416f476e94d8fab9 (tasks v1.1)"
+    },
+    "q7": {
+      "answer": "n/a",
+      "detail": "One agent per trial."
+    },
+    "outcome": "partly checkable",
+    "places_looked": [
+      "https://www.skillsbench.ai/leaderboard (row notes) and one task page (no timeout shown there)",
+      "https://huggingface.co/datasets/benchflow/skillsbench-leaderboard (README, official.csv/json, manifest, official-selected/, 298 sampled trial folders, pull-request list)",
+      "https://github.com/benchflow-ai/skillsbench (releases, tasks/citation-check/task.md, CONTRIBUTING)",
+      "https://github.com/benchflow-ai/benchflow (rollout/_deadline.py, docs/evaluate/failed-trials.md)",
+      "https://arxiv.org/abs/2602.12670"
+    ],
+    "open_points": [
+      "Only 298 of more than 12,518 trials were opened; counts are sample counts, not totals.",
+      "For 21 of 24 archived configurations there is no public list of which trial folders were the scored ones, so a full check would have to re-derive the selection rule ('healthy-first latest-3').",
+      "Records of the 3 newest rows sit in unmerged pull requests; their files were not opened.",
+      "Timestamps have no timezone; the duration fields carry the time evidence.",
+      "The questions assume one limit per benchmark. Here the task sets a limit and the submitter may multiply or replace it, so 'the limit' is per trial; I answered Q1 with the range."
+    ],
+    "notable": "The limit differs between entries and between re-runs of one entry. In the group sample the most common applied values are 604,800 s (7 days; 45 of 238), 900 s (45), 1,800 s (35), 600 s (34); 64 of 238 trials ran with 86,400 s or more, against 300 to 14,400 s in the sample of scored trials, and the longest agent phase among them was 9,070.7 s. So for many re-runs the limit could not bind. The selection rule replaces a timed-out trial with a later healthy one where it exists ('a timeout is counted only as a fail, and only when pass/fail outcomes are insufficient to reach the 3-trial target'), and the archive reports 12 'timeout_excluded' trials among 678 reviewed failure rows. One row (Ling 3.1 Flash on Kilo Code) reports 9 timeouts of 261 trials, 2 of which carried reward, scored 0. 6 of 27 rows say 'timeout not recorded'. No sampled run was above its recorded limit (0 of 290). Links: https://www.skillsbench.ai/leaderboard ; https://huggingface.co/datasets/benchflow/skillsbench-leaderboard/blob/f104580363a9642563593c475620196ecd36687d/README.md"
+  },
+  {
+    "benchmark": "SWE-Atlas QnA",
+    "version": "SWE Atlas v1.1, Codebase QnA lane (124 tasks): the QnA tab of the combined leaderboard at labs.scale.com/leaderboard/swe-atlas (34 entries on the Overall tab; the QnA tab's rows are loaded by script and were not read). Repository scaleapi/SWE-Atlas at b3cdddf (2026-11-07). The stand-alone v1.0 QnA leaderboard (/leaderboard/sweatlas-qna) is still online but marked deprecated and listed under Legacy.",
+    "accessed": "2026-12-18",
+    "included": true,
+    "exclusion_reason": "",
+    "q1": {
+      "answer": "yes",
+      "dimension": "time (v1.1); steps and time (v1.0 mini-swe-agent entries)",
+      "value": "v1.1: agent timeout 10,800 s per task (task.toml [agent] timeout_sec, 124 of 124 QnA tasks). v1.0: mini-swe-agent step limit 250, raised to 500 for newer models on 2026-07-28; per-instance time limit 10,800 s; cost limit 0 (none) in default_qa_config.yaml. Paper: Modal sandboxes 'with a 6 hour time limit'.",
+      "where": "code only",
+      "evidence": "For v1.1 the number is only in the task files; the README says task.toml holds 'image, resources, timeouts' and 'An agent timeout is graded on the work the agent left', with no figure. For v1.0 the step limit is documented on the legacy leaderboard page: 'We have increased mini-swe-agent step count from 250 to 500 for newer models like Muse Spark, GLM 5.2 and will continue to use that'.",
+      "link": "https://github.com/scaleapi/SWE-Atlas/tree/b3cdddf44414c0ccca50c6e89fe978bb4d844d26/data/qa ; https://labs.scale.com/leaderboard/sweatlas-qna"
+    },
+    "q2": {
+      "answer": "scores only",
+      "detail": "The leaderboard shows a score with a confidence interval per entry. No trajectories, timings or per-run results were found in the repository (tasks, configs and run.sh only), on Hugging Face (ScaleAI/SWE-Atlas-QnA holds tasks and two config files), in the paper pages, or on Harbor Hub (scale-ai/swe-atlas-qna 1.0.0: 'No leaderboard for this version', no official config).",
+      "link": "https://labs.scale.com/leaderboard/swe-atlas"
+    },
+    "q3": {
+      "answer": "no",
+      "filled": "0 of 0 (no run records published)",
+      "detail": "Run configs with 'the settings they were scored with' exist for 4 of 34 entries (Opus 5.5, Sonnet 5.5, GPT 6 Astra, GPT 6.1 Sol); they set attempts, retries and agent version but no timeout or multiplier, so the task's 10,800 s would apply. Nothing for the other 30 entries, 9 of which use mini-swe-agent, whose step limit is not in the v1.1 repository.",
+      "link": "https://github.com/scaleapi/SWE-Atlas/tree/b3cdddf44414c0ccca50c6e89fe978bb4d844d26/configs"
+    },
+    "q4": {
+      "answer": "no",
+      "filled": "0 of 0",
+      "detail": "No per-run time or step counts published.",
+      "link": "https://labs.scale.com/leaderboard/swe-atlas"
+    },
+    "q5": {
+      "answer": "no",
+      "filled": "0 of 0",
+      "detail": "The README and configs name the endings Harbor would record (AgentTimeoutError and others are 'real outcomes ... graded as they ran'), but no records are published.",
+      "link": "https://github.com/scaleapi/SWE-Atlas/blob/b3cdddf44414c0ccca50c6e89fe978bb4d844d26/README.md"
+    },
+    "q6": {
+      "answer": "partly",
+      "detail": "The time limit is applied by Harbor (public, pinned as harbor 0.24.0 or 0.25.0) reading each task.toml, launched through run.sh and a config. Public for 4 of 34 entries; the settings behind the other 30 are not, and the mini-swe-agent step-limit config (run_config/mswea/qa.yaml, step_limit 250) existed at bf58ef3 (2026-10-08) but is gone at b3cdddf.",
+      "link": "https://github.com/scaleapi/SWE-Atlas/blob/b3cdddf44414c0ccca50c6e89fe978bb4d844d26/run.sh",
+      "commit": "b3cdddf44414c0ccca50c6e89fe978bb4d844d26"
+    },
+    "q7": {
+      "answer": "n/a",
+      "detail": "One agent per task."
+    },
+    "outcome": "not checkable",
+    "places_looked": [
+      "https://labs.scale.com/leaderboard/swe-atlas (v1.1, Overall tab)",
+      "https://labs.scale.com/leaderboard/sweatlas-qna (v1.0, legacy)",
+      "https://labs.scale.com/papers/sweatlas and https://arxiv.org/abs/2605.08366",
+      "https://github.com/scaleapi/SWE-Atlas at b3cdddf (README, configs, run.sh, all 124 data/qa task.toml files) and at bf58ef3 (README, run_config/mswea/qa.yaml, one task.toml)",
+      "https://huggingface.co/datasets/ScaleAI/SWE-Atlas-QnA (file list, default_qa_config.yaml)",
+      "https://hub.harborframework.com/orgs/scale-ai/datasets/swe-atlas-qna (leaderboard and configuration tabs)"
+    ],
+    "open_points": [
+      "Which version to rate: the combined v1.1 board is current and the QnA-only v1.0 board is marked deprecated. I rated v1.1; the outcome is the same for v1.0 (limit documented there, scores only).",
+      "Under v1.0 Q1 'where' would be 'documentation' (step count on the leaderboard page); under v1.1 it is 'code only'.",
+      "The QnA tab's own rows were not read (script-loaded); the entry count is from the Overall tab.",
+      "A copy of the benchmark hosted by another organisation was not examined, as it is not the official leaderboard."
+    ],
+    "notable": "The limit changed over time and differs between entries, with no per-run evidence either way. (1) The step count for mini-swe-agent went from 250 to 500 'for newer models' on 2026-07-28, so rows on the v1.0 board were scored under different step limits; the repository's QnA config still said step_limit 250 on 2026-10-08. (2) The README at bf58ef3 shows a leaderboard-style command with '--agent-timeout-multiplier 3', which would turn 10,800 s into 32,400 s; whether any scored run used it is unknown. (3) Top models use native scaffolds (Claude Code, Codex and others) whose step limits are not stated. (4) The paper states a 6-hour sandbox limit beside the 3-hour agent timeout. How many runs reached a limit is not published. Links: https://labs.scale.com/leaderboard/sweatlas-qna ; https://github.com/scaleapi/SWE-Atlas/blob/bf58ef3138/README.md"
+  },
+  {
+    "benchmark": "Coworker Bench (CoworkerBench)",
+    "version": "v1.0.0: Harbor Hub dataset mercor/coworker-bench 1.0.0, revision 1, published 2026-12-07, 100 tasks; leaderboard 'main', 21 entries, updated 2026-12-07. Repository Mercor-Intelligence/coworker-bench release v1.0.0 at fbde3cf. The paper (arXiv 2611.36650) reports a 2026-11-21 snapshot with 26 rows.",
+    "accessed": "2026-12-18",
+    "included": true,
+    "exclusion_reason": "",
+    "q1": {
+      "answer": "yes",
+      "dimension": "time and steps (model turns)",
+      "value": "Two hours of wall-clock time for the agent per run (7,200 s loop limit in the v1.0.0 packages; Harbor's agent limit 7,500 s); 200 turns per run. Each model call is limited to 5 minutes (300 s).",
+      "where": "documentation",
+      "evidence": "Paper: 'Each run has a limit of two hours of wall-clock time for the agent. A run that reaches the time limit is graded as it stands: 21 of the 5,947 runs, 18 of them failed.' and 'the 200 turns a run may take ... (six final runs reached that limit)'. README: '--timeout 7200 sets the reference loop limit to 7,200 seconds. Harbor's agent limit is separate: the included benchmark packages set it to 7,500 seconds.' One task.toml opened: [agent] timeout_sec = 7500, CB_LOOP_TIMEOUT_SEC = 7200, CB_MAX_STEPS = 200.",
+      "link": "https://arxiv.org/html/2611.36650 ; https://github.com/Mercor-Intelligence/coworker-bench/blob/fbde3cf63f814b1bbf6347be8a7f10178af9f26c/README.md"
+    },
+    "q2": {
+      "answer": "some",
+      "detail": "The benchmark's site publishes 100 replays, 'One full run of each task', all of one entry (Hy4 high): 1 of 21 entries, 100 of its 300 runs, out of at least 4,482 runs the Hub leaderboard lists. Each replay has model, effort, minutes, verdict, score, checks and the event list. Task pages give means per task and configuration (pass@1, passed n of 3, mean cost, mean time), not runs. The Hub leaderboard shows a Runs count for 15 of 21 entries; entry pages and trial records were not opened (robots.txt disallows entry pages; trial pages are off limits and behind sign-in).",
+      "link": "https://coworkerbench.mercor.com/traces/"
+    },
+    "q3": {
+      "answer": "partly",
+      "filled": "0 of 100 public replays",
+      "detail": "No limit field in the replay table or in the 6 replay records opened (keys: checks, effort, end, events, id, minutes, model, score, start, task, verdict). The limit is known from the paper (two hours for each run, with exceptions named per configuration) and from the task package (one of 100 opened). The Hub dataset has 'No official config for this version'.",
+      "link": "https://coworkerbench.mercor.com/traces/ ; https://hub.harborframework.com/orgs/mercor/datasets/coworker-bench"
+    },
+    "q4": {
+      "answer": "partly",
+      "filled": "time 100 of 100 public replays; turns 0 of 100",
+      "detail": "Time: duration in whole minutes, 100 of 100 (max 59). It is not stated that this is the same clock as the limit, though the paper gives the agent's part of a counted run as median 15 minutes, which fits. Steps: a step count is shown for 100 of 100 but it is not model turns: 13 of 100 exceed 200 (max 299), so it counts tool calls or events. Tokens and cost per run: none (mean cost per task and configuration only; cost covers the agent, not the simulated coworkers or the judge).",
+      "link": "https://coworkerbench.mercor.com/traces/"
+    },
+    "q5": {
+      "answer": "no",
+      "filled": "0 of 100 public replays",
+      "detail": "The code defines run endings (stopped, step_cap, timeout, outage, error, crash) and writes them to grade.json, which is not published on the site. The paper gives totals only: 21 of 5,947 runs reached the time limit, six reached 200 turns.",
+      "link": "https://github.com/Mercor-Intelligence/coworker-bench/blob/fbde3cf63f814b1bbf6347be8a7f10178af9f26c/src/coworker_bench/agent/loop_agent/main.py"
+    },
+    "q6": {
+      "answer": "partly",
+      "detail": "The reference loop that applies both limits is public (src/coworker_bench/agent/loop_agent/main.py: asyncio.timeout on the run, a loop over max_steps; src/coworker_bench/harbor/agent.py). The paper's runs were made on an internal evaluation platform, not on Harbor, and its settings (including the first one-hour runs) are not public. Defaults differ by entry point: packaged 7,200 s / 200 steps, fallback 3,600 s, bare loop 10,800 s / 100 steps.",
+      "link": "https://github.com/Mercor-Intelligence/coworker-bench/tree/fbde3cf63f814b1bbf6347be8a7f10178af9f26c/src/coworker_bench/agent/loop_agent",
+      "commit": "fbde3cf63f814b1bbf6347be8a7f10178af9f26c"
+    },
+    "q7": {
+      "answer": "n/a",
+      "detail": "One agent under test. The coworkers are simulated by another model; their cost and the judge's are left out of $/run and are not recorded per run."
+    },
+    "outcome": "partly checkable",
+    "places_looked": [
+      "https://hub.harborframework.com/orgs/mercor/datasets/coworker-bench (leaderboard, readme, tasks, versions, config tabs; not entry, jobs or trials pages)",
+      "https://coworkerbench.mercor.com/ (leaderboard, results, tasks, traces; 6 replay records; no robots.txt)",
+      "https://arxiv.org/html/2611.36650",
+      "https://github.com/Mercor-Intelligence/coworker-bench at fbde3cf (README, loop_agent, harbor agent, one task package)",
+      "https://huggingface.co/datasets/mercor/coworker-bench (tasks only)",
+      "https://www.mercor.com/apex/coworker-bench-leaderboard/ (refused: HTTP 403; not retried)"
+    ],
+    "open_points": [
+      "Needs sign-in (whether a free Harbor Hub account is enough is not known): on leaderboard 'main' of mercor/coworker-bench, 21 entries, 15 show a Runs count (twelve with 300, plus 299, 292 and 291; 4,482 in all) and 6 show '-' (Fable 5.1, GPT-5.6 Sol, GPT-5.5, Opus 4.8, Kimi K3, GLM-5.3). A signed-in person should open an entry and check whether its trials are listed, and whether each trial shows the agent timeout and step cap in its config, start and finish times, and an exception or ending field. If they do, Q2 to Q5 rise and the outcome could become checkable.",
+      "The outcome rests on reading the paper's and README's two-hour limit as the limit of the 100 public Hy4 replays. If a limit must be recorded with the run or entry, the outcome is 'could not determine' (records listed on the Hub but unopened) or 'not checkable' from the site alone.",
+      "It is not established that the 100 public replays are among the runs counted on the Hub leaderboard, or that the Hub entries were run on Harbor rather than on the paper's platform."
+    ],
+    "notable": "The limit differed between entries and over time. Paper appendix: 'Opus 5.5 max and both Astra 6 configurations first ran with a one-hour limit; every task on which one of their runs hit that limit without passing was rerun with two hours', so a run that passed at one hour was kept and one that failed was given a second, longer attempt. One Fable 5.2 max task was rerun with model calls allowed 30 minutes instead of 5, and Hy4 and MiMo-V2.6-Pro ran with the 30-minute model-call limit throughout. Totals in the paper: 21 of 5,947 runs reached the time limit (18 failed) and six reached 200 turns. In the 100 public Hy4 replays the longest run is 59 minutes, so none is near two hours; 13 show more than 200 'steps' (max 299), cause unknown, most likely a different unit than turns. Link: https://arxiv.org/html/2611.36650"
+  },
+  {
+    "benchmark": "LabOpsBench",
+    "version": "Results site valenlabs.com/labopsbench: dataset version 3.3.0 ('valenlabs/workcell-benchmark-v3'), updated 2026-12-03, 28 tasks, 9 entries x 84 attempts. Harbor Hub dataset valenlabs/labopsbench 1.0.0, revision 1, published 2026-12-03, holds 4 sample tasks (a1, b9, c1, c7); 24 are held out. Hub leaderboard: 9 entries, updated 2026-12-03.",
+    "accessed": "2026-12-18",
+    "included": true,
+    "exclusion_reason": "",
+    "q1": {
+      "answer": "yes",
+      "dimension": "time",
+      "value": "6 hours (360 minutes; 21,600,000 ms) of wall-clock time per attempt; the cell freezes control 10 minutes before that.",
+      "where": "documentation",
+      "evidence": "Method page: 'The wall clock is the agent's real working time, capped at 6 hours per attempt.' Task instruction on the Hub task page for a1: 'You have 6 hours (21600000 ms) of wall-clock time. The cell freezes control 10 minutes (600000 ms) before that limit'. Site data: agentTimeLimitHours: 6.",
+      "link": "https://valenlabs.com/labopsbench/method"
+    },
+    "q2": {
+      "answer": "all",
+      "detail": "The site's data file lists every attempt of every entry: 756 = 9 entries x 28 tasks x 3, each with task, attempt, score, status, note, cost, minutes and output tokens. Full trace files exist for the 4 sample tasks only: 107 of 108 opened (one returns 404).",
+      "link": "https://valenlabs.com/labopsbench/data/data.js"
+    },
+    "q3": {
+      "answer": "partly",
+      "filled": "0 of 756 in the run records; limit shown on the task page for 4 of 28 tasks (108 of 756 attempts)",
+      "detail": "No limit field in an attempt row or in a trace record (0 of 107). The limit is a site-wide constant and is in the task instruction of the 4 public tasks. By the site's own account only 140 of 756 attempts were played on the current tasks; 553 come from an earlier run on older task builds and 51 more were replayed, and the limit those earlier runs had is not recorded. Harness version is empty for all 9 entries. The Hub dataset has no official config.",
+      "link": "https://valenlabs.com/labopsbench/data/data.js ; https://hub.harborframework.com/orgs/valenlabs/tasks/workcell-a1-523e12cf/5"
+    },
+    "q4": {
+      "answer": "yes",
+      "filled": "756 of 756",
+      "detail": "Minutes of agent working time per attempt, 756 of 756 (max 352.5; none at or above 360). Described as the same quantity as the limit ('used 27 of its 360 minutes of wall time'). Start and end timestamps are empty. Cost: 737 of 756; output tokens: 752 of 756. In the 107 traces: agent minutes 107, wall end 106, step count 106.",
+      "link": "https://valenlabs.com/labopsbench/data/data.js"
+    },
+    "q5": {
+      "answer": "partly",
+      "filled": "status 756 of 756 (scored 743, blocked 13); end cause 23 of 107 traces",
+      "detail": "Each attempt has a status that separates scored attempts from provider blocks, not a reason the agent stopped. Traces carry an end cause for the simulated shift in 23 of 107 (agent_done 15, timer_zero 7, truncated 1); none names the 6-hour wall clock.",
+      "link": "https://valenlabs.com/labopsbench/data/data.js"
+    },
+    "q6": {
+      "answer": "partly",
+      "detail": "No public repository was found (the GitHub account valenlabs has no public repositories). The 4 sample task packages are on Harbor Hub; their files were not opened (robots.txt disallows the files pages and the harbor tool is not allowed), so whether they carry the timeout is unconfirmed. Nothing for the 24 held-out tasks or the earlier builds.",
+      "link": "https://hub.harborframework.com/orgs/valenlabs/datasets/labopsbench",
+      "commit": ""
+    },
+    "q7": {
+      "answer": "n/a",
+      "detail": "One agent per attempt."
+    },
+    "outcome": "partly checkable",
+    "places_looked": [
+      "https://hub.harborframework.com/orgs/valenlabs/datasets/labopsbench (leaderboard, readme, tasks, versions, config tabs) and the a1 task page",
+      "https://valenlabs.com/labopsbench and /labopsbench/method (no robots.txt)",
+      "https://valenlabs.com/labopsbench/data/data.js (all 756 attempts)",
+      "https://valenlabs.com/labopsbench/traces/ (107 of 108 trace files for the 4 sample tasks)",
+      "GitHub search and the valenlabs account (no public repository)"
+    ],
+    "open_points": [
+      "Q3 is the deciding answer. Read strictly (the limit is not in any run record, 604 of 756 attempts were played on earlier builds whose limit is unrecorded, and only 4 of 28 task pages are public) it is 'partly' and the outcome is partly checkable. Read loosely (one stated limit for every attempt, shown on the task page) it is 'yes' and the outcome is checkable.",
+      "Needs sign-in to go further on the Hub: leaderboard of valenlabs/labopsbench, 9 entries, each listing 84 attempts and linking to the vendor's site for 'Runs and traces'. A signed-in person should check whether any entry links Hub trials at all; the public page suggests not.",
+      "The site says '12 are refusals or provider blocks' while the data has 13 attempts with status blocked.",
+      "Three of nine entries lack cost or tokens for some attempts (cost filled 69, 82 and 82 of 84)."
+    ],
+    "notable": "No attempt is recorded at or above the 360-minute limit; the longest is 352.5 minutes (DeepSeek, task b10, attempt 2, score 0), the only one of 756 at or above 350 minutes, the point at which the task text says the cell freezes control; cause unknown. The limit's history is not recorded: 553 of 756 scored attempts come 'from an earlier run on older task builds and were rescored', so the scores mix runs made under builds whose limits cannot be confirmed. Link: https://valenlabs.com/labopsbench/data/data.js"
+  },
+  {
+    "benchmark": "ExtractBench Pro",
+    "version": "Harbor Hub dataset llamaindex/extractbench-pro 2.0.2, revision 4, published 2026-11-02, 100 tasks; leaderboard 19 entries, updated 2026-12-15, copied from leaderboard-pro.csv in run-llama/ExtractBench (repository head d5eaf93 on 2026-12-18, where the CSV has 21 systems).",
+    "accessed": "2026-12-18",
+    "included": true,
+    "exclusion_reason": "",
+    "q1": {
+      "answer": "yes",
+      "dimension": "time",
+      "value": "30 minutes (1,800 s) per document for the default score; a three-hour (10,800 s) execution limit behind the 'no time limit' columns.",
+      "where": "documentation",
+      "evidence": "docs/extractbench-pro.md: scoring windows @30m ('30-minute limit') and @3h ('No time limit'; 'The three-hour window matches the execution deadline'); 'Failed extractions and outputs that arrive after the cutoff score zero'; 'Inference runs use a three-hour execution limit per document.' docs/harbor.md: 'Both original ExtractBench and Pro allow 1,800 seconds per document for the agent.' A sampled task.toml: [agent] timeout_sec = 1800.",
+      "link": "https://github.com/run-llama/ExtractBench/blob/d5eaf93994329f52fa3ec9a1a1f72a64bb845c34/docs/extractbench-pro.md"
+    },
+    "q2": {
+      "answer": "scores only",
+      "detail": "The Hub leaderboard and the CSV hold aggregates per system (and per document type in the CSV, 147 rows): perfect documents, value F1, grounding, cost per page, mean latency per document. No per-document or per-run outputs in the repository, on Hugging Face (llamaindex/ExtractBenchPro holds tasks only) or on extractbench.ai/pro. The Hub leaderboard has no Runs column.",
+      "link": "https://hub.harborframework.com/orgs/llamaindex/datasets/extractbench-pro"
+    },
+    "q3": {
+      "answer": "no",
+      "filled": "0 of 0 (no run records published)",
+      "detail": "The limit is described once for the leaderboard ('the default run uses the time limit shown on extractbench.ai/pro'); no entry or run carries it. The Hub dataset has no official config. The code would record it (failure_metadata writes execution_timeout_s and latency_ms), but those outputs are not published.",
+      "link": "https://hub.harborframework.com/orgs/llamaindex/datasets/extractbench-pro"
+    },
+    "q4": {
+      "answer": "no",
+      "filled": "0 of 0 runs; a mean per entry for 15 of 21 systems",
+      "detail": "Only a mean latency in seconds per document for each system (Latency_S_Per_Doc, filled for 15 of 21 systems, 123 of 147 CSV rows). A mean is not a per-run record.",
+      "link": "https://github.com/run-llama/ExtractBench/blob/d5eaf93994329f52fa3ec9a1a1f72a64bb845c34/leaderboard-pro.csv"
+    },
+    "q5": {
+      "answer": "no",
+      "filled": "0 of 0",
+      "detail": "Not published. The share of documents lost to the cutoff can be read only as the gap between the two score columns.",
+      "link": "https://hub.harborframework.com/orgs/llamaindex/datasets/extractbench-pro"
+    },
+    "q6": {
+      "answer": "yes",
+      "detail": "src/extract_bench/inference/limits.py (EXTRACT_HARD_TIMEOUT_S = 3 * 60 * 60, ExecutionBudget), src/extract_bench/evaluation/scoring_windows.py (the 30-minute and 3-hour windows), harbor/export.py (agent timeout 1,800 s in exported tasks).",
+      "link": "https://github.com/run-llama/ExtractBench/tree/d5eaf93994329f52fa3ec9a1a1f72a64bb845c34/src/extract_bench",
+      "commit": "d5eaf93994329f52fa3ec9a1a1f72a64bb845c34"
+    },
+    "q7": {
+      "answer": "n/a",
+      "detail": "One system per document."
+    },
+    "outcome": "not checkable",
+    "places_looked": [
+      "https://hub.harborframework.com/orgs/llamaindex/datasets/extractbench-pro (leaderboard, readme, tasks, versions, config tabs; not entry, jobs or trials pages)",
+      "https://github.com/run-llama/ExtractBench at d5eaf93 (docs, leaderboard-pro.csv, src, harbor export; file tree searched for results or outputs)",
+      "https://huggingface.co/datasets/llamaindex/ExtractBenchPro (file list, one task.toml)",
+      "https://www.extractbench.ai/pro/ (robots.txt allows; aggregate data only)"
+    ],
+    "open_points": [
+      "Inclusion is borderline: 9 of 19 entries are coding agents that work in a container over several steps; the other 10 are extraction APIs or pipelines called once per document. I included it on the strength of the 9.",
+      "Needs sign-in to rule out Hub records: leaderboard of llamaindex/extractbench-pro, 19 entries, no Runs column and no trial counts shown. A signed-in person should check whether any entry links jobs or trials; the note says the rows were copied from a CSV, which suggests none do.",
+      "Several Hub values differ from the CSV at the repository head (for example one system shows 42 perfect / 80.16 F1 on the Hub and 66 / 92.63 in the CSV), so the CSV changed after the Hub copy of 2026-12-15.",
+      "The two limits apply to two phases: 30 minutes is a scoring cutoff applied afterwards to recorded latency, and three hours is the execution deadline. The questions treat a limit as one thing."
+    ],
+    "notable": "The leaderboard itself shows what the limit costs, because it reports scores with and without the 30-minute cutoff. From the CSV at d5eaf93 (perfect documents, then value F1): Claude Code with Opus 5.5 51 to 60 and 74.87 to 91.49; Pi with Hy4 23 to 42 and 27.56 to 68.05; CodeBuddy 3 to 6 and 7.75 to 49.41; Gemini CLI with Argon 30 to 46 and 42.98 to 67.08, with a mean latency of 1,777 s against the 1,800 s limit; Gemini CLI with Hydrogen 42 to 46 and 63.88 to 80.35. So for several agent entries a large share of documents finished after the limit and scored zero; which documents, and by how much, is not published. Link: https://github.com/run-llama/ExtractBench/blob/d5eaf93994329f52fa3ec9a1a1f72a64bb845c34/leaderboard-pro.csv"
+  }
+]

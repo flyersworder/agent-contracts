@@ -1,0 +1,13 @@
+archive,step_limit,runs,success,max_turns_reached,runs_at_limit,runs_over_limit,runs_with_start_and_end
+MuseSparkV1.1_1-3.tar.gz,100,323,318,5,5,0,323
+MuseSparkV1.2_1-3.tar.gz,100,320,296,24,25,0,320
+aws_anthropic_bedrock-claude-opus-4-8_1_2_3_anonymized.tar.gz,100,313,313,0,0,0,313
+aws_anthropic_bedrock-claude-sonnet-5_7-9.tar.gz,100,320,318,2,2,0,320
+azure_openai_gpt-5.5_7-9.tar.gz,100,324,322,2,2,0,324
+deepseek-v4-flash_1-3.tar.gz,100,324,314,10,10,0,324
+deepseek-v4-pro_7-9.tar.gz,100,324,321,3,3,0,324
+gcp_google_gemini-3.1-pro-preview_7-9.tar.gz,100,324,320,4,4,0,324
+gcp_google_gemini-3.5-flash_7-9.tar.gz,100,324,308,16,17,0,324
+glm-5.2_7-9.tar.gz,100,323,319,4,4,0,323
+kimi-k2.7-code_7-9.tar.gz,100,324,320,4,1,0,324
+kimi-k3_1_7_8.tar.gz,100,324,321,3,3,0,324

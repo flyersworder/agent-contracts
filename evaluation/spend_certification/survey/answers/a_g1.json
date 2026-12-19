@@ -1,0 +1,601 @@
+[
+ {
+  "benchmark": "Terminal-Bench",
+  "version": "4.1",
+  "included": true,
+  "exclusion_reason": "",
+  "q1": {
+   "answer": "yes",
+   "dimension": "time (agent phase, wall clock)",
+   "value": "28,800 s (8 h) for every task",
+   "where": "documentation",
+   "evidence": "Announcement: 'All tasks in TB 4.0 are now set to a flat agent timeout of 8 hours'. Task pages state 'You have 28800 seconds'. task.toml at tag v4.1.0: 66 of 66 tasks have 28800. No limit on tokens, cost or steps found.",
+   "link": "https://www.tbench.ai/news/terminal-bench-4-0",
+   "accessed": "2026-12-17"
+  },
+  "q2": {
+   "answer": "all",
+   "detail": "Each task's public leaderboard page embeds one row per trial (trial id, job id, status, reward, duration, cost), no sign-in. All 66 task pages read: 24,057 trials for 73 entries; the board lists 73 x 330 = 24,090 (the other 33 were not on the latest task pages, cause unknown). Full trial records (start and end time, exception, trajectory) are on job and trial pages, which robots.txt disallows and which need sign-in; not opened.",
+   "link": "https://hub.harborframework.com/orgs/terminal-bench/tasks/music-harmony/latest/leaderboard",
+   "accessed": "2026-12-17"
+  },
+  "q3": {
+   "answer": "yes",
+   "filled": "24,057 of 24,057 (by rule, not by a field in the record)",
+   "detail": "Fixed by a submission rule that CI checks: timeout_multiplier must be unset or 1.0, no agent timeout override, task digests must match. Also stated on the task page. The rule was read in the code; its effect on individual trials was not verified.",
+   "link": "https://github.com/harbor-framework/terminal-bench/blob/71788847648a05b97493c29a954574376b6a968c/leaderboard/SUBMIT.md",
+   "accessed": "2026-12-17",
+   "commit": "71788847648a05b97493c29a954574376b6a968c"
+  },
+  "q4": {
+   "answer": "partly",
+   "filled": "5,280 of 24,057 with a plausible agent-run time; 24,052 with any duration",
+   "detail": "A duration is filled for 24,052 of 24,057 trials, but for 57 of 73 entries (18,777 trials) the entry's mean duration is 113 to 204 s. 4.1 was made by regrading 4.0 runs, and these look like the time of the regrade, not of the agent run (inferred from the short times and the documented 'nop' regrade jobs). Only 16 entries (5,280 trials) show agent-run times. The duration is the whole trial, the limit is the agent phase. Original 4.0 trials are public on older task revisions: 51 of the 57 entries were matched by name on one 4.0 task page, under different trial ids.",
+   "link": "https://hub.harborframework.com/orgs/terminal-bench/tasks/music-harmony/latest/leaderboard",
+   "accessed": "2026-12-17"
+  },
+  "q5": {
+   "answer": "no",
+   "filled": "0 of 24,057",
+   "detail": "Public rows hold only status (24,047 completed, 10 failed). Error totals per entry appear in pull-request comments, which count as no. The per-trial exception is probably behind sign-in.",
+   "link": "https://github.com/harbor-framework/terminal-bench/pull/3009",
+   "accessed": "2026-12-17"
+  },
+  "q6": {
+   "answer": "yes",
+   "detail": "Harbor applies the timeout; the leaderboard checks are in the benchmark repository.",
+   "link": "https://github.com/harbor-framework/harbor",
+   "accessed": "2026-12-17",
+   "commit": "71788847648a05b97493c29a954574376b6a968c (benchmark repository; Harbor itself not pinned)"
+  },
+  "q7": {
+   "answer": "no",
+   "detail": "One cost and one duration per trial. The top entry, Copilot Fusion, is marked as a router over models; no split found on public pages."
+  },
+  "outcome": "partly checkable",
+  "places_looked": [
+   "tbench.ai news posts",
+   "Harbor Hub 4-1-0 leaderboard",
+   "all 66 latest task leaderboard pages",
+   "6 further task pages on older revisions (4.0 board) plus music-harmony",
+   "terminal-bench repository at HEAD and v4.1.0 (leaderboard/SUBMIT.md, static_analysis.py, submissions/)"
+  ],
+  "open_points": [
+   "The outcome turns on Q4. If the original 4.0 trials count as the record for 4.1, or if the signed-in trial record shows the original agent time, it becomes checkable.",
+   "Needs sign-in (a free account seems enough): open one regraded trial and one live trial; check agent start and end, exception type, and any pointer to the source trial.",
+   "The board's rows were read through the Hub's leaderboard-read web function (api.harborframework.com), not only through pages. It is not mentioned in the repository; that host has no robots.txt (404)."
+  ],
+  "notable": "In the 16 entries with agent-run times, 63 of 5,280 trials are at or above 28,800 s, 27 above 29,400 s and 3 more than an hour above; the longest is 46,861 s (Gemini 4 Neon, fp8-rmsnorm-gemm). These are whole-trial times, so setup and verification may explain part; cause unknown. Cost is filled for 21,212 of 24,057 trials."
+ },
+ {
+  "benchmark": "Terminal-Bench-Science",
+  "version": "0.1",
+  "included": true,
+  "exclusion_reason": "",
+  "q1": {
+   "answer": "yes",
+   "dimension": "time (agent phase, wall clock)",
+   "value": "28,800 s (8 h) for every task",
+   "where": "documentation",
+   "evidence": "Task page instruction: 'You have 28800 seconds to complete this task' (one page read). task.toml at tag v0.1.0: 70 of 70 tasks have 28800. The current CONTRIBUTING.md says '8h, required'; the v0.1.0 copy still showed 1800 in its template. Not stated in the announcement.",
+   "link": "https://hub.harborframework.com/orgs/terminal-bench-science/tasks/3x2pt-inference",
+   "accessed": "2026-12-17"
+  },
+  "q2": {
+   "answer": "some",
+   "detail": "13 of 18 leaderboard entries have trials: 2,251 found on the 70 latest task pages (18 x 210 = 3,780 would be complete; the 13 linked entries claim 210 each, 2,730). Five entries have a score and no linked trials (n_trials = 0): Fable 5.1, DeepSeek V4.1 Flash, DeepSeek V4 Pro, Gemini 3.8 Flash, Gemini 3.7 Flash.",
+   "link": "https://hub.harborframework.com/orgs/terminal-bench-science/tasks/3x2pt-inference/latest/leaderboard",
+   "accessed": "2026-12-17"
+  },
+  "q3": {
+   "answer": "yes",
+   "filled": "70 of 70 tasks",
+   "detail": "On the task's page and in task.toml. No checked submission rule was found, and the public trial row has no limit field.",
+   "link": "https://hub.harborframework.com/orgs/terminal-bench-science/tasks/3x2pt-inference",
+   "accessed": "2026-12-17",
+   "commit": "67f9587431b283d9e32c39faaaee11c68cc1842b"
+  },
+  "q4": {
+   "answer": "yes",
+   "filled": "2,251 of 2,251 published trials",
+   "detail": "Duration filled for every published trial. It is the whole trial, not the agent phase.",
+   "link": "https://hub.harborframework.com/orgs/terminal-bench-science/tasks/3x2pt-inference/latest/leaderboard",
+   "accessed": "2026-12-17"
+  },
+  "q5": {
+   "answer": "no",
+   "filled": "0 of 2,251",
+   "detail": "Only status, 'completed' for all 2,251. Exceptions may be in the signed-in trial record.",
+   "link": "https://hub.harborframework.com/orgs/terminal-bench-science/tasks/3x2pt-inference/latest/leaderboard",
+   "accessed": "2026-12-17"
+  },
+  "q6": {
+   "answer": "yes",
+   "detail": "Harbor applies the timeout from task.toml.",
+   "link": "https://github.com/harbor-framework/harbor",
+   "accessed": "2026-12-17",
+   "commit": "67f9587431b283d9e32c39faaaee11c68cc1842b (benchmark repository; Harbor itself not pinned)"
+  },
+  "q7": {
+   "answer": "no",
+   "detail": "One cost and one duration per trial; Copilot Fusion and coding-agent products are among the entries."
+  },
+  "outcome": "partly checkable",
+  "places_looked": [
+   "tbench.ai announcement",
+   "terminal-bench-science.ai",
+   "Harbor Hub v0-1-eval leaderboard",
+   "all 70 latest task leaderboard pages",
+   "repository at HEAD and v0.1.0"
+  ],
+  "open_points": [
+   "479 trials of the 13 linked entries were not on the latest task pages; they may sit on older task revisions (not checked).",
+   "Needs sign-in (free account seems enough): exception type and agent-phase times in a trial record.",
+   "Leaderboard rows were read through the Hub's leaderboard-read web function."
+  ],
+  "notable": "71 of 2,251 trials are at or above 28,800 s, 7 more than 10 minutes above, none more than an hour (maximum 31,317 s). By entry: Kimi K3 26 of 165, GPT-5.6 Luna 13 of 168, Grok 4.7 13 of 192. Whole-trial time, so most may be timeouts plus setup and grading; cause not recorded."
+ },
+ {
+  "benchmark": "DeepSWE (Datacurve)",
+  "version": "1.1",
+  "included": true,
+  "exclusion_reason": "",
+  "q1": {
+   "answer": "yes",
+   "dimension": "time (agent phase, wall clock)",
+   "value": "9,000 s in the paper; 5,400 s in task.toml until 2026-08-26, 10,800 s since",
+   "where": "documentation",
+   "evidence": "Paper: 'The only limit on a rollout is a generous wall-clock timeout of 9,000 seconds (2.5 hours)'. The repository's task files never matched this in the commits read. Issue 81 asks about it and is unanswered.",
+   "link": "https://arxiv.org/abs/2607.07946",
+   "accessed": "2026-12-17"
+  },
+  "q2": {
+   "answer": "all",
+   "detail": "trials.json: 31,617 runs, 70 configurations, each with times and usage. Trajectories are listed for 29,356; missing for all 2,260 gpt-6-astra runs and 1 other.",
+   "link": "https://deepswe.datacurve.ai/artifacts/v1.1/trials.json",
+   "accessed": "2026-12-17"
+  },
+  "q3": {
+   "answer": "partly",
+   "filled": "116 of 31,617",
+   "detail": "No limit field. The applied limit appears only in the timeout message of runs that timed out: 68 at 5,400 s, 47 at 10,800 s, 1 at 16,200 s. In a random sample of 20 trajectories, the 19 that opened had step, cost and time limits of 0 in the agent config. The paper and task files do not match the applied values.",
+   "link": "https://deepswe.datacurve.ai/artifacts/v1.1/trials.json",
+   "accessed": "2026-12-17"
+  },
+  "q4": {
+   "answer": "yes",
+   "filled": "31,617 of 31,617",
+   "detail": "Agent duration, trial duration, start and end time (UTC). Agent duration is the same quantity as the limit.",
+   "link": "https://deepswe.datacurve.ai/artifacts/v1.1/trials.json",
+   "accessed": "2026-12-17"
+  },
+  "q5": {
+   "answer": "yes",
+   "filled": "272 of 31,617 explicit; the rest blank",
+   "detail": "Error category is set for the 272 runs that ended in an error (116 agent timeouts); blank for the other 31,345, read here as normal completion. That reading is an assumption.",
+   "link": "https://deepswe.datacurve.ai/artifacts/v1.1/trials.json",
+   "accessed": "2026-12-17"
+  },
+  "q6": {
+   "answer": "yes",
+   "detail": "Pier (the runner) and mini-swe-agent are public; task files hold the timeout.",
+   "link": "https://github.com/datacurve-ai/pier",
+   "accessed": "2026-12-17",
+   "commit": "pier b26211ed2bbee6d145f6b8c5b80e39f18b296f08; deep-swe 0b9fabbb63b9104d678fe965e1632f2dd9eaa2ea"
+  },
+  "q7": {
+   "answer": "n/a",
+   "detail": "Every entry uses mini-swe-agent, a single agent."
+  },
+  "outcome": "partly checkable",
+  "places_looked": [
+   "deepswe.datacurve.ai and its v1.1 data",
+   "paper arXiv 2607.07946",
+   "deep-swe and pier repositories, issue 81",
+   "20 random trajectories (seed 1)",
+   "Hugging Face datacurve/deep-swe-leaderboard (listing only; older version)"
+  ],
+  "open_points": [
+   "The Hugging Face set for the first version needs a free sign-in and has config and result files; it may show the applied limit for those runs.",
+   "robots.txt allows general agents but names and disallows ClaudeBot and some other AI crawlers. The home page was fetched before robots.txt was read, and a few pages and data files after it, under the general rule. A person should decide if that is acceptable."
+  ],
+  "notable": "The applied limit differs between entries: timeouts at 5,400 s for e.g. glm-5-2 max (34) and gemini-3-6-flash (12); at 10,800 s for claude-sonnet-5 max (19), kimi-k3 max (10), claude-opus-4-8 max (6); at 16,200 s for one gemini-3-7-flash run. Runs above 5,410 s: kimi-k3 max 114, claude-sonnet-5 max 108, claude-opus-4-8 max 75. So entries compared on one board ran under different limits; whether later reruns explain it is unknown. 112 of 116 timed-out runs are scored as failures."
+ },
+ {
+  "benchmark": "SWE-Marathon",
+  "version": "1.1 (archived board; the site's current version is 1.2, see open points)",
+  "included": true,
+  "exclusion_reason": "",
+  "q1": {
+   "answer": "yes",
+   "dimension": "time (wall clock)",
+   "value": "4 to 10 h, set per task",
+   "where": "documentation",
+   "evidence": "Shown on each task's page and in task.toml (tag v1.1-official). The changelog lists seven tasks whose limit was raised from v1.0 to v1.1.",
+   "link": "https://github.com/abundant-ai/swe-marathon/blob/main/CHANGELOG.md",
+   "accessed": "2026-12-17"
+  },
+  "q2": {
+   "answer": "all",
+   "detail": "9,730 trials for 61 configurations, embedded in the site's script bundle and shown on its pages: duration, start time, status, tokens, steps. Trajectory link for 7,313.",
+   "link": "https://www.swe-marathon.org/",
+   "accessed": "2026-12-17"
+  },
+  "q3": {
+   "answer": "yes",
+   "filled": "20 of 20 tasks",
+   "detail": "On the task's page and in task.toml at the release tag. No limit field in the run record.",
+   "link": "https://github.com/abundant-ai/swe-marathon/tree/7bce7b29e1f2413633eb5ed6eb10dc2efb036712",
+   "accessed": "2026-12-17",
+   "commit": "7bce7b29e1f2413633eb5ed6eb10dc2efb036712"
+  },
+  "q4": {
+   "answer": "yes",
+   "filled": "9,730 of 9,730",
+   "detail": "Duration and start time (UTC) for every trial. Whether the duration covers the agent phase or the whole trial is not stated.",
+   "link": "https://www.swe-marathon.org/",
+   "accessed": "2026-12-17"
+  },
+  "q5": {
+   "answer": "no",
+   "filled": "0 of 9,730 with a reason",
+   "detail": "Status is only success (9,542) or error (188), with no reason. v1.0 records did name AgentTimeoutError.",
+   "link": "https://www.swe-marathon.org/",
+   "accessed": "2026-12-17"
+  },
+  "q6": {
+   "answer": "yes",
+   "detail": "Run script in the repository, using Harbor 0.20.0.",
+   "link": "https://github.com/abundant-ai/swe-marathon",
+   "accessed": "2026-12-17",
+   "commit": "a619189a8390311c5f5e0c6821d91c5c98c40c8c"
+  },
+  "q7": {
+   "answer": "no",
+   "detail": "Totals per run only; entries use coding-agent products that can start subagents."
+  },
+  "outcome": "checkable",
+  "places_looked": [
+   "swe-marathon.org pages and script bundle",
+   "repository at HEAD and v1.1-official",
+   "CHANGELOG",
+   "2 trajectory files"
+  ],
+  "open_points": [
+   "v1.2, the current board, would be partly checkable: 15 of 17 rows have records (1,800 trials, all with duration, start and status); MiniMax M4 and Ernie 5.5 Flash do not. A person should choose which version to report.",
+   "Full logs are called public but credentials must be requested by email, so they were treated as needing approval.",
+   "The GLM-5.3 runs in v1.1 were conducted by Z.ai; whether the same limits applied is not stated."
+  ],
+  "notable": "Runs recorded above the limit. v1.1: 121 of 9,730 by at least 1 minute (71 up to 10 min, 32 up to 30 min, 18 more); largest +635 min on a 600 min limit (kubernetes-rust-rewrite, claude-sonnet-5-5 max, rewarded); 17 of the 121 were rewarded; glm-5.3 max accounts for 47 and grok-4.6 high for 27. v1.2: 118 of 1,800, largest +802 min (post-train-ifeval-gpu, kimi-k3.1-pro), 13 rewarded, all marked success. Cause unknown; the duration may include setup, grading or retries."
+ },
+ {
+  "benchmark": "FrontierSWE",
+  "version": "2",
+  "included": true,
+  "exclusion_reason": "",
+  "q1": {
+   "answer": "yes",
+   "dimension": "time (wall clock)",
+   "value": "20 h per task (15 h in the task file of one of 34 tasks)",
+   "where": "documentation",
+   "evidence": "Blog, README and leaderboard state a 20-hour budget. task.toml: 33 of 34 tasks 72,000 s; reconnaissance-blind-chess-recovery 54,000 s.",
+   "link": "https://www.frontierswe.com/blog/v2",
+   "accessed": "2026-12-17"
+  },
+  "q2": {
+   "answer": "scores only",
+   "detail": "What could be opened gives means per task and model (951 cells: hours, cost, number of runs), not runs. The site links per-trial traces at /traces, but robots.txt disallows /traces and the API for all agents, so they were not opened.",
+   "link": "https://www.frontierswe.com/",
+   "accessed": "2026-12-17"
+  },
+  "q3": {
+   "answer": "no",
+   "filled": "0 runs seen",
+   "detail": "Not seen per run. The task-level limit is public in documentation and task files, with the one mismatch above.",
+   "link": "https://github.com/Proximal-Labs/frontier-swe",
+   "accessed": "2026-12-17",
+   "commit": "da83f84f8fbcec3cbf0f2b17c98ebc811355c2df"
+  },
+  "q4": {
+   "answer": "no",
+   "filled": "0 runs seen, apart from the single-run cell",
+   "detail": "Only means per cell in the permitted pages. One cell has runs = 1 (meg-speech-decoding, Kimi K3, 18.36 h), so its mean is one run's time.",
+   "link": "https://www.frontierswe.com/",
+   "accessed": "2026-12-17"
+  },
+  "q5": {
+   "answer": "no",
+   "filled": "0 runs seen",
+   "detail": "Not found in the permitted pages. The blog says eight Qwen3.8-Max trials ended with no submission when the budget expired.",
+   "link": "https://www.frontierswe.com/blog/v2",
+   "accessed": "2026-12-17"
+  },
+  "q6": {
+   "answer": "partly",
+   "detail": "Tasks, px-eval and Harbor are public; the authors say the Proximus harness that ran the results is not yet released.",
+   "link": "https://github.com/Proximal-Labs/frontier-swe",
+   "accessed": "2026-12-17",
+   "commit": "da83f84f8fbcec3cbf0f2b17c98ebc811355c2df"
+  },
+  "q7": {
+   "answer": "n/a",
+   "detail": "All entries use the same harness; described as a single agent."
+  },
+  "outcome": "could not determine",
+  "places_looked": [
+   "frontierswe.com home page, blog and robots.txt",
+   "repository at v2.0.0 and HEAD",
+   "search for a Hugging Face dataset (none found)"
+  ],
+  "open_points": [
+   "A person should open a few traces in a browser and note duration, limit and stop reason. Q2 to Q5 describe only what could be opened and would change.",
+   "Read strictly, the single-run cell (one run's time plus a task limit) would satisfy rule 3, 'partly checkable'. It was not used because it exists only because other runs are missing."
+  ],
+  "notable": "10 of 951 task-model means exceed 20 h (maximum 20.98 h, gba-stepper, Gemini 4 Argon); 50 are at or above 19.9 h. For the chess task, means reach 18.22 h (Claude Fable 5.2), above the 15 h in the repository. What the time covers is not stated; cause unknown."
+ },
+ {
+  "benchmark": "SWE-bench Verified",
+  "version": "official leaderboard, 180 entries",
+  "included": true,
+  "exclusion_reason": "",
+  "q1": {
+   "answer": "yes",
+   "dimension": "steps and cost",
+   "value": "250 steps and 3 dollars, for the mini-SWE-agent ('bash-only') entries only",
+   "where": "code only",
+   "evidence": "The Verified page links the mini-SWE-agent configuration used 'for all models'; the numbers are in that file (step_limit 250, cost_limit 3 at v1.7.0 to v2.4.2; v1.0.0 has the cost limit but step_limit 0). Submission rules state no limit for the other 133 entries.",
+   "link": "https://github.com/SWE-agent/mini-swe-agent/blob/04d809ceab9df28f9adaed044884180159172930/src/minisweagent/config/benchmarks/swebench.yaml",
+   "accessed": "2026-12-17"
+  },
+  "q2": {
+   "answer": "some",
+   "detail": "169 of 180 entries link trajectories in a public bucket or repository. Of the 168 in the bucket, 163 listed files (158 with at least 400); 5 listed none. One link to GitHub was not opened. 40 entries also have calls and cost per task on the leaderboard itself.",
+   "link": "https://www.swebench.com/",
+   "accessed": "2026-12-17"
+  },
+  "q3": {
+   "answer": "partly",
+   "filled": "32 of 162 sampled trajectories (one per entry)",
+   "detail": "One trajectory opened for each of 162 of the 163 entries with files (random choice, seed 7; one had no suitable file). A step or cost limit was found in 30, an iteration limit in 2 more. 27 of these 32 are mini-SWE-agent entries; older mini-SWE-agent versions do not store it.",
+   "link": "https://github.com/SWE-bench/experiments/tree/40f164d5b8f1d249bf95a6df8b74b577fd8e519d/evaluation/verified",
+   "accessed": "2026-12-17",
+   "commit": "40f164d5b8f1d249bf95a6df8b74b577fd8e519d"
+  },
+  "q4": {
+   "answer": "partly",
+   "filled": "calls 20,441 of 20,441 and cost 20,000 of 20,441, in 41 files",
+   "detail": "Calls and cost per task are published in per_instance_details.json for 40 mini-SWE-agent entries (20,000 runs, both filled) and one newer entry (441 runs, calls only). In the one-per-entry sample, calls and cost were in the trajectory for 48 of 162 entries.",
+   "link": "https://github.com/SWE-bench/experiments/tree/40f164d5b8f1d249bf95a6df8b74b577fd8e519d/evaluation/verified",
+   "accessed": "2026-12-17",
+   "commit": "40f164d5b8f1d249bf95a6df8b74b577fd8e519d"
+  },
+  "q5": {
+   "answer": "partly",
+   "filled": "48 of 162 sampled trajectories (one per entry)",
+   "detail": "exit_status was present in 48 of 162 sampled trajectories (39 mini-SWE-agent, 9 others).",
+   "link": "https://github.com/SWE-bench/experiments/tree/40f164d5b8f1d249bf95a6df8b74b577fd8e519d/evaluation/verified",
+   "accessed": "2026-12-17",
+   "commit": "40f164d5b8f1d249bf95a6df8b74b577fd8e519d"
+  },
+  "q6": {
+   "answer": "partly",
+   "detail": "mini-SWE-agent is public. 116 of 180 entries are tagged as open systems.",
+   "link": "https://github.com/SWE-agent/mini-swe-agent",
+   "accessed": "2026-12-17",
+   "commit": "04d809ceab9df28f9adaed044884180159172930"
+  },
+  "q7": {
+   "answer": "no",
+   "detail": "Not applicable to mini-SWE-agent entries. No split was seen for others, 82 of which are tagged as using two or more attempts; trajectories were searched for limit and usage fields only."
+  },
+  "outcome": "partly checkable",
+  "places_looked": [
+   "swebench.com home, verified and FAQ pages, and the embedded leaderboard data",
+   "SWE-bench/experiments (README, checklist, metadata, per-instance files)",
+   "one trajectory for each of 162 entries",
+   "mini-swe-agent repository at several tags"
+  ],
+  "open_points": [
+   "The question does not fit a board that mixes one fixed harness with open submissions. Rated alone, the bash-only entries would be closer to checkable; the other entries have no benchmark limit.",
+   "Two entries tagged mini (frogmini, swerl) are other teams' systems."
+  ],
+  "notable": "In the 41 per-instance files, 158 of 20,441 runs are at or above 250 calls (21 above, at most 251; one entry) and 166 of 20,000 cost 3 dollars or more (maximum 3.80). Two v1.0.0 entries (qwen3-coder, qwen2-5-coder) have runs that stop at exactly 250 calls although the tagged configuration has no step limit; cause unknown."
+ },
+ {
+  "benchmark": "SWE-sweep",
+  "version": "main leaderboard, updated 2026-12-16",
+  "included": true,
+  "exclusion_reason": "",
+  "q1": {
+   "answer": "yes",
+   "dimension": "steps and time (wall clock)",
+   "value": "1,000 steps and 12 h per run; no cost or token limit",
+   "where": "documentation",
+   "evidence": "Paper section 3 and appendix A.1; one task's configuration read (black): step_limit 1000, wall time 43,200 s.",
+   "link": "https://arxiv.org/abs/2611.35250",
+   "accessed": "2026-12-17"
+  },
+  "q2": {
+   "answer": "all",
+   "detail": "Each of the 31 entries has a page with one row per repository: bugs, cost, turns, output tokens (3,100 rows). No trajectories found.",
+   "link": "https://swesweep.com/",
+   "accessed": "2026-12-17"
+  },
+  "q3": {
+   "answer": "yes",
+   "filled": "3,100 of 3,100 (uniform rule; one task's file checked)",
+   "detail": "One limit for all runs, in the paper and the task configuration. Not a field in the run row.",
+   "link": "https://github.com/facebookresearch/swe-sweep",
+   "accessed": "2026-12-17",
+   "commit": "3cd65a2d8dd9275da8ec24963aa807ebff9243f2"
+  },
+  "q4": {
+   "answer": "partly",
+   "filled": "steps 3,055 of 3,100; time 0 of 3,100",
+   "detail": "Steps: filled for 3,055 of 3,100 rows. Time: not published per run; the paper gives medians and maxima for 4 models. The site says resource use 'includes non-deprecated retries', so turns may cover more than one attempt.",
+   "link": "https://swesweep.com/",
+   "accessed": "2026-12-17"
+  },
+  "q5": {
+   "answer": "no",
+   "filled": "0 of 3,100",
+   "detail": "Only totals per model in the paper, for 4 launch models.",
+   "link": "https://arxiv.org/abs/2611.35250",
+   "accessed": "2026-12-17"
+  },
+  "q6": {
+   "answer": "yes",
+   "detail": "mini-SWE-agent and the task configurations are public.",
+   "link": "https://github.com/facebookresearch/swe-sweep",
+   "accessed": "2026-12-17",
+   "commit": "3cd65a2d8dd9275da8ec24963aa807ebff9243f2"
+  },
+  "q7": {
+   "answer": "n/a",
+   "detail": "Every entry on the main board uses mini-SWE-agent. The separate multi-agent page was not read."
+  },
+  "outcome": "checkable",
+  "places_looked": [
+   "swesweep.com and all 31 entry pages",
+   "paper",
+   "repository",
+   "Hugging Face search"
+  ],
+  "open_points": [
+   "Checkable on steps only, and read as 'yes' on that dimension although 45 rows are blank.",
+   "The multi-agent page was not assessed."
+  ],
+  "notable": "64 rows are at exactly 1,000 turns: Sonnet 5.5 (max) 62, GLM 5.3 Flash (max) 1, GLM 5.3 (high) 1; none above. The paper's statement that no run approaches a limit covers only its 4 launch models."
+ },
+ {
+  "benchmark": "ProgramBench",
+  "version": "official leaderboard, 30 entries",
+  "included": true,
+  "exclusion_reason": "",
+  "q1": {
+   "answer": "yes",
+   "dimension": "steps and time (wall clock)",
+   "value": "1,000 steps and 6 h per run; no cost limit",
+   "where": "documentation",
+   "evidence": "Paper; the mini-SWE-agent configuration for this benchmark has the same values at HEAD.",
+   "link": "https://arxiv.org/abs/2605.03546",
+   "accessed": "2026-12-17"
+  },
+  "q2": {
+   "answer": "all",
+   "detail": "Every entry has a public repository with one trajectory per task. All were read at the commits pinned in the registry: 5,955 of 6,000.",
+   "link": "https://github.com/ProgramBench/submissions/tree/0e2d155aed1ce72f55ec9ab357d9b3b17f29f19e",
+   "accessed": "2026-12-17"
+  },
+  "q3": {
+   "answer": "yes",
+   "filled": "steps 5,955 of 5,955; time 1,789 of 5,955",
+   "detail": "Step limit in every trajectory. The time limit is recorded for only 1,789 (21,600 s in 1,269; 172,800 s in 520); 1,204 record 0 and 2,962 have no field.",
+   "link": "https://github.com/ProgramBench/submissions/tree/0e2d155aed1ce72f55ec9ab357d9b3b17f29f19e",
+   "accessed": "2026-12-17",
+   "commit": "0e2d155aed1ce72f55ec9ab357d9b3b17f29f19e"
+  },
+  "q4": {
+   "answer": "yes",
+   "filled": "5,955 of 5,955 (calls; timestamps)",
+   "detail": "Calls in every trajectory. Time can be derived from first and last message timestamps in every trajectory; that is close to, not the same as, the timer.",
+   "link": "https://github.com/ProgramBench/submissions/tree/0e2d155aed1ce72f55ec9ab357d9b3b17f29f19e",
+   "accessed": "2026-12-17",
+   "commit": "0e2d155aed1ce72f55ec9ab357d9b3b17f29f19e"
+  },
+  "q5": {
+   "answer": "yes",
+   "filled": "5,940 of 5,955",
+   "detail": "exit_status in the trajectory: 5,765 Submitted, 76 RepeatedFormatError, 44 TimeExceeded, 1 LimitsExceeded, 54 API or system errors; 15 empty.",
+   "link": "https://github.com/ProgramBench/submissions/tree/0e2d155aed1ce72f55ec9ab357d9b3b17f29f19e",
+   "accessed": "2026-12-17",
+   "commit": "0e2d155aed1ce72f55ec9ab357d9b3b17f29f19e"
+  },
+  "q6": {
+   "answer": "yes",
+   "detail": "mini-SWE-agent is public; the ProgramBench repository covers grading.",
+   "link": "https://github.com/SWE-agent/mini-swe-agent",
+   "accessed": "2026-12-17",
+   "commit": "04d809ceab9df28f9adaed044884180159172930"
+  },
+  "q7": {
+   "answer": "n/a",
+   "detail": "Every entry uses mini-SWE-agent, a single agent."
+  },
+  "outcome": "checkable",
+  "places_looked": [
+   "programbench.com home, extended and blog pages",
+   "paper",
+   "ProgramBench and submissions repositories",
+   "all 30 entry repositories at pinned commits"
+  ],
+  "open_points": [
+   "Checkable on steps. On time, the applied limit is missing for most runs.",
+   "No public explanation of the 48 h limit was found on the pages and registry searched."
+  ],
+  "notable": "The time limit differs between entries. Three October 2026 entries record 172,800 s (48 h) instead of the documented 6 h: fable-5.1-xhigh 196 of 196 runs, muse-wonder-full 200 of 200, opus-5.5-xhigh 124 of 195. Their runs longer than 6 h by timestamps: 15, 134 and 57 (206 in all; longest 19.7 h). Across the other 27 entries 11 runs pass 6 h, one by more than 10 minutes (6.4 h). 1,204 runs record a time limit of 0, yet at least 3 of them stopped with TimeExceeded, so a limit outside that field probably applied. 2 runs reached 1,000 steps. Reason for the 48 h limit unknown."
+ },
+ {
+  "benchmark": "NL2Repo-Bench",
+  "version": "paper v2 (arXiv 2512.12730), results table",
+  "included": true,
+  "exclusion_reason": "",
+  "q1": {
+   "answer": "no",
+   "dimension": "none",
+   "value": "none",
+   "where": "documentation",
+   "evidence": "Paper: 'we do not set a limit on the number of iteration rounds for the agents'. It mentions a 'system timeout' without a value. An ablation with Claude Sonnet 4.5 uses round limits of 50 to 500, but not the main results. In the repository's configuration template the iteration and budget settings are commented out.",
+   "link": "https://arxiv.org/abs/2512.12730",
+   "accessed": "2026-12-17"
+  },
+  "q2": {
+   "answer": "scores only",
+   "detail": "Results are tables and figures in the paper. The repository has no results or run records. Hugging Face datasets with similar names are by others and were not opened.",
+   "link": "https://github.com/multimodal-art-projection/NL2RepoBench",
+   "accessed": "2026-12-17"
+  },
+  "q3": {
+   "answer": "no",
+   "filled": "0 runs published",
+   "detail": "No limit to record.",
+   "link": "https://arxiv.org/abs/2512.12730",
+   "accessed": "2026-12-17"
+  },
+  "q4": {
+   "answer": "no",
+   "filled": "0 runs published",
+   "detail": "No per-run records.",
+   "link": "https://arxiv.org/abs/2512.12730",
+   "accessed": "2026-12-17"
+  },
+  "q5": {
+   "answer": "no",
+   "filled": "0 runs published",
+   "detail": "The paper gives rates of early stopping and not finishing per model only.",
+   "link": "https://arxiv.org/abs/2512.12730",
+   "accessed": "2026-12-17"
+  },
+  "q6": {
+   "answer": "no",
+   "detail": "No limit is applied by the benchmark's code. The runner (OpenHands) is public.",
+   "link": "https://github.com/multimodal-art-projection/NL2RepoBench",
+   "accessed": "2026-12-17",
+   "commit": "781a1da1ee41fb8edb0bed22f586d69111610edf"
+  },
+  "q7": {
+   "answer": "n/a",
+   "detail": "No spend is published."
+  },
+  "outcome": "no stated limit",
+  "places_looked": [
+   "paper",
+   "repository (readme, main code, OpenHands wrapper, configuration template)",
+   "Hugging Face search"
+  ],
+  "open_points": [
+   "OpenHands' own default iteration cap may have applied if the template was used as published; not checked, and the paper says no limit was set."
+  ],
+  "notable": "The ablation reports that scores level off at about 200 rounds."
+ }
+]

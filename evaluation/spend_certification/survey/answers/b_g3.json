@@ -1,0 +1,539 @@
+[
+ {
+  "benchmark": "AutomationBench (Zapier)",
+  "version": "1.5.3 (current official board; 1.0.6 archive noted)",
+  "included": true,
+  "exclusion_reason": null,
+  "q1": {
+   "answer": "yes",
+   "dimension": "steps (model response steps)",
+   "value": "50 per task",
+   "where": "documentation",
+   "evidence": "Paper: 'We specify a maximum of 50 steps. This limit is rarely hit (tasks in the single digits).' README option --max-steps default 50. All 7 model reports linked from the board say 'step cap 50'.",
+   "link": "https://arxiv.org/html/2604.18934"
+  },
+  "q2": {
+   "answer": "scores only",
+   "detail": "123 configurations with pass^5, mastery, pass@1 and cost per task. No run file, trajectory or per-task result found. 7 model reports give means per task (tool calls, steps, tokens) and a count of tasks at the cap, per effort level. Official task set is private.",
+   "link": "https://zapier.com/benchmarks"
+  },
+  "q3": {
+   "answer": "partly",
+   "filled": "0 of 0 published runs; 7 reports",
+   "detail": "No run record. The cap is printed on 7 model reports (1 on version 1.5.3, 6 on 1.0.6); the board itself does not state it.",
+   "link": "https://zapier.com/benchmarks/gpt6_3-astra-report"
+  },
+  "q4": {
+   "answer": "no",
+   "filled": "0 of 0 published runs",
+   "detail": "Only means per configuration.",
+   "link": "https://zapier.com/benchmarks/gemini-carbon-4-report"
+  },
+  "q5": {
+   "answer": "no",
+   "filled": "0 of 0 published runs",
+   "detail": "Counts of tasks 'at step cap' per configuration, in the reports only. The export code writes stop_reasons per task, but no export is published.",
+   "link": "https://zapier.com/benchmarks/gemini-carbon-4-report"
+  },
+  "q6": {
+   "answer": "yes",
+   "commit": "e1d85becb7390225abee492e154712c9a2566098",
+   "detail": "automationbench/scripts/eval.py passes --max-steps (50) as max_turns; export.py would write meta.max_steps and per-task steps.",
+   "link": "https://github.com/zapier/AutomationBench"
+  },
+  "q7": {
+   "answer": "n/a",
+   "detail": "Single agent loop per task."
+  },
+  "outcome": "not checkable",
+  "places_looked": [
+   "https://zapier.com/benchmarks",
+   "7 linked model reports",
+   "two 1.5 blog posts",
+   "arXiv 2604.18934",
+   "GitHub tree, README, releases (no assets)"
+  ],
+  "open_points": [
+   "The Prime Intellect Environments Hub page was not opened; whether it lists public evaluation runs is unchecked.",
+   "The protocol has no slot for a stated count of runs at the cap per entry."
+  ],
+  "notable": "Runs reaching the cap (1.0.6, 657 tasks): Gemini 4 Carbon 39 at low, 3 at medium, 3 at high; Gemini 4 Neon 1 at high; GPT-6.2 Sol 1 at xhigh; GPT-6.2 Astra, Gemini 4 Hydrogen and Claude Fable 5.2 none. On 1.5.3, GPT-6.3 Astra 1 of 500 runs at low. ARTIFICIAL ANALYSIS VERSION (AutomationBench-AA, separate): 50-turn cap stated in its methodology, one run per task on the private 657-task set of 1.0.6, only averages per model (turns, tool calls per turn, cost), no per-run record found; would also be 'not checkable'. https://artificialanalysis.ai/evaluations/automationbench-aa",
+  "access_date": "2026-12-17"
+ },
+ {
+  "benchmark": "Agents' Last Exam",
+  "version": "v1.1 (122 tasks)",
+  "included": true,
+  "exclusion_reason": null,
+  "q1": {
+   "answer": "yes",
+   "dimension": "wall-clock time",
+   "value": "5 hours (18000 s) per run",
+   "where": "documentation",
+   "evidence": "Paper, appendix D.2: 'ALE evaluations use a five hour wall clock cap per run.' v1.1 guide: 'Set wall_time_s: 18000 for a five-hour agent budget'. The shipped example config says 7200, which is also the code fallback.",
+   "link": "https://github.com/rdi-berkeley/agents-last-exam/blob/main/docs/releases/v1.1.md"
+  },
+  "q2": {
+   "answer": "some",
+   "detail": "Site offers an 'Agent Traces' library, but it sits behind a Cloudflare human-verification page (no account mentioned; access lasts four hours). Not passed, so coverage is unknown; 'some' is provisional. The leaderboard JSON gives totals for 46 v1.1 configurations.",
+   "link": "https://agents-last-exam.org/trace-access"
+  },
+  "q3": {
+   "answer": "no",
+   "filled": "not countable",
+   "detail": "Not seen: records not opened. From the code, run.json holds the agent config, status and duration; no wall-time limit field was found in it.",
+   "link": "https://agents-last-exam.org/trace-access"
+  },
+  "q4": {
+   "answer": "no",
+   "filled": "not countable; totals 46 of 46 configurations",
+   "detail": "Not seen: records not opened. Public totals only: totalDurationS is filled for 46 of 46 v1.1 configurations, summed over about 122 runs each. The harness writes timings.duration_s per run, measured to the start of grading, excluding queue wait.",
+   "link": "https://agents-last-exam.org/api/demo/leaderboard/v1.1"
+  },
+  "q5": {
+   "answer": "no",
+   "filled": "not countable",
+   "detail": "Not seen: records not opened. The harness writes status 'timeout' and termination.reason per run.",
+   "link": "https://github.com/rdi-berkeley/agents-last-exam"
+  },
+  "q6": {
+   "answer": "yes",
+   "commit": "2e91edd3cd26baa35a38127c90c8e5241dfbe62f",
+   "detail": "ale_run/orchestration/lifecycle.py applies wall_time_s, else the task's timeout, else 7200 s.",
+   "link": "https://github.com/rdi-berkeley/agents-last-exam"
+  },
+  "q7": {
+   "answer": "no",
+   "detail": "Some harnesses can use sub-agents (ALE-Claw has sub-agent code). No split seen in the public totals; traces not opened."
+  },
+  "outcome": "could not determine",
+  "places_looked": [
+   "https://agents-last-exam.org (home, leaderboard, traces, docs, faq, blogs)",
+   "leaderboard JSON",
+   "Snorkel leaderboard",
+   "Epoch AI review",
+   "arXiv 2606.05405",
+   "GitHub repository",
+   "Hugging Face organisation agents-last-exam (run datasets there need manual approval)"
+  ],
+  "open_points": [
+   "A person should pass the browser check and see, for a v1.1 run: duration, status and limit.",
+   "Was 18000 s applied to every v1.1 entry? The board does not say."
+  ],
+  "notable": "Paper runs (v1.0): 3.8% reached the cap; mean score 20.7 against 33.2 for the rest. The v1.1 board shows 122 runs for most entries, but 113 for Claude Fable 5.2 and 121 for GPT-5.6 Sol.",
+  "access_date": "2026-12-17"
+ },
+ {
+  "benchmark": "Toolathlon Verified",
+  "version": "Toolathlon-Verified (30 June 2026)",
+  "included": true,
+  "exclusion_reason": null,
+  "q1": {
+   "answer": "yes",
+   "dimension": "wall-clock time; also steps",
+   "value": "5400 s per task; 100 steps",
+   "where": "documentation",
+   "evidence": "README, Evaluation Defaults: 'each single task has a maximum execution time of 5400 seconds'. The 100-step limit (MAX_STEPS) is in scripts/run_parallel.sh only, that is, code only.",
+   "link": "https://github.com/hkust-nlp/Toolathlon#evaluation-defaults"
+  },
+  "q2": {
+   "answer": "some",
+   "detail": "12 archives of 3 runs x 108 tasks (3,888 runs by the card's description) for 25 board entries. Needs a Hugging Face account and acceptance of terms; approval is automatic ('gated: auto'). Not opened.",
+   "link": "https://huggingface.co/datasets/hkust-nlp/Toolathlon-Verified_Trajectories"
+  },
+  "q3": {
+   "answer": "partly",
+   "filled": "not countable",
+   "detail": "Not opened. From the code, each log stores the task config, which includes max_steps_under_single_turn_mode. The 5400 s limit was not found among the logged fields; it is a README default.",
+   "link": "https://huggingface.co/datasets/hkust-nlp/Toolathlon-Verified_Trajectories"
+  },
+  "q4": {
+   "answer": "partly",
+   "filled": "turns: 3,864 of 3,888 by the card, not counted by me",
+   "detail": "Not opened. From the code, each log has key_stats, initial_run_time and completion_time; the completion time has no timezone. The 5400 s covers preprocessing, agent and grading, so log times may not be the same quantity. The card reports valid turn records for 3,864 of 3,888 runs.",
+   "link": "https://huggingface.co/datasets/hkust-nlp/Toolathlon-Verified_Trajectories"
+  },
+  "q5": {
+   "answer": "partly",
+   "filled": "not countable",
+   "detail": "Not opened. From the code, status is success, failed, max_turns_reached or interrupted, and eval_stats.json counts timeouts.",
+   "link": "https://huggingface.co/datasets/hkust-nlp/Toolathlon-Verified_Trajectories"
+  },
+  "q6": {
+   "answer": "yes",
+   "commit": "702e7ff5a0c49c341097642e42218431fca19018",
+   "detail": "scripts/run_parallel.sh (TIMEOUT 5400, MAX_STEPS 100) and utils/roles/task_agent.py.",
+   "link": "https://github.com/hkust-nlp/Toolathlon"
+  },
+  "q7": {
+   "answer": "n/a",
+   "detail": "All 25 entries use the default single agent."
+  },
+  "outcome": "could not determine",
+  "places_looked": [
+   "toolathlon.xyz (leaderboard, test, submit)",
+   "GitHub repository",
+   "Hugging Face dataset card and file list",
+   "toolathlon-traj.xyz replay viewer",
+   "arXiv 2510.25726"
+  ],
+  "open_points": [
+   "With a free account: open one archive, read config.max_steps_under_single_turn_mode, key_stats, the two times, status, and eval_stats.json. If steps and their limit are both there, the outcome becomes 'partly checkable'."
+  ],
+  "notable": "The open replay viewer holds 215 files, including Claude 4.5 Sonnet, which is not on the Verified board; the one file opened has only messages, pass and failure. Answers for Q3 to Q5 rest on code and the dataset card, not on records.",
+  "access_date": "2026-12-17"
+ },
+ {
+  "benchmark": "OSWorld 2 (os-world, xlang)",
+  "version": "osworld-v2.1",
+  "included": true,
+  "exclusion_reason": null,
+  "q1": {
+   "answer": "yes",
+   "dimension": "steps",
+   "value": "500 per task (one v2.1 entry lists 450)",
+   "where": "documentation",
+   "evidence": "Official results file: defaultStepBudget 500 and a stepBudget for every entry. Paper: 'the step budget is 500'. The v2.1 guide's examples use 500 (Claude) and 200 (OpenAI).",
+   "link": "https://osworld-v2.xlang.ai/static/data/leaderboard/official-results.json"
+  },
+  "q2": {
+   "answer": "some",
+   "detail": "15 v2.1 entries. 2 have open records: Sai (134 runs, 108 tasks) and Darwinx (108 runs). 2 (MuseSpark 1.2 and 1.3) link to archives that need a Hugging Face account (automatic approval; not opened). The 10 Claude Opus 5 entries and NOCA link to none. The official trajectory viewer was down (HTTP 530, two tries).",
+   "link": "https://huggingface.co/datasets/simular-ai/sai-osworld-v21-reference-runs"
+  },
+  "q3": {
+   "answer": "yes",
+   "filled": "15 of 15 entries; Sai 134 of 134 runs; Darwinx 108 of 108 through one shared file",
+   "detail": "On the board for every entry. Also in the run record for Sai: manifest metadata.max_steps = 500. Darwinx has one settings file for all runs: 200 turns and 7200 s, which is not the 450 steps on the board.",
+   "link": "https://osworld-v2.xlang.ai/static/data/leaderboard/official-results.json"
+  },
+  "q4": {
+   "answer": "partly",
+   "filled": "Sai 134 of 134; Darwinx 108 of 108; 2 of 15 entries",
+   "detail": "Sai: steps_executed and wall_clock_seconds. Darwinx: steps, turns, elapsed_s, tokens. Nothing open for the other 13 entries.",
+   "link": "https://huggingface.co/datasets/LoyoTheNerd/darwinx_v21_20261012"
+  },
+  "q5": {
+   "answer": "partly",
+   "filled": "242 of 242 open runs; 2 of 15 entries",
+   "detail": "Sai: run_status 'completed' in 134, terminal_action 'DONE' in 133. Darwinx: status 'done' in 108, with a reason text in 106 (2 files are malformed JSON, read by pattern); 3 say 'turn budget exhausted'.",
+   "link": "https://huggingface.co/datasets/LoyoTheNerd/darwinx_v21_20261012"
+  },
+  "q6": {
+   "answer": "partly",
+   "commit": "d1f4b375a118065825e157b940282bcde0af6cd5 (main); 3d778a3c9a34a079316f70df023b166700445792 (tag osworld-v2.1)",
+   "detail": "The benchmark's runner is public (lib_run_single.py, step loop). Whether the submitters' own harness code (Sai, Darwinx, NOCA) is public was not checked.",
+   "link": "https://github.com/xlang-ai/OSWorld-V2"
+  },
+  "q7": {
+   "answer": "partly",
+   "detail": "Darwinx trajectory lines name the agent (orchestrator, cua, verification, web); 103 of 108 runs have more than one. Its usage totals are per run. No split found for the other entries."
+  },
+  "outcome": "partly checkable",
+  "places_looked": [
+   "https://osworld-v2.xlang.ai and its results file",
+   "osworld-v2-monitor.xlang.ai (down)",
+   "GitHub repository, v2.1 guide",
+   "arXiv 2606.29537",
+   "Hugging Face: xlangai and the 4 submitter datasets linked from the board"
+  ],
+  "open_points": [
+   "With a free account: open the two MuseSpark v2.1 archives.",
+   "Retry the official viewer.",
+   "Darwinx: is the board's 450 steps the same quantity as its 200 turns? Cause of the difference unknown."
+  ],
+  "notable": "Sai: 0 of 134 runs above 500 steps; highest 497. The set holds only runs its authors call clean, and driver-timeout runs are left out. Darwinx: 0 of 108 above 200 turns, 4 at 200; 2 runs recorded above its own 7200 s cap (7339 s and 7676 s), cause unknown. In the public runner, tasks with several phases restart the step count in each phase, so such a task can exceed 500 in total. Across all versions the board's 57 entries list budgets of 150, 300, 450 or 500. MiniMax M3.1 Flash (v2026.08.08, open): 216 runs, counted from screenshot names, 4 at 500 and none above.",
+  "access_date": "2026-12-17"
+ },
+ {
+  "benchmark": "JobBench",
+  "version": "Main set, 65 tasks (board with OpenCode v1.14.18)",
+  "included": true,
+  "exclusion_reason": null,
+  "q1": {
+   "answer": "yes",
+   "dimension": "wall-clock time",
+   "value": "7200 s per attempt with OpenCode; 3600 s with Claude Code or Codex",
+   "where": "documentation",
+   "evidence": "eval/README.md: TIMEOUT_PER_TASK 'Claude/Codex: 3600; OpenCode: 7200'. The site mentions 'the per-task time limit' without a value.",
+   "link": "https://github.com/Job-Bench/job-bench-eval/blob/main/eval/README.md"
+  },
+  "q2": {
+   "answer": "scores only",
+   "detail": "25 entries with overall scores, plus a heatmap of scores. No time, usage or trajectory found.",
+   "link": "https://job-bench.github.io/"
+  },
+  "q3": {
+   "answer": "no",
+   "filled": "0 of 0 published runs",
+   "detail": "No run record; the board does not give the value used.",
+   "link": "https://job-bench.github.io/"
+  },
+  "q4": {
+   "answer": "no",
+   "filled": "0 of 0 published runs",
+   "detail": "The site gives only relative figures for all tasks together.",
+   "link": "https://job-bench.github.io/"
+  },
+  "q5": {
+   "answer": "no",
+   "filled": "0 of 0 published runs",
+   "detail": "A dash in the heatmap means the run hit the time limit OR the model refused; the two are not separated.",
+   "link": "https://job-bench.github.io/"
+  },
+  "q6": {
+   "answer": "yes",
+   "commit": "b6ccd87d5356570c829e75bdd0903c491f895d09",
+   "detail": "eval/run_benchmark_opencode.sh; it would log status, exit code, timeout, start and finish per attempt, but no such log is published.",
+   "link": "https://github.com/Job-Bench/job-bench-eval"
+  },
+  "q7": {
+   "answer": "n/a",
+   "detail": "One coding agent per run. Whether it used sub-agents is not recorded."
+  },
+  "outcome": "not checkable",
+  "places_looked": [
+   "https://job-bench.github.io",
+   "GitHub: job-bench-eval and the site repository",
+   "Hugging Face JobBench/job-bench (tasks only)",
+   "arXiv 2605.26329 (no limit found)"
+  ],
+  "open_points": [
+   "Which limit applied to entries run before July 2026?"
+  ],
+  "notable": "The OpenCode limit was raised from 3600 to 7200 s on 2026-07-03 (commit fefa0903); the board does not say which entries ran under which. A failed attempt can be retried up to 2 times, each with a full limit.",
+  "access_date": "2026-12-17"
+ },
+ {
+  "benchmark": "GDPval-AA (Artificial Analysis)",
+  "version": "v2.1",
+  "included": true,
+  "exclusion_reason": null,
+  "q1": {
+   "answer": "yes",
+   "dimension": "turns",
+   "value": "250 per task",
+   "where": "documentation",
+   "evidence": "Methodology changelog for v2: 'turn limits expanded to 250 turns with the ability to exit early'. The v2.1 section does not repeat it, but says v2.1 changes only how the Elo scale is fixed.",
+   "link": "https://artificialanalysis.ai/methodology/intelligence-benchmarking"
+  },
+  "q2": {
+   "answer": "scores only",
+   "detail": "Elo, cost, tokens and average turns per model (323 models in the selector). Deliverables are shown for a few example tasks, without time, usage or trajectory.",
+   "link": "https://artificialanalysis.ai/evaluations/gdpval-aa"
+  },
+  "q3": {
+   "answer": "no",
+   "filled": "0 of 0 published runs",
+   "detail": "No run record; the evaluation page does not state the limit.",
+   "link": "https://artificialanalysis.ai/evaluations/gdpval-aa"
+  },
+  "q4": {
+   "answer": "no",
+   "filled": "0 of 0 published runs",
+   "detail": "Average turns per model only.",
+   "link": "https://artificialanalysis.ai/evaluations/gdpval-aa"
+  },
+  "q5": {
+   "answer": "no",
+   "filled": "0 of 0 published runs",
+   "detail": "Nothing found.",
+   "link": "https://artificialanalysis.ai/evaluations/gdpval-aa"
+  },
+  "q6": {
+   "answer": "partly",
+   "commit": "1a5d5e282a5a7e993f53382bb27da283ab39d6cf",
+   "detail": "The harness, Stirrup, is public and has a turn limit (default 30). The script that sets 250 for this benchmark was not found.",
+   "link": "https://github.com/ArtificialAnalysis/Stirrup"
+  },
+  "q7": {
+   "answer": "n/a",
+   "detail": "Single agent as described."
+  },
+  "outcome": "not checkable",
+  "places_looked": [
+   "evaluation page",
+   "methodology page and changelog",
+   "Stirrup repository",
+   "Hugging Face organisation ArtificialAnalysis"
+  ],
+  "open_points": [],
+  "notable": "The limit changed over time: v2 raised it to 250 turns. Evaluation is no longer part of the Intelligence Index since v5.0.",
+  "access_date": "2026-12-17"
+ },
+ {
+  "benchmark": "AA-Briefcase (Artificial Analysis)",
+  "version": "v1.1",
+  "included": true,
+  "exclusion_reason": null,
+  "q1": {
+   "answer": "yes",
+   "dimension": "turns",
+   "value": "500 per task",
+   "where": "documentation",
+   "evidence": "Methodology: 'Agents run for up to 500 turns per task.'",
+   "link": "https://artificialanalysis.ai/methodology/intelligence-benchmarking"
+  },
+  "q2": {
+   "answer": "scores only",
+   "detail": "Elo, rubric score, cost, tokens, mean turns and turn percentiles (5th to 95th) per model. The public example scenario (AA-Briefcase-Lite) has 34 submission files from 6 models; by file names, no run records; it does not count toward the results.",
+   "link": "https://artificialanalysis.ai/evaluations/aa-briefcase"
+  },
+  "q3": {
+   "answer": "no",
+   "filled": "0 of 0 published runs",
+   "detail": "No run record; the value is in the methodology only.",
+   "link": "https://artificialanalysis.ai/methodology/intelligence-benchmarking"
+  },
+  "q4": {
+   "answer": "no",
+   "filled": "0 of 0 published runs",
+   "detail": "Turn percentiles per model, not per run.",
+   "link": "https://artificialanalysis.ai/evaluations/aa-briefcase"
+  },
+  "q5": {
+   "answer": "no",
+   "filled": "0 of 0 published runs",
+   "detail": "Nothing found.",
+   "link": "https://artificialanalysis.ai/evaluations/aa-briefcase"
+  },
+  "q6": {
+   "answer": "partly",
+   "commit": "1a5d5e282a5a7e993f53382bb27da283ab39d6cf",
+   "detail": "Stirrup is public; the script that sets 500 was not found.",
+   "link": "https://github.com/ArtificialAnalysis/Stirrup"
+  },
+  "q7": {
+   "answer": "n/a",
+   "detail": "Single agent as described."
+  },
+  "outcome": "not checkable",
+  "places_looked": [
+   "evaluation page and its embedded data",
+   "two launch articles",
+   "methodology page",
+   "Hugging Face AA-Briefcase-Lite (file list)",
+   "Stirrup repository"
+  ],
+  "open_points": [],
+  "notable": "Of the 30 models with data on the page, three have a 95th percentile close to 500 turns: Ling 3.2 Flash 489, Claude Fable 5.2 (max) 488, Claude Sonnet 5.5 (max) 481. How many runs hit 500 is not published.",
+  "access_date": "2026-12-17"
+ },
+ {
+  "benchmark": "Agent Arena (arena.ai)",
+  "version": "current board (Agent Arena Index)",
+  "included": true,
+  "exclusion_reason": null,
+  "q1": {
+   "answer": "no",
+   "dimension": null,
+   "value": null,
+   "where": null,
+   "evidence": "No numeric limit per run found in the methodology post, index post, signal definitions or FAQ.",
+   "link": "https://arena.ai/blog/agent-arena-methodology/"
+  },
+  "q2": {
+   "answer": "scores only",
+   "detail": "Scores per model and signal, also as an open dataset (lmarena-ai/leaderboard-dataset). No sessions or traces found.",
+   "link": "https://huggingface.co/datasets/lmarena-ai/leaderboard-dataset"
+  },
+  "q3": {
+   "answer": "no",
+   "filled": "0 of 0 published runs",
+   "detail": "No limit stated.",
+   "link": "https://arena.ai/blog/agent-arena-methodology/"
+  },
+  "q4": {
+   "answer": "no",
+   "filled": "0 of 0 published runs",
+   "detail": "Only overall averages, such as about 16.5 tool calls per session.",
+   "link": "https://arena.ai/blog/agent-arena-methodology/"
+  },
+  "q5": {
+   "answer": "no",
+   "filled": "0 of 0 published runs",
+   "detail": "Nothing found.",
+   "link": "https://arena.ai/blog/agent-arena-methodology/"
+  },
+  "q6": {
+   "answer": "no",
+   "commit": null,
+   "detail": "No limit code found.",
+   "link": "https://arena.ai/blog/agent-arena-methodology/"
+  },
+  "q7": {
+   "answer": "no",
+   "detail": "Nothing found."
+  },
+  "outcome": "no stated limit",
+  "places_looked": [
+   "4 arena.ai posts and resource pages",
+   "arena.ai/faq",
+   "Hugging Face organisation lmarena-ai (dataset list, agent tables by name)",
+   "one web search for Agent Mode limits"
+  ],
+  "open_points": [
+   "The leaderboard and its methodology page refused automated requests (HTTP 403), so they were not read. A person should check them, and the Help Center, for a limit."
+  ],
+  "notable": "Runs are live user sessions, so length depends on the user as well as the agent; a fixed budget per run may not fit this design.",
+  "access_date": "2026-12-17"
+ },
+ {
+  "benchmark": "BrowseComp (OpenAI)",
+  "version": "April 2025 paper and simple-evals",
+  "included": true,
+  "exclusion_reason": null,
+  "q1": {
+   "answer": "no",
+   "dimension": null,
+   "value": null,
+   "where": null,
+   "evidence": "No limit for the systems found. The paper plots accuracy against browsing effort on an axis without stated run budgets. The two-hour figure in the paper is for human trainers.",
+   "link": "https://arxiv.org/abs/2504.12516"
+  },
+  "q2": {
+   "answer": "scores only",
+   "detail": "Results table in the paper (GPT-4o, GPT-4.5, o1, Deep Research and others); no run records found.",
+   "link": "https://arxiv.org/html/2504.12516"
+  },
+  "q3": {
+   "answer": "no",
+   "filled": "0 of 0 published runs",
+   "detail": "No limit stated.",
+   "link": "https://arxiv.org/html/2504.12516"
+  },
+  "q4": {
+   "answer": "no",
+   "filled": "0 of 0 published runs",
+   "detail": "Nothing found.",
+   "link": "https://arxiv.org/html/2504.12516"
+  },
+  "q5": {
+   "answer": "no",
+   "filled": "0 of 0 published runs",
+   "detail": "Nothing found.",
+   "link": "https://arxiv.org/html/2504.12516"
+  },
+  "q6": {
+   "answer": "no",
+   "commit": "652c89d0ca9df547706735883097e9537d40dc47",
+   "detail": "browsecomp_eval.py has no step, time or token limit; the browsing agent is not in the repository.",
+   "link": "https://github.com/openai/simple-evals"
+  },
+  "q7": {
+   "answer": "n/a",
+   "detail": "Single systems in the authors' table."
+  },
+  "outcome": "no stated limit",
+  "places_looked": [
+   "arXiv 2504.12516",
+   "OpenAI announcement",
+   "simple-evals README and browsecomp_eval.py"
+  ],
+  "open_points": [
+   "There is no maintained official leaderboard; inclusion rests on the authors' results table."
+  ],
+  "notable": "simple-evals stopped adding new model results in July 2025. Current scores come from labs themselves or third-party boards, outside the unit of this survey.",
+  "access_date": "2026-12-17"
+ }
+]

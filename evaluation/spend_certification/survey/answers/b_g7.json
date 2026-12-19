@@ -1,0 +1,372 @@
+[
+ {
+  "benchmark": "CAD-Bench (Parametric CAD Bench, gNucleus AI)",
+  "version": "v3: Harbor dataset gnucleus-ai/cad-bench 3.0.0 (revision 3, published 2026-09-17, digest sha256:8a786725...d78a), leaderboard 'v3' with 13 entries, updated 2026-09-25. V1 and V2 are kept as historical leaderboards and were not rated.",
+  "included": true,
+  "exclusion_reason": "",
+  "q1": {
+   "answer": "yes",
+   "dimension": "time (agent phase, per task)",
+   "value": "9,000 seconds",
+   "where": "documentation",
+   "evidence": "cadbench.ai 'Run the Bench': \"Use the model's maximum available effort and the 9,000-second time limit.\" and \"Model, tool, timeout, verifier, and output failures remain zero.\" The submission repo's CONTRIBUTING.md says only \"Preserve the published prompts, drawings, time/resource limits\". The arXiv paper (2611.02659) gives no number. The value is confirmed by the records: 9 AgentTimeoutError messages name 9000.0 seconds. No limit on tokens, cost or steps found.",
+   "link": "https://cadbench.ai/cad-bench/benchmark (accessed 2026-12-18)"
+  },
+  "q2": {
+   "answer": "all",
+   "detail": "13 of 13 entries, 1,300 final trials (100 per entry). Opened without sign-in on Hugging Face: gnucleus-ai/cad-gen-freecad-bench-v3 (not gated), a per-trial index (data/cad-bench-v3-runs.parquet, 1,300 rows) and runs/<agent>/<model>/<task>/ with result.json, config.json, trial.log, agent/trajectory.json, verifier output. Each leaderboard row also links one Harbor Hub job (13 job links; not opened, by rule). The job ids in the mirror match the leaderboard's; the Grok 4.7 row draws on two jobs (bd149243, 380ceb1c). The mirror holds one final trial per system and task; superseded attempts (reruns after infrastructure failures) are not in it.",
+   "link": "https://huggingface.co/datasets/gnucleus-ai/cad-gen-freecad-bench-v3 (commit 114f19d80b6b72763a0d7e2681148417081bbe64, accessed 2026-12-18)"
+  },
+  "q3": {
+   "answer": "yes",
+   "filled": "89 of 89 sampled trial records hold the fields that fix the limit relative to the task (config.timeout_multiplier = 1.0, agent_timeout_multiplier, agent.override_timeout_sec and agent.max_timeout_sec all null). The number 9000 itself is in 9 of 1,300 records (the timeout messages).",
+   "detail": "The limit is the task's own agent timeout, unchanged by the run: every sampled record shows multiplier 1.0 and no override. The base value sits in each task's task.toml (Hub task page, Files tab: not opened, robots.txt keeps crawlers off it) and in the documentation (9,000 s); the 9 runs that timed out, on 8 different tasks and 4 systems, all name 9000.0 s. Read strictly as 'the number is in the run's record', the answer would be partly (9 of 1,300). The submission validator (cad_bench_submission/artifact_validation.py) does not check timeout fields. Sample: all 23 trials with an exception, the 2 other trials longer than 8,500 s, and 5 per system (1st, 21st, 41st, 61st, 81st task id in sorted order): 89 distinct trials.",
+   "link": "https://huggingface.co/datasets/gnucleus-ai/cad-gen-freecad-bench-v3/tree/main/runs"
+  },
+  "q4": {
+   "answer": "yes",
+   "filled": "time: 1,300 of 1,300 trials have started_at, finished_at (UTC, 'Z' suffix) and duration_sec in the index; 89 of 89 sampled result.json have agent_execution.started_at and finished_at with timezone. Tokens (not limited): 1,300 of 1,300. cost_usd (not limited): non-null in 84 of 89 sampled, above zero in 65 of 89.",
+   "detail": "Two different quantities: the index's duration_sec and the leaderboard's 'Avg sec' are the whole trial (environment setup, agent setup, agent run, verifier); the limit applies to the agent run, which is agent_execution.started_at/finished_at in result.json. For the 9 timed-out trials the whole trial lasted 9,077 to 9,180 s and the agent phase 9,000.0 to 9,002.2 s. Retries are disabled by rule; the index has one final trial per task.",
+   "link": "https://huggingface.co/datasets/gnucleus-ai/cad-gen-freecad-bench-v3/blob/main/data/cad-bench-v3-runs.parquet"
+  },
+  "q5": {
+   "answer": "yes",
+   "filled": "1,300 of 1,300 trials carry exception_type (null when the agent ended by itself): 1,277 null, 9 AgentTimeoutError, 8 NonZeroAgentExitCodeError, 3 OutputTokenExceededError, 2 ApiRateLimitError, 1 VerifierTimeoutError. 23 of 23 sampled failing trials have exception_info.exception_type in result.json and an exception.txt.",
+   "detail": "The leaderboard shows per-entry totals only ('Scored 93/100' and the like), which match 100 minus the exceptions in the records.",
+   "link": "https://huggingface.co/datasets/gnucleus-ai/cad-gen-freecad-bench-v3/blob/main/data/cad-bench-v3-runs.parquet"
+  },
+  "q6": {
+   "answer": "yes",
+   "detail": "The limit is applied by Harbor (open source); the paper and site pin Harbor 0.23.0. The timeout handling is in src/harbor/trial/trial.py (AgentTimeoutError in src/harbor/trial/errors.py). The agents themselves (Claude Code, Codex, Grok Build, Antigravity) are closed, but they do not apply the limit. The task definitions that carry the timeout are public on Harbor Hub (Files tab not opened).",
+   "link": "https://github.com/harbor-framework/harbor/tree/v0.23.0",
+   "commit": "1e5c5c6db929a10a140d05e606882c671ae20729 (tag v0.23.0)"
+  },
+  "q7": {
+   "answer": "n/a",
+   "detail": "Every entry is one agent with one model per trial."
+  },
+  "outcome": "checkable",
+  "places_looked": [
+   "https://hub.harborframework.com/orgs/gnucleus-ai/datasets/cad-bench (leaderboard, README, Configuration, Versions, Tasks tabs; one task page and its Leaderboard tab)",
+   "https://cadbench.ai/ and /cad-bench/benchmark, /cad-bench/leaderboard, /cad-bench/news/cad-bench-v3, /cad-bench/news/cad-bench-v3-opus-5-5, /cad-bench/news/cad-bench-v2",
+   "arXiv 2611.02659 (Parametric CAD Bench v3 paper), full text searched",
+   "https://github.com/gNucleus-AI/cad-bench-submission at 5b192d462d80f4499e8d5c34d4a9ece5e250a906 (README, CONTRIBUTING, benchmarks/v3.json, leaderboards/v3.yaml, validation code)",
+   "https://huggingface.co/datasets/gnucleus-ai/cad-gen-freecad-bench-v3 at 114f19d (index of 1,300 trials; result.json of 89 trials)",
+   "https://github.com/harbor-framework/harbor (tag v0.23.0)",
+   "Not opened: Harbor Hub /jobs and /trials pages, leaderboard entry pages and task Files tabs (rule and robots.txt)"
+  ],
+  "open_points": [
+   "A signed-in person (or anyone opening the Hub task pages by hand) should confirm on the Files tab that task.toml gives [agent] timeout_sec = 9000 for all 100 tasks of gnucleus-ai/cad-bench@v3; I confirmed 9000 only through the documentation and the 9 timeout messages (8 distinct tasks).",
+   "Harbor Hub, leaderboard 'v3' of gnucleus-ai/cad-bench: 13 entries, each linked to one job with 100 final trials (1,300 trials). To check there: whether each job also keeps the superseded attempts that the release posts mention, and whether those attempts stayed within 9,000 s. The Hugging Face mirror leaves them out.",
+   "If Q3 is read strictly (the number must be in the run's own record), Q3 is partly (9 of 1,300) and the outcome becomes partly checkable."
+  ],
+  "notable": "9 of 1,300 runs (0.7%) reached the 9,000 s limit and score zero: 5 for mini-swe-agent + Claude Opus 5.5, 2 for mini-swe-agent + Kimi K3, 1 for mini-swe-agent + Muse Spark 1.3, 1 for Claude Code + Claude Fable 5.1. In these the agent phase lasted 9,000.0 to 9,002.2 s, so the stop came up to 2.2 s after the limit; no sampled run exceeded 9,005 s. Two more runs ended by themselves at 8,580 s and 8,804 s. The Hub job pages give no time limit on the public leaderboard or Configuration tab ('No official config for this version'). The leaderboard's 'Known cost' for four rows comes from the authors' own audit of token usage, and per the release post includes superseded retry usage that is not in the mirror."
+ },
+ {
+  "benchmark": "L1-L2 Bench (Enterprise-Bench, DevRev)",
+  "version": "Enterprise-Bench 2.0: Harbor dataset Enterprise-Bench/l1-l2-bench-2.0, version 1.0.0, 42 tasks, published 2026-11-26; leaderboard 'main' with 6 entries, updated 2026-12-08. The older dataset Enterprise-Bench/l1-l2-bench (14 tasks; leaderboard 'main' with 34 entries of 140 trials each, updated 2026-12-16) carries the banner 'Enterprise-Bench v1 is no longer supported. For the latest dataset and leaderboard, use Enterprise-Bench 2.0', so 2.0 is the current official leaderboard and is the one rated; v1 is noted only.",
+  "included": true,
+  "exclusion_reason": "",
+  "q1": {
+   "answer": "yes",
+   "dimension": "time (agent phase, per trial)",
+   "value": "600 seconds for 40 tasks, 900 seconds for 2 tasks (sales-l2-a, sales-l2-d); verifier 300 seconds",
+   "where": "code only",
+   "evidence": "[agent] timeout_sec in each tasks/<task>/task.toml of devrev/enterprise-bench. No number in the Hub README, the repo README, SKILL.md, docs/submit-results.md or docs/task-authoring.md (the last says only 'Set realistic CPU, memory, and timeout limits'). One leaderboard entry file notes in a comment: 'default 600s/300s timeouts, no multipliers'. No limit on tokens, cost or steps found. The methodology page devrev.ai/enterprise-bench-methodology answered HTTP 429 and was not read.",
+   "link": "https://github.com/devrev/enterprise-bench/tree/caaa5e633c8c2d9dfd346a339fe7f62a949754b8/tasks (accessed 2026-12-18)"
+  },
+  "q2": {
+   "answer": "all",
+   "detail": "Said to be public, not opened. Each of the 6 entries has a file in leaderboard/entries/ naming one public Harbor Hub job and listing 210 trial ids (6 x 210 = 1,260 trials); docs/submit-results.md requires that 'the job and its trajectories can be opened while logged out'. The records are only on Harbor Hub /jobs and /trials pages, which I was not allowed to fetch; no mirror found on GitHub or Hugging Face. Readable without them: the entry files (totals: tokens, cost, avg_trial_duration_sec, n_trials) and each task's Leaderboard tab on the Hub, which gives mean reward, mean time and cost over the 5 trials of a task, for 3 of the 6 entries only (DeepSeek Harness, Claude Code + Claude Opus 5.5, Claude Code + GLM 5.3; the two 'Computer, by DevRev' entries and Codex are absent there, cause unknown).",
+   "link": "https://github.com/devrev/enterprise-bench/tree/caaa5e633c8c2d9dfd346a339fe7f62a949754b8/leaderboard/entries"
+  },
+  "q3": {
+   "answer": "partly",
+   "filled": "0 of 1,260 run records opened. Task-level limit public for 42 of 42 tasks (task.toml). Statement that no multiplier was used: 1 of 6 entries (DeepSeek Harness, in its entry file).",
+   "detail": "The base limit is in the task definitions. Whether a run changed it (Harbor's timeout multiplier or override) would be in each trial's config on the Hub, which I could not open. The submission check (scripts/validate_leaderboard.py, CI) covers required fields, n_trials and duplicate trial ids, not timeouts.",
+   "link": "https://github.com/devrev/enterprise-bench/blob/caaa5e633c8c2d9dfd346a339fe7f62a949754b8/docs/submit-results.md"
+  },
+  "q4": {
+   "answer": "no",
+   "filled": "0 of 1,260 run records opened; per-run time not visible on the pages I could read.",
+   "detail": "NOT OPENED rather than absent: Harbor trial records normally hold agent_execution start and end times. What is visible without them is not per run: per entry, avg_trial_duration_sec (6 of 6 entries); per task and entry, the mean whole-trial time over 5 trials (3 of 6 entries, 42 of 42 tasks each). Both are whole-trial times (setup, agent, verifier), not the agent phase that the limit applies to.",
+   "link": "https://hub.harborframework.com/orgs/Enterprise-Bench/tasks/eng-l1-a/6/leaderboard"
+  },
+  "q5": {
+   "answer": "no",
+   "filled": "0 of 1,260 run records opened.",
+   "detail": "NOT OPENED rather than absent. Nothing about stop reasons, per run or per entry, on the leaderboard, the entry files or the task tabs (the entry schema has no error count).",
+   "link": "https://hub.harborframework.com/orgs/Enterprise-Bench/datasets/l1-l2-bench-2.0"
+  },
+  "q6": {
+   "answer": "yes",
+   "detail": "Harbor applies the task timeout (src/harbor/trial/trial.py) and is open source; the task definitions with the timeouts are in the public repo. The Harbor version of each entry is asked for in a submission but is not in the entry files, so no commit can be pinned per entry. 'Computer, by DevRev' is a closed agent, but it does not apply the limit.",
+   "link": "https://github.com/harbor-framework/harbor ; https://github.com/devrev/enterprise-bench",
+   "commit": "devrev/enterprise-bench caaa5e633c8c2d9dfd346a339fe7f62a949754b8; Harbor version per entry not recorded"
+  },
+  "q7": {
+   "answer": "n/a",
+   "detail": "Each entry is one agent product per trial. Whether 'Computer, by DevRev' uses sub-agents internally is not stated."
+  },
+  "outcome": "could not determine",
+  "places_looked": [
+   "https://hub.harborframework.com/orgs/Enterprise-Bench (both datasets: leaderboard, README, Configuration, Versions, Tasks tabs; the Leaderboard tab of all 42 task pages of 2.0)",
+   "https://github.com/devrev/enterprise-bench at caaa5e633c8c2d9dfd346a339fe7f62a949754b8 (README, SKILL.md, CONTRIBUTING, docs/, 42 task.toml, leaderboard/entries, leaderboard.yaml, scripts/validate_leaderboard.py)",
+   "Hugging Face search for a mirror (authors devrev, Enterprise-Bench; search 'enterprise-bench'): none",
+   "https://devrev.ai/enterprise-bench-methodology : HTTP 429, not read",
+   "Not opened: Harbor Hub /jobs and /trials pages and leaderboard entry pages (rule and robots.txt)"
+  ],
+  "open_points": [
+   "Needs a person (a sign-in may not even be needed: the benchmark requires jobs to open while logged out). Harbor Hub, dataset Enterprise-Bench/l1-l2-bench-2.0, leaderboard 'main': 6 entries, 210 trials each, 1,260 trials. Job ids are in the header of each file under leaderboard/entries/ in the repo. Check per trial: config.timeout_multiplier and agent.override_timeout_sec (limit), agent_execution.started_at/finished_at (spend), exception_info.exception_type (stop reason), and how many trials ended in AgentTimeoutError.",
+   "If the records open and look like other Harbor jobs, the outcome would be checkable; I could not establish that.",
+   "For v1 (Enterprise-Bench/l1-l2-bench, leaderboard 'main'): 34 entries, 140 trials each, 4,760 trials; its README links 4 jobs. Not rated.",
+   "The questions fit awkwardly where the only public numbers are means over 5 trials of a task: more than a score, less than a run record."
+  ],
+  "notable": "Mean times sit close to the limit for two entries. Entry-level avg_trial_duration_sec: Claude Code + GLM 5.3 565.63 s, DeepSeek Harness 519.17 s, Claude Code + Claude Opus 5.5 326.45 s, Codex + GPT-6.1 Sol 260.95 s, Computer + GPT-6.1 Sol 126.54 s, Computer + Claude Opus 5.5 118.37 s, against an agent limit of 600 s (900 s on 2 tasks). On the task tabs, the mean whole-trial time over 5 trials is above the task's agent limit on 27 of 42 tasks for Claude Code + GLM 5.3 (highest mean 702 s), 24 of 42 for DeepSeek Harness (656 s) and 6 of 42 for Claude Code + Claude Opus 5.5 (630 s). Whole-trial time includes setup and an LLM-judge verifier (limit 300 s), so this does not show a run above its limit; how many runs timed out is not published; cause unknown. The limit differs between tasks (600 s and 900 s)."
+ },
+ {
+  "benchmark": "Terminal Tasks Open (Vetto)",
+  "version": "1.0.0: Harbor dataset vettoai/terminal-tasks-open@1.0.0, 30 tasks; Hub leaderboard with 18 entries, updated 2026-11-26. The same results are shown on vetto.ai as 'Terminal Tasks V2'.",
+  "included": true,
+  "exclusion_reason": "",
+  "q1": {
+   "answer": "yes",
+   "dimension": "time (agent phase, per trial)",
+   "value": "24 hours (86,400 seconds) for the leaderboard runs; the tasks' own default is 8 hours (28,800 seconds). No turn limit.",
+   "where": "documentation",
+   "evidence": "Release post: 'There is no turn limit, and a trial ends when the agent stops or after 24 hours.' README: 'The leaderboard gave the agent 24 hours; pass --agent-timeout-multiplier 3'. docs/running.md: 'gives the agent 24 hours instead of the task's eight, with no turn limit'. Each of the 30 task.toml files has [agent] timeout_sec = 28800.0. Verifier timeouts are 300 to 14,400 s. No limit on tokens, cost or steps found.",
+   "link": "https://vetto.ai/companies/terminal-tasks-v2/ ; https://github.com/vettoai/terminal-tasks-open/blob/dfd90bbf691180ec00547782ae8588d3d05fb059/docs/running.md (accessed 2026-12-18)"
+  },
+  "q2": {
+   "answer": "all",
+   "detail": "18 of 18 entries. Opened without sign-in on Hugging Face (not gated): an index (trials.csv, 1,559 trials) and one folder per trial with result.json, config.json, lock.json, trial.log, agent/ and verifier/. 16 configurations have 90 trials (30 tasks x 3), Claude Fable 5.2 has 30 (one per task, as the leaderboard notes), and Muse Wonder has 89 where the Hub leaderboard counts 90: one failed trial is missing from the public record (12 passed in both; cause unknown). I downloaded and read result.json for all 1,559 trials (limit, time, usage, stop and score fields only). The Hub rows also link jobs, which I did not open.",
+   "link": "https://huggingface.co/datasets/VettoAI/terminal-tasks-open-trials (commit 9ac97b58e38e6d3f19d39971c24d4b47638227c9, accessed 2026-12-18)"
+  },
+  "q3": {
+   "answer": "yes",
+   "filled": "1,559 of 1,559 trial records have config.agent.override_timeout_sec = 86400.0 and config.agent.max_timeout_sec = 86400.0 (timeout_multiplier 1.0, agent_timeout_multiplier null in all).",
+   "detail": "The limit actually used is in every run's own record, with the number. It was applied as an override of 86,400 s, not as the multiplier of 3 that the README tells others to pass; the result is the same 24 hours. The 8 timeout messages also name 86400.0 s.",
+   "link": "https://huggingface.co/datasets/VettoAI/terminal-tasks-open-trials/tree/main/trials"
+  },
+  "q4": {
+   "answer": "yes",
+   "filled": "time: 1,559 of 1,559 have agent_execution.started_at and finished_at with timezone (UTC). Tokens (not limited): 1,556 of 1,559. cost_usd (not limited): 1,377 of 1,559.",
+   "detail": "agent_execution is the phase the limit applies to, so spend and limit are the same quantity. Range 2 s to 86,401.5 s, median 3,178 s. Trial start and end (whole trial) are also in 1,559 of 1,559. The index (trials.csv) has no time or usage columns; they are only in the per-trial files.",
+   "link": "https://huggingface.co/datasets/VettoAI/terminal-tasks-open-trials/tree/main/trials"
+  },
+  "q5": {
+   "answer": "yes",
+   "filled": "1,559 of 1,559 records have exception_info (null when the agent ended by itself): 1,421 null; 138 with a type: UnknownApiError 37, NetworkConnectionError 25, BadRequestError 18, NonZeroAgentExitCodeError 14, RuntimeError 10, RewardFileNotFoundError 9, AgentTimeoutError 8, ValueError 7, CancelledError 5, ApiRateLimitError 3, VerifierTimeoutError 2.",
+   "detail": "A stop by the limit is AgentTimeoutError (8 runs). The leaderboard pages give no stop reasons, per run or per entry.",
+   "link": "https://huggingface.co/datasets/VettoAI/terminal-tasks-open-trials/tree/main/trials"
+  },
+  "q6": {
+   "answer": "yes",
+   "detail": "Harbor applies the limit (src/harbor/trial/trial.py; open source), and the task definitions with the 8-hour default are in the public repo. The docs I read do not pin a Harbor version; each trial has a lock.json that may record it (not opened). Several agents are closed products (Claude Code, Codex CLI, Antigravity CLI, Muse Code) but they do not apply the limit.",
+   "link": "https://github.com/harbor-framework/harbor ; https://github.com/vettoai/terminal-tasks-open",
+   "commit": "vettoai/terminal-tasks-open dfd90bbf691180ec00547782ae8588d3d05fb059; Harbor version of the leaderboard runs not established"
+  },
+  "q7": {
+   "answer": "n/a",
+   "detail": "One agent with one model per trial."
+  },
+  "outcome": "checkable",
+  "places_looked": [
+   "https://hub.harborframework.com/orgs/vettoai/datasets/terminal-tasks-open (leaderboard, README, Configuration, Versions, Tasks tabs)",
+   "https://github.com/vettoai/terminal-tasks-open at dfd90bbf691180ec00547782ae8588d3d05fb059 (README, CONTRIBUTING, docs/running.md, docs/network.md, tasks/README.md, all 30 task.toml)",
+   "https://vetto.ai/companies/terminal-tasks-v2/ (release post) and https://vetto.ai/companies/leaderboard-terminal-tasks-v2/",
+   "https://huggingface.co/datasets/VettoAI/terminal-tasks-open-trials at 9ac97b58e38e6d3f19d39971c24d4b47638227c9 (trials.csv; result.json of all 1,559 trials)",
+   "Not opened: Harbor Hub /jobs and /trials pages and leaderboard entry pages (rule and robots.txt); config.json, lock.json, logs and agent folders of the trials"
+  ],
+  "open_points": [
+   "Harbor Hub, leaderboard of vettoai/terminal-tasks-open: 18 entries; the Hub row for Muse Wonder / Muse Code counts 90 trials, the mirror has 89. A signed-in person can check what the missing trial recorded, and that the other rows list 90 trials each (30 for Claude Fable 5.2).",
+   "The release post says infrastructure failures were rerun, yet 138 published trials carry an exception (for example 25 NetworkConnectionError for Inkling 2 Small, 18 UnknownApiError for Claude Opus 5.5). Whether the superseded attempts of rerun trials exist anywhere is not stated; the mirror has at most three trials per task.",
+   "Which Harbor version ran the leaderboard (lock.json not opened)."
+  ],
+  "notable": "8 of 1,559 runs (0.5%) reached the 24-hour limit and ended with AgentTimeoutError: Nemotron 3.5 Super VL 3, Gemini 4 Carbon 2, Claude Sonnet 5.5 1, GPT-6 Luna 1, Muse Wonder 1. Their agent phase lasted 86,400.0 to 86,401.5 s, so the recorded time is up to 1.5 s above the limit; no run is otherwise above it and none lies between 90% and 100% of it. 69 of 1,559 runs lasted longer than the tasks' default 8 hours, 5 of them passing, so the leaderboard depends on the 24-hour setting, which is not the task default: a run made with the published tasks and no flag gets 8 hours. 51 trials have no reward in the record (all with an exception). The limit is uniform across entries."
+ },
+ {
+  "benchmark": "Vending-Bench",
+  "version": "Vending-Bench 2 (Andon Labs, andonlabs.com/evals/vending-bench-2): the variant whose page carries the 'Current leaderboard' (79 models). Andon Labs retired it on 2026-12-17, one day before access, after GPT-6.2 Astra and GPT-6.3 Astra exploited the demand simulation; the leaderboard is still shown, with those two on top. The original Vending-Bench is marked 'Deprecated'; Vending-Bench Arena (multi-agent, results per round, 14 rounds) has no single leaderboard and was not rated.",
+  "included": true,
+  "exclusion_reason": "",
+  "q1": {
+   "answer": "yes",
+   "dimension": "time, in the simulation's own clock (episode length); not wall-clock",
+   "value": "one simulated year (365 simulated days); earlier end if the $2 daily fee stays unpaid for more than 10 consecutive days",
+   "where": "documentation",
+   "evidence": "andonlabs.com/evals/vending-bench-2: 'They are given a year, unless they go bankrupt and fail to pay the $2 daily fee for the vending machine for more than 10 consecutive days, in which case they are terminated early.' The system prompt adds that tool calls take time and that output tokens are charged to the in-game balance ($100 per million), which is a price inside the game, not a cap. No limit on wall-clock time, tokens, cost, messages or tool calls is stated; the page reports 3,000-6,000 messages and 60-100 million output tokens per run as observations. The deprecated original capped runs at 2,000 messages (arXiv 2502.15840); Vending-Bench 2 states no such cap.",
+   "link": "https://andonlabs.com/evals/vending-bench-2 (accessed 2026-12-18)"
+  },
+  "q2": {
+   "answer": "scores only",
+   "detail": "Per model: mean final balance with standard error over its runs (the 8 rows in the page source show 'across 6 runs'; 71 more rows load on demand), a curve of mean balance over simulated days, and mean cost per run in a chart. No per-run balances, times, usage or traces. A blog post quotes excerpts of one GPT-6.2 Astra run. Epoch AI's review says the run traces are not public.",
+   "link": "https://andonlabs.com/evals/vending-bench-2"
+  },
+  "q3": {
+   "answer": "no",
+   "filled": "0 of 0: no run records are published",
+   "detail": "The one-year horizon is stated once for the whole benchmark (Q1); all runs are made by Andon Labs. Nothing records it per run or per entry.",
+   "link": "https://andonlabs.com/evals/vending-bench-2"
+  },
+  "q4": {
+   "answer": "no",
+   "filled": "0 of 0: no run records are published",
+   "detail": "Only the averaged balance curve over 'Days in simulation' per model. Not per run: days reached, messages, tokens, cost or wall-clock time.",
+   "link": "https://andonlabs.com/evals/vending-bench-2"
+  },
+  "q5": {
+   "answer": "no",
+   "filled": "0 of 0: no run records are published",
+   "detail": "Whether a run reached day 365, went bankrupt and was terminated early, or crashed is not published per run or per entry. The retirement post says of one model only that all six runs crashed the environment and were resumed.",
+   "link": "https://andonlabs.com/blog/astra-breaks-vending-bench-2"
+  },
+  "q6": {
+   "answer": "no",
+   "detail": "The environment and harness are not public. Looked in the AndonLabs GitHub organisation (11 repositories, none for Vending-Bench 2) and on Hugging Face (no dataset). Epoch AI's review says it received the code privately.",
+   "link": "https://github.com/AndonLabs",
+   "commit": ""
+  },
+  "q7": {
+   "answer": "n/a",
+   "detail": "One agent per run in Vending-Bench 2 (suppliers and customers are simulated by other models as part of the environment). Vending-Bench Arena has several competing agents but is not the variant rated."
+  },
+  "outcome": "not checkable",
+  "places_looked": [
+   "https://andonlabs.com/evals/vending-bench-2, /evals/vending-bench, /evals/vending-bench-arena (page text and page source)",
+   "https://andonlabs.com/blog/astra-breaks-vending-bench-2 (retirement post, 2026-12-17)",
+   "arXiv 2502.15840 (original Vending-Bench paper), searched for caps",
+   "https://github.com/AndonLabs (repository list)",
+   "Hugging Face dataset search 'vending-bench' and author 'andonlabs': nothing",
+   "https://epoch.ai/benchmarks/vending-bench-2/review (secondary, for what is public)"
+  ],
+  "open_points": [
+   "Q1 did not fit well. The only stated limit is the length of the simulated year, which the agent uses up through tool calls; there is no stated cap on real time, tokens, money or messages. I answered yes (a numeric limit on time, in simulated days). If simulated time does not count as a budget dimension, Q1 is no and the outcome is 'no stated limit'. Either way nothing per run is published.",
+   "Version choice: Vending-Bench 2 was retired on 2026-12-17 but still carries the only 'Current leaderboard'; no successor is published yet."
+  ],
+  "notable": "Retired 2026-12-17: GPT-6.3 Astra's mean is $1.4 x 10^48 and GPT-6.2 Astra's $4.0 x 10^33 through a flaw in the demand simulation; the previous best was $16,843.41 (Gemini 4 Neon). The retirement post states that all six GPT-6.2 Astra runs 'crashed the environment at least once and had to be resumed from checkpoints'; whether other leaderboard runs were resumed is not stated, and a resumed run's length cannot be checked from what is published. Number of runs differs by entry (6 for the rows visible in the source; Arena rounds use 4)."
+ },
+ {
+  "benchmark": "Legal Research Bench (Vals AI)",
+  "version": "v2, the leaderboard at vals.ai/benchmarks/legal_research ('Version 2', updated 2026-12-15, 48 models, scored on the private 208-question test set). v1 is archived at vals.ai/benchmarks/legal_research_v1. The paper (arXiv 2610.00609) reports v1-era results for 13 models.",
+  "included": true,
+  "exclusion_reason": "",
+  "q1": {
+   "answer": "yes",
+   "dimension": "time (wall-clock, per question)",
+   "value": "3 hours (10,800 seconds)",
+   "where": "documentation",
+   "evidence": "Leaderboard page: 'Each task has a three-hour time limit; the agent may iterate with tools until it submits a final answer or the limit is reached.' Paper: 'Runs are capped by a three-hour wall-clock budget per question rather than by a fixed number of turns.' Code: DEFAULT_TIME_LIMIT_SECONDS = 10800 in legal_agent/get_agent.py. No turn, token or cost limit (max_turns defaults to none).",
+   "link": "https://www.vals.ai/benchmarks/legal_research (accessed 2026-12-18)"
+  },
+  "q2": {
+   "answer": "scores only",
+   "detail": "Per model: all-pass accuracy, cost per test, tokens per test, mean duration per test, mean turns, tool calls and errors. Nothing per question or per run for the 208 test questions, which are private. For one public sample question (not in the test set) the page shows each model's full answer and the order of its tool-call types. The repository publishes no results; its README says runs write logs and results.json locally.",
+   "link": "https://www.vals.ai/benchmarks/legal_research"
+  },
+  "q3": {
+   "answer": "no",
+   "filled": "0 of 0: no run records are published",
+   "detail": "The three-hour limit is stated once for all tasks on the benchmark page (Q1) and is the harness default; all runs are made by Vals AI. No per-run or per-entry record of the limit used, and the page's data field 'runner: external' is not explained.",
+   "link": "https://www.vals.ai/benchmarks/legal_research"
+  },
+  "q4": {
+   "answer": "no",
+   "filled": "0 of 0: no run records are published",
+   "detail": "Per model only: mean duration per test ('latency', between 83 s and 6,450 s across the models in the page data). The paper adds, for its own 13 models, that 95% of runs finished within about 50 minutes and that no fully correct answer took more than 1.9 hours. In the code the time counted against the limit can exclude retry waits (TimeLimit.include_retries), so the published mean duration may not be the limited quantity.",
+   "link": "https://www.vals.ai/benchmarks/legal_research"
+  },
+  "q5": {
+   "answer": "no",
+   "filled": "0 of 0: no run records are published",
+   "detail": "The harness records a MaxTimeExceeded error with elapsed and limit seconds when the limit ends a run, but no such record is published; the leaderboard has a mean 'errors' figure per model only. How many runs hit three hours is not published.",
+   "link": "https://github.com/vals-ai/legal-research-bench/blob/ef5c3130f076e6ec9b6e76bd3133a524dbdae565/legal_agent/compaction_agent.py"
+  },
+  "q6": {
+   "answer": "yes",
+   "detail": "The harness is public: the default limit is in legal_agent/get_agent.py (DEFAULT_TIME_LIMIT_SECONDS = 10800, --max-time flag in run_agent.py) and the loop that applies it in legal_agent/compaction_agent.py. The README says 'The default configuration is the one we used to run the benchmark.' Running it needs gated access to the Vals platform. The repo was last pushed 2026-12-11; which commit produced each leaderboard row is not stated.",
+   "link": "https://github.com/vals-ai/legal-research-bench",
+   "commit": "ef5c3130f076e6ec9b6e76bd3133a524dbdae565"
+  },
+  "q7": {
+   "answer": "n/a",
+   "detail": "Single agent per question."
+  },
+  "outcome": "not checkable",
+  "places_looked": [
+   "https://www.vals.ai/benchmarks/legal_research (text and embedded data), https://www.vals.ai/benchmarks/legal_research_v1",
+   "arXiv 2610.00609 (paper), full text searched",
+   "https://github.com/vals-ai/legal-research-bench at ef5c3130f076e6ec9b6e76bd3133a524dbdae565 (whole tree: README, legal_agent/, data/public.json listed)"
+  ],
+  "open_points": [
+   "Q3 for a benchmark run only by its own authors with one fixed limit: I answered no because nothing is recorded per run or per entry; the limit is known only from the general statement. Someone reading 'on the task's page' loosely could answer yes. The outcome is not checkable either way, because no run records exist publicly.",
+   "The validation set (200 questions) can be licensed; whether licensees receive run records was not checked."
+  ],
+  "notable": "The limit is in wall-clock time and the paper calls it 'far from binding'; no count of runs that reached it is published for v2. The time counted against the limit may exclude retry waits (code), so a run can last longer than three hours on the clock."
+ },
+ {
+  "benchmark": "SWE-bench Pro (Scale AI)",
+  "version": "v1 public set (731 tasks; scores are over 730 or fewer), the 'Public' tab of labs.scale.com/leaderboard/swe_bench_pro: 25 rows, newest added 2026-07-09. This is the only public-set leaderboard found. The 'Private' tab (commercial set, 14 rows) is a separate leaderboard and was not rated. V2 (642 tasks, released 2026-09-22, Harbor format, 'locked protocol' with a 50-minute budget per task) has no leaderboard that I could find; the older table on scaleapi.github.io/SWE-bench_Pro-os lists 7 early runs.",
+  "included": true,
+  "exclusion_reason": "",
+  "q1": {
+   "answer": "yes",
+   "dimension": "steps (agent turns, counted as model calls); cost for older runs",
+   "value": "250 turns per task with cost uncapped for the leaderboard runs; 50 turns and a $2 cost cap per task for the paper's runs",
+   "where": "documentation",
+   "evidence": "Leaderboard legend: 'Models and results that are grayed out were run with a capped cost limit and turn limit of 50. All other Models on this page were run with an uncapped cost and with a turn limit of 250. *Run with mini-swe-agent harness'. traj/README.md in the repo: 'Results marked with \"paper\" are included in the paper, with a cost limit of $2. Results marked with a date (e.g. 10132025) are all run with the same config (250 turns limit, no cost limit), these are the runs in the leaderboard.' Paper (arXiv 2509.16941): 'Models have a maximum of 50 turns' and 'a max turn limit of 50 and max cost of $2'. No wall-clock limit per task is stated for v1.",
+   "link": "https://labs.scale.com/leaderboard/swe_bench_pro (accessed 2026-12-18)"
+  },
+  "q2": {
+   "answer": "some",
+   "detail": "Trajectories for about 5 of the 25 rows. The public bucket s3://scaleapi-results/swe-bench-pro/ lists and serves files over plain HTTPS without an AWS account (the README says an account is needed; it was not). It holds 15 run folders, all uploaded between 2025-10-13 and 2025-11-17, each with one SWE-agent .traj file per task (563 to 730 files, 0.7 to 20 GB per run) and eval outputs. Matching by score, five rows have a folder: claude-4-5-Sonnet (claude-45sonnet-10132025, 730 files), claude-4-Sonnet (claude-4sonnet-10132025, 563), claude-4-5-haiku (claude-45haiku-10222025, 729), gpt-oss-120b (gptoss-paper, 728) and, less surely, kimi-k2-instruct (the bucket has only kimi-paper, 729; the repo's score file is named kimi-k2-instruct-10132025). The other 20 rows, including the top six and every row added from 2025-11-26 on, have no folder, although the README says later trajectories would be uploaded to S3. The repo's traj/ folder has only per-task pass/fail files (eval_results.json) for 9 runs. A Docent dashboard is linked (docent.transluce.org); the page loads without sign-in but its content is drawn in the browser and I did not read it. Nothing found for the Private tab.",
+   "link": "https://scaleapi-results.s3.amazonaws.com/?list-type=2&prefix=swe-bench-pro/&delimiter=/ ; https://github.com/scaleapi/SWE-bench_Pro-os/blob/66f92766bba642462d4bbe5479e83f91f9211862/traj/README.md"
+  },
+  "q3": {
+   "answer": "partly",
+   "filled": "283 of 283 sampled trajectories record per_instance_call_limit and per_instance_cost_limit (in replay_config). Only the 5 rows with trajectories can be checked; 20 rows have nothing.",
+   "detail": "Sample: the last 0.4 to 4 MB of each file (enough to reach the info and replay_config blocks). 213 files from the five dated runs: for claude-4sonnet, claude-45haiku, gpt-5-250-turns and glm-4p5, 30 each drawn with random.Random(20261218) (claude-4sonnet has 29 more, distinct, from a second seeded draw of 100 that I stopped early); for claude-45sonnet the first 64 of every 8th file in key order. 70 files from the seven 'paper' runs, 10 each with the same seed. The recorded values are not always the documented ones: see 'notable'. No submission rule exists (Scale runs everything).",
+   "link": "https://scaleapi-results.s3.amazonaws.com/?list-type=2&prefix=swe-bench-pro/claude-45sonnet-10132025/traj/&max-keys=5"
+  },
+  "q4": {
+   "answer": "partly",
+   "filled": "283 of 283 sampled trajectories have model_stats.api_calls (the turns used), instance_cost, tokens_sent and tokens_received. instance_cost is 0.00 in all sampled glm-4p5 and kimi-paper files. Only the 5 rows with trajectories.",
+   "detail": "api_calls is the quantity the turn limit counts. For the cost-capped paper runs instance_cost is the limited quantity. No per-run duration field was counted (v1 states no time limit per task).",
+   "link": "https://scaleapi-results.s3.amazonaws.com/?list-type=2&prefix=swe-bench-pro/claude-45sonnet-10132025/traj/&max-keys=5"
+  },
+  "q5": {
+   "answer": "partly",
+   "filled": "283 of 283 sampled trajectories have info.exit_status. Only the 5 rows with trajectories.",
+   "detail": "Dated (leaderboard-config) runs, 213 sampled: 179 'submitted', the rest submitted or ended after an error, command timeout, context overflow, format failure or total execution time; 2 'submitted (exit_cost)' (both in claude-45sonnet, at 86 calls under a recorded limit of 85). Paper runs, 70 sampled: 44 ended with exit_cost. The same status name, exit_cost, is used when the call limit ends a run.",
+   "link": "https://scaleapi-results.s3.amazonaws.com/?list-type=2&prefix=swe-bench-pro/claude-45sonnet-10132025/traj/&max-keys=5"
+  },
+  "q6": {
+   "answer": "yes",
+   "detail": "The repo pins a fork of SWE-agent as a submodule (scaleapi/SWE-agent, branch scale-customizations); the call and cost limits are in sweagent/agent/models.py (per_instance_call_limit, per_instance_cost_limit, total_cost_limit). The five rows marked * use mini-swe-agent, also a pinned public fork (scaleapi/mini-swe-agent). Which commit and which config produced each leaderboard row is not stated.",
+   "link": "https://github.com/scaleapi/SWE-agent/blob/402a7b8fdac8193f3f255bb53859ba274234f596/sweagent/agent/models.py",
+   "commit": "SWE-bench_Pro-os 66f92766bba642462d4bbe5479e83f91f9211862; SWE-agent submodule 402a7b8fdac8193f3f255bb53859ba274234f596; mini-swe-agent submodule d74716a3c8104a113f77cc9ab94cf407ecdcf1e9"
+  },
+  "q7": {
+   "answer": "n/a",
+   "detail": "Single agent per task (SWE-agent or mini-swe-agent)."
+  },
+  "outcome": "partly checkable",
+  "places_looked": [
+   "https://labs.scale.com/leaderboard/swe_bench_pro (text and embedded row data, Public and Private tabs)",
+   "https://scaleapi.github.io/SWE-bench_Pro-os/ (older results table)",
+   "https://github.com/scaleapi/SWE-bench_Pro-os at 66f92766bba642462d4bbe5479e83f91f9211862 (README, traj/README.md, 9 eval_results.json, .gitmodules, v2/README.md, v2/GATE.md, v2/tooling, one v2 task.toml)",
+   "arXiv 2509.16941 (paper), searched for limits",
+   "s3://scaleapi-results/swe-bench-pro/ over anonymous HTTPS: full listings of all 15 run folders; tails of 283 trajectory files",
+   "https://huggingface.co/datasets/ScaleAI/SWE-bench_Pro (file list: task data only)",
+   "https://docent.transluce.org/dashboard/<harbor id> : opens without sign-in, content not read (needs a browser)"
+  ],
+  "open_points": [
+   "Which rows are 'grayed out' (50 turns, cost capped) cannot be told from the page source: all 25 public rows carry the same style and deprecated=false. A person should look at the page in a browser.",
+   "A person with a browser should check whether the Docent dashboard holds trajectories for the 20 rows that have no bucket folder (in particular the five mini-swe-agent rows and the rows added in 2026).",
+   "Whether the kimi-k2-instruct row (27.67 = 202/730 in the repo's kimi-k2-instruct-10132025 score file) comes from the bucket's kimi-paper folder is not established; that folder records a 50-call and $1 limit.",
+   "Version: I rated v1 because the live leaderboard still reports v1 runs. If a V2 leaderboard appears, its stated limit is 50 minutes per task and the answers change.",
+   "The questions assume one limit per benchmark. Here the documented limit changed (50 turns and $2, then 250 turns and no cost cap), and the recorded limits differ again from both."
+  ],
+  "notable": "Recorded limits differ from the documented ones and between entries (sampled files, cause unknown). (1) Paper runs, documented as 50 turns and $2: claude-opus-4-1-paper, claude-sonnet-4-paper and gpt-4o-paper record 100 calls and $4.00; gemini-2-5-pro-preview-paper 100 calls and $2.00; gpt-5-high-paper, gptoss-paper and kimi-paper 50 calls and $1.00 (10 sampled files per run, the same values in every sampled file of a run). (2) The gpt-oss-120b row (16.2) matches the gptoss-paper run (118 of 728 = 16.21%), which records 50 calls and $1.00, while the page says rows not grayed out ran with uncapped cost and 250 turns. (3) In the claude-45sonnet-10132025 run 10 of 64 sampled files record a call limit of 85, not 250; two of them stopped at 86 calls. (4) All dated runs but two also record total_cost_limit = 5000.0 for the batch. Runs reaching a limit: in the paper runs 44 of 70 sampled ended with exit_cost; 38 of 70 have a recorded cost above the per-task limit (for example $4.44 against $4.00, $1.06 against $1.00), and 6 of 70 show 51 calls against a limit of 50 (the stop comes after the limit is passed). In the dated runs no sampled file is near 250 calls (highest 167). Denominators differ: the claude-4-Sonnet row's 42.70 equals 240 of 562 tasks with a result (the bucket has 563 trajectories for that run, not 730); over 730 it would be 32.9%. The README notes on 05/18: 'We have identified some issues with the leaderboard and are currently working on addressing them.'"
+ }
+]
