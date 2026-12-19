@@ -53,7 +53,7 @@ The passes gave the same outcome for 35 of 37. After that, ten outcomes changed 
 4. FrontierSWE: traces are disallowed for crawlers; open a few in a browser.
 5. BrowseComp: the authors' table dates from 2025 and is no longer updated. It meets the inclusion rule as written; author to confirm.
 6. Harvey LAB: the public runs do not back the current leaderboard. If only the leaderboard counts, it is not checkable.
-7. GAIA (HAL), Open Deep Research: the passes disagree on which agent has 12 and which 20 steps. Not settled.
+7. GAIA (HAL), Open Deep Research: the passes disagree on which agent has 12 and which 20 steps. Settled on 2026-12-19, see "Corrections after a re-check of the sources".
 
 ## Extension, 2026-12-18
 
@@ -187,7 +187,7 @@ of 1,357 s; those without, 30 s.
 ### Corrections after a re-check of the sources, 2026-12-19
 
 A third pass re-opened the sources behind the outcomes of the benchmarks that
-are discussed by name. It changed no outcome. Five points in this log and in
+are discussed by name. It changed no outcome. Six points in this log and in
 the answers needed correcting or adding:
 
 - HAL lists nine leaderboards. Eight are rated here on HAL's own results; the
@@ -206,3 +206,12 @@ the answers needed correcting or adding:
   hours given on the leaderboard.
 - `answers/a_g1.json` cites `Proximal-Labs/frontier-swe`; the repository is
   `frontier-swe-v2`. The answer is left as written.
+
+- GAIA (HAL), Open Deep Research, item 7 above: settled. At each of the five
+  harness versions recorded by the 14 of its entries whose records were read
+  (17 April to 1 October 2025),
+  the pinned agent code sets 20 steps for the search agent and 12 for the
+  manager (`examples/open_deep_research/run.py` in `benediktstroebl/smolagents`
+  at pins 864807bd, 9e3b7783 and 0b3196d3). The first pass had it right; the
+  second pass had the two swapped. Unlike the generalist agent, this agent's
+  limits are the same for every entry.
