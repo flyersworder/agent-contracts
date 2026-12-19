@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from typing import Any
 
 from evaluation.spend_certification.live_demo.budget import message_bytes
@@ -46,6 +47,15 @@ def test_a_prompt_larger_than_its_bound_is_flagged() -> None:
 
 def test_a_call_billed_above_list_price_is_flagged() -> None:
     (call,) = check_calls([*HEAD, reply(50, 10, cost=1.0)], **KW)
+    assert call["price_ok"] is False
+
+
+def test_a_call_billed_at_list_price_is_not_flagged_for_float_rounding() -> None:
+    # The provider reports a decimal figure; the float product can sit one ulp below it.
+    at_list = 50 * PIN + 10 * POUT
+    (call,) = check_calls([*HEAD, reply(50, 10, cost=math.nextafter(at_list, math.inf))], **KW)
+    assert call["price_ok"] is True
+    (call,) = check_calls([*HEAD, reply(50, 10, cost=at_list * 1.001)], **KW)
     assert call["price_ok"] is False
 
 

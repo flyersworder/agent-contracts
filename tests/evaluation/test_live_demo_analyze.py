@@ -114,3 +114,14 @@ def test_billing_is_compared_with_the_recorded_costs_when_usage_is_given(run_dir
         is False
     )
     assert "billing" not in analyze(run_dir)
+
+
+def test_an_unreadable_trajectory_is_counted_and_the_rest_is_still_reported(run_dir: Path) -> None:
+    cell = run_dir / "stock" / "t4"
+    cell.mkdir()
+    (cell / "t4.traj.json").write_text('{"info": {"exit_sta')
+
+    stock = analyze(run_dir)["arms"]["stock"]
+    assert stock["unreadable"] == 1
+    assert stock["runs"] == 3 and stock["over_limit"] == 2
+    assert analyze(run_dir)["arms"]["bounded"]["unreadable"] == 0

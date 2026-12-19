@@ -150,7 +150,7 @@ def bounded(model: WorstCaseModel, **overrides: Any) -> BoundedAgent:
         "per_message_allowance": ALLOWANCE,
         "fixed_prompt_bytes": FIXED,
         "max_output_tokens": ENDPOINT_MAX,
-        "retry_wait_seconds": 0,
+        "retry_wait_scale": 0,
         **overrides,
     }
     return BoundedAgent(model, Env(), **kwargs)
@@ -376,6 +376,21 @@ def test_it_gives_up_after_the_configured_number_of_attempts() -> None:
     assert len(agent.serialize()["info"]["bounded"]["failed_attempts"]) == 3
 
 
+def test_it_retries_as_often_and_waits_as_long_as_the_stock_agents_model_does() -> None:
+    # mini: stop_after_attempt(10), wait_exponential(multiplier=1, min=4, max=60). An arm
+    # that gives up sooner would crash on a provider outage the other arm sits through.
+    from evaluation.spend_certification.live_demo.bounded_agent import (
+        BoundedAgentConfig,
+        retry_wait,
+    )
+
+    fields = BoundedAgentConfig.model_fields
+    assert fields["max_attempts"].default == 10
+    assert fields["retry_wait_scale"].default == 1.0
+    assert [retry_wait(n) for n in range(1, 10)] == [4, 4, 4, 8, 16, 32, 60, 60, 60]
+    assert retry_wait(3, scale=0) == 0
+
+
 def test_the_model_makes_one_http_request_per_attempt_so_none_goes_uncounted() -> None:
     from minisweagent.models.openrouter_model import OpenRouterAPIError, OpenRouterModel
 
@@ -397,7 +412,7 @@ def test_the_model_makes_one_http_request_per_attempt_so_none_goes_uncounted() -
         output_price=POUT,
         max_attempts=2,
         max_output_tokens=ENDPOINT_MAX,
-        retry_wait_seconds=0,
+        retry_wait_scale=0,
     )
     with pytest.raises(OpenRouterAPIError):
         agent.run("the task")

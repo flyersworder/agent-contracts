@@ -8,19 +8,24 @@ Needs mini-SWE-agent (not a project dependency)::
 from __future__ import annotations
 
 import json
+import subprocess
+import threading
 from typing import TYPE_CHECKING, Any
 
 import pytest
 
 pytest.importorskip("minisweagent")
 
-from evaluation.spend_certification.live_demo import records
+from evaluation.spend_certification.live_demo import records, run
 from evaluation.spend_certification.live_demo.run import (
     build_config,
     cell_order,
     choose_tasks,
+    missing_cells,
     remove_image,
     run_cell,
+    run_with_timeout,
+    write_settings,
 )
 from tests.evaluation.test_live_demo_bounded_agent import Env, WorstCaseModel
 
@@ -206,3 +211,87 @@ def test_an_image_whose_container_never_goes_away_is_left_in_place() -> None:
     assert removed is False
     assert not any(c[0] == "rmi" for c in docker.commands)
     assert len(docker.commands) == 7  # at 0, 5, ..., 30 seconds
+
+
+@pytest.mark.parametrize(
+    "error", [subprocess.TimeoutExpired(["docker", "ps"], 300), FileNotFoundError("docker")]
+)
+def test_a_docker_failure_while_removing_an_image_does_not_end_the_sweep(
+    error: Exception,
+) -> None:
+    def broken(args: list[str]) -> str:
+        raise error
+
+    assert remove_image("swebench/img:latest", docker=broken, sleep=lambda _s: None) is False
+
+
+def test_a_saved_trajectory_is_whole_or_absent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A file cut off mid-write would be skipped on resume and would break every reader.
+    from minisweagent.agents.default import DefaultAgent
+
+    class DiskFull(DefaultAgent):
+        def save(self, path: Path | None, *extra_dicts: dict) -> dict:
+            assert path is not None
+            path.write_text('{"info": {"exit_sta')
+            raise OSError("no space left on device")
+
+    monkeypatch.setitem(run.ARMS, "stock", DiskFull)
+    config = build_config(BASE, arm="stock", **SETTINGS)
+    with pytest.raises(OSError, match="no space left"):
+        run_cell(
+            INSTANCE,
+            "stock",
+            config,
+            tmp_path,
+            make_model=lambda c: WorstCaseModel(),
+            make_env=lambda c, i: Env(),
+        )
+    assert not (tmp_path / "stock" / "django__django-1" / "django__django-1.traj.json").exists()
+
+
+def test_settings_are_written_once_and_a_resume_with_other_settings_is_refused(
+    tmp_path: Path,
+) -> None:
+    settings = {"cost_limit": 0.03, "seed": 0, "arms": ["stock", "bounded"]}
+    write_settings(tmp_path, settings)
+    write_settings(tmp_path, dict(settings))  # a resume with the same settings is fine
+    assert json.loads((tmp_path / "settings.json").read_text()) == settings
+
+    # Finished cells are skipped, so other settings would mix two experiments in one folder.
+    with pytest.raises(ValueError, match="cost_limit"):
+        write_settings(tmp_path, {**settings, "cost_limit": 0.05})
+    assert json.loads((tmp_path / "settings.json").read_text()) == settings
+
+
+def test_cells_that_left_neither_a_trajectory_nor_an_error_file_are_listed(tmp_path: Path) -> None:
+    for arm, task, name in [("stock", "t1", "t1.traj.json"), ("bounded", "t1", "error.txt")]:
+        (tmp_path / arm / task).mkdir(parents=True)
+        (tmp_path / arm / task / name).write_text("{}")
+    (tmp_path / "stock" / "t2").mkdir()  # started, never finished
+
+    assert missing_cells(tmp_path, ["t1", "t2"], ["stock", "bounded"]) == [
+        ("t2", "stock"),
+        ("t2", "bounded"),
+    ]
+
+
+def test_a_cell_past_its_timeout_is_reported_and_its_thread_handed_back() -> None:
+    # The thread cannot be killed; the caller keeps it so the run can wait for it at the end
+    # and a slow cell still gets to save its record.
+    release, done = threading.Event(), []
+
+    def slow() -> str:
+        release.wait(5)
+        done.append(1)
+        return "Submitted"
+
+    status, thread = run_with_timeout(0.05, slow)
+    assert status == "CellTimeout" and thread.is_alive()
+    release.set()
+    thread.join(5)
+    assert done == [1]
+
+    status, thread = run_with_timeout(5, lambda: "Submitted")
+    assert status == "Submitted" and not thread.is_alive()

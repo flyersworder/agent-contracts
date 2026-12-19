@@ -71,9 +71,13 @@ def analyze(
         status: Counter[str] = Counter()
         calls: list[dict[str, Any]] = []
         recorded = assumed = 0.0
-        failed = format_errors = model_calls = 0
+        failed = format_errors = model_calls = unreadable = 0
         for path in sorted((run_dir / arm).glob("*/*.traj.json")):
-            trajectory = json.loads(path.read_text())
+            try:
+                trajectory = json.loads(path.read_text())
+            except (OSError, ValueError):  # records.convert reports it as an issue
+                unreadable += 1
+                continue
             info, messages = trajectory["info"], trajectory["messages"]
             cost = info["model_stats"]["instance_cost"]
             costs.append(cost)
@@ -97,6 +101,7 @@ def analyze(
         over = [c / limit - 1 for c in costs if c > limit]
         result["arms"][arm] = {
             "runs": len(costs),
+            "unreadable": unreadable,
             "exit_status": dict(sorted(status.items())),
             "verdicts": dict(sorted(verdicts[arm].items())),
             "over_limit": len(over),

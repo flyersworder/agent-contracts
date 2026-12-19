@@ -29,6 +29,7 @@ from typing import Any
 from evaluation.spend_certification.live_demo.budget import prompt_token_bound, reported_usage
 
 FIXED_BYTES, ALLOWANCE = 1024, 16  # BoundedAgentConfig's defaults
+PRICE_TOLERANCE = 1e-9  # relative: the provider reports a decimal, the product is a float
 
 
 def check_calls(
@@ -63,7 +64,8 @@ def check_calls(
                 "max_tokens": cap,
                 "prompt_ok": prompt <= bound,
                 "price_ok": isinstance(cost, int | float)
-                and cost <= prompt * input_price + completion * output_price,
+                and cost
+                <= (prompt * input_price + completion * output_price) * (1 + PRICE_TOLERANCE),
                 "cap_ok": None if cap is None else completion <= cap,
             }
         )

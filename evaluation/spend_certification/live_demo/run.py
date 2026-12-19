@@ -15,10 +15,19 @@ it cannot run ``BoundedAgent``; this runner reuses its environment and model
 factories instead.
 
 The two arms of a task run back to back, and which arm goes first alternates
-from task to task, so neither arm sits in its own block of time. A cell that
-has a trajectory is not run again. Each cell writes
-``OUT/<arm>/<instance>/<instance>.traj.json``, which ``records.py`` and
+from task to task, so neither arm sits in its own block of time. Each cell
+writes ``OUT/<arm>/<instance>/<instance>.traj.json``, which ``records.py`` and
 ``check_bounds.py`` read; a cell that could not start writes ``error.txt``.
+
+A cell that has a trajectory is not run again, whatever its exit status: a run
+that ended in an exception still spent money, so its record stays. Delete the
+cell's folder to run it again. OUT belongs to one set of settings; a resume
+with other settings is refused.
+
+A cell past ``--cell-timeout-seconds`` is logged as ``CellTimeout`` and left
+running: its thread cannot be killed, and its agent goes on until one of its
+own limits stops it. The run waits ``--drain-seconds`` at the end for such
+cells to save their record, and exits non-zero if any cell left none.
 """
 
 from __future__ import annotations
@@ -26,6 +35,7 @@ from __future__ import annotations
 import argparse
 import copy
 import json
+import os
 import queue
 import random
 import subprocess
@@ -142,14 +152,48 @@ def run_cell(
         )
         return status
     elapsed = time.time() - started
-    agent.save(
-        path,
-        {
-            "info": {"exit_status": status, "elapsed_s": elapsed, **extra},
-            "instance_id": instance_id,
-        },
-    )
+    # Whole or absent: a file cut off mid-write would be skipped on resume.
+    partial = path.with_name(path.name + ".partial")
+    try:
+        agent.save(
+            partial,
+            {
+                "info": {"exit_status": status, "elapsed_s": elapsed, **extra},
+                "instance_id": instance_id,
+            },
+        )
+        os.replace(partial, path)
+    finally:
+        partial.unlink(missing_ok=True)
     return status
+
+
+def write_settings(out: Path, settings: Mapping[str, Any]) -> None:
+    """Write ``settings.json``, or refuse if OUT already holds a run with other settings.
+
+    Finished cells are skipped on a resume, so other settings would put two
+    experiments in one folder under the settings of the second.
+    """
+    path = out / "settings.json"
+    if path.exists():
+        old = json.loads(path.read_text())
+        differing = sorted(k for k in {*old, *settings} if old.get(k) != settings.get(k))
+        if differing:
+            raise ValueError(f"{path} holds a run with other settings: {', '.join(differing)}")
+        return
+    out.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(settings, indent=1))
+
+
+def missing_cells(out: Path, tasks: Sequence[str], arms: Sequence[str]) -> list[tuple[str, str]]:
+    """The (task, arm) cells that left neither a trajectory nor an error file."""
+    return [
+        (task, arm)
+        for task in tasks
+        for arm in arms
+        if not (out / arm / task / f"{task}.traj.json").exists()
+        and not (out / arm / task / "error.txt").exists()
+    ]
 
 
 def _docker(args: Sequence[str]) -> str:
@@ -174,22 +218,30 @@ def remove_image(
     and no disk is freed. So wait for the containers to go, and never force.
     """
     waited = 0.0
-    while docker(["ps", "-a", "-q", "--filter", f"ancestor={image}"]).strip():
-        if waited >= wait_seconds:
-            return False
-        sleep(poll_seconds)
-        waited += poll_seconds
-    docker(["rmi", image])
+    try:
+        while docker(["ps", "-a", "-q", "--filter", f"ancestor={image}"]).strip():
+            if waited >= wait_seconds:
+                return False
+            sleep(poll_seconds)
+            waited += poll_seconds
+        docker(["rmi", image])
+    except (subprocess.SubprocessError, OSError):  # a stuck daemon must not end the sweep
+        return False
     return True
 
 
-def _run_with_timeout(seconds: float, fn: Callable[[], str]) -> str:
-    """Run ``fn`` in a daemon thread; on timeout leave it behind (never a blocking executor)."""
+def run_with_timeout(seconds: float, fn: Callable[[], str]) -> tuple[str, threading.Thread]:
+    """Run ``fn`` in a daemon thread; on timeout leave it behind (never a blocking executor).
+
+    The thread cannot be killed: a cell past its timeout keeps running, and its agent
+    keeps paying for calls until one of its own limits stops it. The thread is handed
+    back so the caller can wait for it before the process exits.
+    """
     result: list[str] = []
     thread = threading.Thread(target=lambda: result.append(fn()), daemon=True)
     thread.start()
     thread.join(seconds)
-    return result[0] if result else "CellTimeout"
+    return (result[0] if result else "CellTimeout"), thread
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -207,10 +259,21 @@ def main(argv: Sequence[str] | None = None) -> int:
     p.add_argument("--input-price", type=float, required=True, help="USD per input token")
     p.add_argument("--output-price", type=float, required=True, help="USD per output token")
     p.add_argument("--min-output-tokens", type=int, default=512)
-    p.add_argument("--max-output-tokens", type=int, default=32768)
+    p.add_argument(
+        "--max-output-tokens",
+        type=int,
+        default=4096,
+        help="ceiling on a call's output cap; also bounds what a lost request is charged",
+    )
     p.add_argument("--arms", default="stock,bounded")
     p.add_argument("--workers", type=int, default=1)
     p.add_argument("--cell-timeout-seconds", type=float, default=3600.0)
+    p.add_argument(
+        "--drain-seconds",
+        type=float,
+        default=900.0,
+        help="at the end, wait this long for cells that passed their timeout to save a record",
+    )
     p.add_argument("--pull-timeout-seconds", type=int, default=1800)
     p.add_argument(
         "--remove-images", action="store_true", help="remove a task's image after its arms"
@@ -242,12 +305,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         "pull_timeout": args.pull_timeout_seconds,
     }
     configs = {arm: build_config(base, arm=arm, **settings) for arm in arms}
-    args.out.mkdir(parents=True, exist_ok=True)
-    (args.out / "settings.json").write_text(
-        json.dumps(
-            {**settings, "seed": args.seed, "arms": arms, "dataset": DATASET, "tasks": tasks},
-            indent=1,
-        )
+    write_settings(
+        args.out,
+        {**settings, "seed": args.seed, "arms": arms, "dataset": DATASET, "tasks": tasks},
     )
 
     by_task: dict[str, list[str]] = {}
@@ -257,6 +317,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     for task in tasks:
         work.put(task)
     lock = threading.Lock()
+    abandoned: list[threading.Thread] = []
 
     def worker() -> None:
         while True:
@@ -276,8 +337,10 @@ def main(argv: Sequence[str] | None = None) -> int:
                         make_env=get_sb_environment,
                     )
 
-                status = _run_with_timeout(args.cell_timeout_seconds, cell)
+                status, thread = run_with_timeout(args.cell_timeout_seconds, cell)
                 with lock:
+                    if thread.is_alive():
+                        abandoned.append(thread)
                     print(f"{time.strftime('%H:%M:%S')} {task} {arm} {status}", flush=True)
             if args.remove_images:
                 remove_image(get_swebench_docker_image_name(instances[task]))
@@ -287,7 +350,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         t.start()
     for t in threads:
         t.join()
-    return 0
+    deadline = time.monotonic() + args.drain_seconds
+    for t in abandoned:  # still running and still spending; let them save their record
+        t.join(max(0.0, deadline - time.monotonic()))
+    missing = missing_cells(args.out, tasks, arms)
+    for task, arm in missing:
+        print(f"no record: {task} {arm}", flush=True)
+    return 1 if missing else 0
 
 
 if __name__ == "__main__":

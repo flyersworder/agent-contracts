@@ -50,11 +50,24 @@ class BoundedAgentConfig(AgentConfig):
     fixed_prompt_bytes: int = 1024
     """Bytes sent besides the messages (the tool schema), counted on the first call."""
     max_output_tokens: int = 0
-    """The endpoint's own maximum for ``max_tokens`` (0 = none)."""
-    max_attempts: int = 5
-    """Requests per model call before the error is raised."""
-    retry_wait_seconds: float = 4.0
-    """Pause before another attempt."""
+    """A ceiling on ``max_tokens`` (0 = none): the endpoint's own maximum or less.
+
+    It also bounds what a lost attempt is charged. Without it the cap is everything
+    the budget can pay for, so one timed-out request uses up the run.
+    """
+    max_attempts: int = 10
+    """Requests per model call before the error is raised (mini's own count)."""
+    retry_wait_scale: float = 1.0
+    """Multiplies the pauses of ``retry_wait``; 0 for tests."""
+
+
+def retry_wait(attempt: int, *, scale: float = 1.0) -> float:
+    """Seconds to pause after failed attempt ``attempt`` (from 1).
+
+    mini's schedule, ``wait_exponential(multiplier=1, min=4, max=60)``, so that both
+    arms sit through the same provider outage.
+    """
+    return scale * min(60.0, max(4.0, 2.0 ** (attempt - 1)))
 
 
 def _refused(error: BaseException) -> bool:
@@ -154,7 +167,7 @@ class BoundedAgent(DefaultAgent):
                 )
                 if attempt == config.max_attempts:
                     raise
-                time.sleep(config.retry_wait_seconds)
+                time.sleep(retry_wait(attempt, scale=config.retry_wait_scale))
                 continue
             message.setdefault("extra", {})["budget"] = budget
             self.cost += message["extra"].get("cost", 0.0)
