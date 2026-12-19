@@ -165,3 +165,44 @@ Settled on 2026-12-18: SMDD-Bench (checkable), Vending-Bench 2 (no stated limit)
 
 1. BrowseComp: its only results table is the fixed one in the April 2025 paper, with the authors' own systems. Inclusion rule 2 as written ("a results table kept by the benchmark's authors") admits it; rated no stated limit. **Kept.**
 2. Harvey LAB: the 17,494 public-set runs are not behind any board; the host's own README says they "were completed before the release of the private test set", whose results the board shows. The protocol's unit is the results table "and what its authors or submitters publish behind it". Read that way it is not checkable, with the public runs kept as a note. **Rated not checkable.** No other "partly" rating rests on runs that back no entry (both passes' notes searched).
+
+### Terminal-Bench 4.1 recounted, 2026-12-19
+
+`scripts/tb41_recount.py` opened two trials from each of the 73 leaderboard
+entries (fixed seed), with the official Harbor CLI and a free account, reading
+only timing fields; output in `data/tb41_recount.jsonl`.
+
+| Entries | What the two sampled trials show |
+|---|---|
+| 15 | both record the agent's own start and end |
+| 1 | one records them, one does not |
+| 22 | trial files open, neither records the agent's own times |
+| 35 | trial files cannot be downloaded ("Artifact not found") for either trial |
+
+So 16 of 73 entries have a sampled trial with the agent's own times, the same
+count the first pass reached from mean durations (73 minus 57). It is a sample
+of two trials per entry, not a census. Trials with agent times lasted a median
+of 1,357 s; those without, 30 s.
+
+### Corrections after a re-check of the sources, 2026-12-19
+
+A third pass re-opened the sources behind the outcomes of the benchmarks that
+are discussed by name. It changed no outcome. Five points in this log and in
+the answers needed correcting or adding:
+
+- HAL lists nine leaderboards. Eight are rated here on HAL's own results; the
+  ninth, SWE-bench Verified Mini, is a subset of SWE-bench Verified, which is
+  rated on its own leaderboard.
+- HAL's generalist agent: 40 steps make 51 model calls, and three of the five
+  early GAIA entries stop at exactly 51. It is not a strict ceiling: nine of
+  the 15 CORE-Bench Hard records that state 40 have runs above 51 calls (eight
+  reach 52 to 57, one 121), and a later GAIA record that states 40 reaches 130.
+  Cause unknown.
+- Mercor (APEX-Agents) refused scripted requests on 18 and 19 December, its
+  robots.txt included, so no rule against automated clients was read there.
+  The sites that bar automated clients by rule are FrontierSWE (its run
+  pages), DeepSWE and SMDD-Bench.
+- Terminal Tasks Open's README states both figures: 8 hours per task, and 24
+  hours given on the leaderboard.
+- `answers/a_g1.json` cites `Proximal-Labs/frontier-swe`; the repository is
+  `frontier-swe-v2`. The answer is left as written.
