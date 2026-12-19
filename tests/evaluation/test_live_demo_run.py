@@ -19,6 +19,7 @@ from evaluation.spend_certification.live_demo.run import (
     build_config,
     cell_order,
     choose_tasks,
+    remove_image,
     run_cell,
 )
 from tests.evaluation.test_live_demo_bounded_agent import Env, WorstCaseModel
@@ -167,3 +168,41 @@ def test_the_image_pull_gets_more_time_than_minis_two_minutes() -> None:
     for arm in ("stock", "bounded"):
         environment = build_config(BASE, arm=arm, **SETTINGS)["environment"]
         assert environment == {"cwd": "/testbed", "pull_timeout": 1800}
+
+
+class FakeDocker:
+    """Answers ``docker ps`` with the containers still using the image, and logs every command."""
+
+    def __init__(self, polls_with_a_container: int) -> None:
+        self.left = polls_with_a_container
+        self.commands: list[list[str]] = []
+
+    def __call__(self, args: list[str]) -> str:
+        self.commands.append(list(args))
+        if args[0] == "ps":
+            self.left -= 1
+            return "6ff8e988a990\n" if self.left >= 0 else ""
+        return ""
+
+
+def test_an_image_is_removed_only_once_no_container_uses_it() -> None:
+    # mini stops a container in the background; removing the image while the container
+    # still exists only drops the tag and leaves its 4 GB of layers on disk.
+    docker = FakeDocker(polls_with_a_container=2)
+
+    assert remove_image("swebench/img:latest", docker=docker, sleep=lambda _s: None) is True
+
+    ps = ["ps", "-a", "-q", "--filter", "ancestor=swebench/img:latest"]
+    assert docker.commands == [ps, ps, ps, ["rmi", "swebench/img:latest"]]
+
+
+def test_an_image_whose_container_never_goes_away_is_left_in_place() -> None:
+    docker = FakeDocker(polls_with_a_container=10**6)
+
+    removed = remove_image(
+        "swebench/img:latest", docker=docker, sleep=lambda _s: None, wait_seconds=30, poll_seconds=5
+    )
+
+    assert removed is False
+    assert not any(c[0] == "rmi" for c in docker.commands)
+    assert len(docker.commands) == 7  # at 0, 5, ..., 30 seconds

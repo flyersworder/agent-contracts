@@ -152,6 +152,37 @@ def run_cell(
     return status
 
 
+def _docker(args: Sequence[str]) -> str:
+    done = subprocess.run(
+        ["docker", *args], capture_output=True, text=True, check=False, timeout=300
+    )
+    return done.stdout
+
+
+def remove_image(
+    image: str,
+    *,
+    docker: Callable[[Sequence[str]], str] = _docker,
+    sleep: Callable[[float], None] = time.sleep,
+    wait_seconds: float = 120,
+    poll_seconds: float = 5,
+) -> bool:
+    """Remove a task's image once no container uses it; report whether it was removed.
+
+    mini stops a container in the background. ``docker rmi -f`` on an image whose
+    container still exists only drops the tag: the layers stay as an untagged image
+    and no disk is freed. So wait for the containers to go, and never force.
+    """
+    waited = 0.0
+    while docker(["ps", "-a", "-q", "--filter", f"ancestor={image}"]).strip():
+        if waited >= wait_seconds:
+            return False
+        sleep(poll_seconds)
+        waited += poll_seconds
+    docker(["rmi", image])
+    return True
+
+
 def _run_with_timeout(seconds: float, fn: Callable[[], str]) -> str:
     """Run ``fn`` in a daemon thread; on timeout leave it behind (never a blocking executor)."""
     result: list[str] = []
@@ -182,7 +213,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     p.add_argument("--cell-timeout-seconds", type=float, default=3600.0)
     p.add_argument("--pull-timeout-seconds", type=int, default=1800)
     p.add_argument(
-        "--remove-images", action="store_true", help="docker rmi a task's image after its arms"
+        "--remove-images", action="store_true", help="remove a task's image after its arms"
     )
     args = p.parse_args(argv)
 
@@ -249,10 +280,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 with lock:
                     print(f"{time.strftime('%H:%M:%S')} {task} {arm} {status}", flush=True)
             if args.remove_images:
-                image = get_swebench_docker_image_name(instances[task])
-                subprocess.run(
-                    ["docker", "rmi", "-f", image], capture_output=True, check=False, timeout=300
-                )
+                remove_image(get_swebench_docker_image_name(instances[task]))
 
     threads = [threading.Thread(target=worker, daemon=True) for _ in range(max(1, args.workers))]
     for t in threads:
