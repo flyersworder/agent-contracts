@@ -46,6 +46,7 @@ SETTINGS: dict[str, Any] = {
     "output_price": 5e-7,
     "min_output_tokens": 512,
     "max_output_tokens": 1000,
+    "pull_timeout": 1800,
 }
 INSTANCE = {"instance_id": "django__django-1", "problem_statement": "It is broken."}
 
@@ -159,3 +160,10 @@ def test_a_cell_that_cannot_start_leaves_an_error_file_and_no_trajectory(tmp_pat
     cell = tmp_path / "stock" / "django__django-1"
     assert not (cell / "django__django-1.traj.json").exists()
     assert "image pull failed" in (cell / "error.txt").read_text()
+
+
+def test_the_image_pull_gets_more_time_than_minis_two_minutes() -> None:
+    # A SWE-bench image is about 4 GB; with mini's default the cell fails before it starts.
+    for arm in ("stock", "bounded"):
+        environment = build_config(BASE, arm=arm, **SETTINGS)["environment"]
+        assert environment == {"cwd": "/testbed", "pull_timeout": 1800}

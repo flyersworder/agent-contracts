@@ -73,6 +73,7 @@ def build_config(
     output_price: float,
     min_output_tokens: int,
     max_output_tokens: int,
+    pull_timeout: int,
 ) -> dict[str, Any]:
     """mini's config for one arm: ``base`` (its ``swebench.yaml``) plus the demo's settings."""
     if arm not in ARMS:
@@ -93,6 +94,8 @@ def build_config(
         "step_limit": step_limit,
         "context": {"context_class": "full"},
     }
+    # A SWE-bench image is about 4 GB; mini allows the pull two minutes.
+    config["environment"] = {**config.get("environment", {}), "pull_timeout": pull_timeout}
     if arm == "bounded":
         config["agent"] |= {
             "input_price": input_price,
@@ -177,6 +180,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     p.add_argument("--arms", default="stock,bounded")
     p.add_argument("--workers", type=int, default=1)
     p.add_argument("--cell-timeout-seconds", type=float, default=3600.0)
+    p.add_argument("--pull-timeout-seconds", type=int, default=1800)
     p.add_argument(
         "--remove-images", action="store_true", help="docker rmi a task's image after its arms"
     )
@@ -204,6 +208,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "output_price": args.output_price,
         "min_output_tokens": args.min_output_tokens,
         "max_output_tokens": args.max_output_tokens,
+        "pull_timeout": args.pull_timeout_seconds,
     }
     configs = {arm: build_config(base, arm=arm, **settings) for arm in arms}
     args.out.mkdir(parents=True, exist_ok=True)
