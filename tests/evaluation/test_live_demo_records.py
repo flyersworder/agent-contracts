@@ -183,3 +183,17 @@ def test_main_reports_a_trajectory_it_cannot_read_as_an_issue(tmp_path: Path) ->
     report = certify_runs(load_records(out), CONFIG)
     assert report.certificates == ()
     assert not report.coverage_complete
+
+
+def test_a_worst_case_charge_for_a_lost_attempt_is_part_of_the_recorded_cost(
+    tmp_path: Path,
+) -> None:
+    t = trajectory([0.004, 0.004], instance_cost=0.011)
+    t["info"]["bounded"] = {
+        "assumed_cost_usd": 0.003,
+        "failed_attempts": [{"error": "TimeoutError"}],
+    }
+    (cert,) = certify(tmp_path, t)
+    assert cert.verdict is Verdict.CERTIFIED
+    assert cert.record.consumption.cost_usd == 0.011
+    assert cert.record.grant.derivation.inputs["assumed_cost_usd"] == 0.003

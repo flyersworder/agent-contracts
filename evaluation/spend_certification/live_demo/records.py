@@ -15,9 +15,11 @@ mini-SWE-agent 3.1.0):
   bounds ``time_s``; mini reads a limit of 0 as none. Tokens and tool calls have
   no limit;
 - the cost as the sum of the cost each call recorded (a reply, or a format
-  error, which is billed too). It must equal ``info.model_stats.instance_cost``,
-  the total the agent stopped on; if it does not, the cost is not recorded and
-  an issue says so;
+  error, which is billed too), plus what ``BoundedAgent`` charged at worst case
+  for attempts whose outcome it could not know (``info.bounded.assumed_cost_usd``;
+  the recorded cost is then an upper bound). The sum must equal
+  ``info.model_stats.instance_cost``, the total the agent stopped on; if it
+  does not, the cost is not recorded and an issue says so;
 - the calls from ``info.model_stats.api_calls``;
 - the stop from ``info.exit_status``. ``LimitsExceeded`` is a stop on the
   dimension the exit message names (``stop_dimension``, written by
@@ -132,7 +134,8 @@ def record_from_trajectory(
     }
 
     per_call = [_number(_mapping(_mapping(m).get("extra")).get("cost")) for m in messages]
-    summed = math.fsum(c for c in per_call if c is not None)
+    assumed = _number(_mapping(info.get("bounded")).get("assumed_cost_usd")) or 0.0
+    summed = math.fsum([assumed, *(c for c in per_call if c is not None)])
     total = _number(stats.get("instance_cost"))
     raw_calls = _number(stats.get("api_calls"))
     calls = (
@@ -176,7 +179,12 @@ def record_from_trajectory(
             {"dimension": "time_s", "phase": "agent", "source_event": "exit_status=TimeExceeded"}
         )
 
-    inputs = {"agent_type": str(config.get("agent_type", "")), "exit_status": status or ""}
+    inputs: dict[str, Any] = {
+        "agent_type": str(config.get("agent_type", "")),
+        "exit_status": status or "",
+    }
+    if assumed:
+        inputs["assumed_cost_usd"] = assumed  # worst-case charges inside cost_usd
     derivation = {"adapter": ADAPTER, "formula": FORMULA, "inputs": inputs}
     provenance = {"harness": f"mini-swe-agent {info.get('mini_version', '')}".strip()}
     model = _mapping(config.get("model")).get("model_name")
