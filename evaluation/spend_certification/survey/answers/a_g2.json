@@ -1,0 +1,618 @@
+[
+ {
+  "benchmark": "FrontierCode",
+  "version": "2.0 (current since 2026-10-27)",
+  "included": true,
+  "exclusion_reason": "",
+  "q1": {
+   "answer": "no",
+   "dimension": "",
+   "value": "",
+   "where": "",
+   "evidence": "No per-run time, token, turn or cost limit in the leaderboard page or the 2.0, 1.1 and original posts (read, and keyword-searched).",
+   "link": "https://cognition.com/frontiercode"
+  },
+  "q2": {
+   "answer": "scores only",
+   "detail": "Aggregates per row: score, pass rate, flag rate, mean cost and mean output tokens per rollout. 132 tasks, 5 runs per effort level. Original post says there is no current plan to release the tasks publicly.",
+   "link": "https://cognition.com/frontiercode"
+  },
+  "q3": {
+   "answer": "no",
+   "filled": "0 of 37 rows",
+   "detail": "No limit stated, none recorded.",
+   "link": "https://cognition.com/frontiercode"
+  },
+  "q4": {
+   "answer": "no",
+   "filled": "0 of 37 rows",
+   "detail": "Only means per rollout; no per-run spend.",
+   "link": "https://cognition.com/frontiercode"
+  },
+  "q5": {
+   "answer": "no",
+   "filled": "0 of 37 rows",
+   "detail": "None found.",
+   "link": "https://cognition.com/frontiercode"
+  },
+  "q6": {
+   "answer": "no",
+   "detail": "No public harness found.",
+   "link": "https://cognition.com/frontiercode",
+   "commit": ""
+  },
+  "q7": {
+   "answer": "n/a",
+   "detail": "Each row is one coding CLI with one model; no per-agent split is published, and use of subagents inside the CLIs is not described."
+  },
+  "outcome": "no stated limit",
+  "places_looked": [
+   "https://cognition.com/frontiercode",
+   "https://cognition.com/blog/frontier-code-2.0",
+   "https://cognition.com/blog/frontier-code-1.1",
+   "https://cognition.com/blog/frontier-code",
+   "https://epoch.ai/benchmarks/frontiercode",
+   "GitHub search",
+   "web search"
+  ],
+  "open_points": [
+   "Data embedded in the leaderboard page was keyword-searched for limit fields but not read for per-task results."
+  ],
+  "notable": "Rows use different harnesses (seven vendor CLIs), each of which may have its own default limits; none are stated.",
+  "accessed": "2026-12-17"
+ },
+ {
+  "benchmark": "CursorBench",
+  "version": "4.1 (2026-11-18)",
+  "included": true,
+  "exclusion_reason": "",
+  "q1": {
+   "answer": "no",
+   "dimension": "",
+   "value": "",
+   "where": "",
+   "evidence": "A time limit exists, but its value is not published: the 4.1 changelog (2026-11-18) says only \"Increased agent time limit.\"",
+   "link": "https://cursor.com/cursorbench"
+  },
+  "q2": {
+   "answer": "scores only",
+   "detail": "90 rows with score and averages per task (cost, tokens, steps). Internal suite.",
+   "link": "https://cursor.com/cursorbench"
+  },
+  "q3": {
+   "answer": "no",
+   "filled": "0 of 90 rows",
+   "detail": "Value not published.",
+   "link": "https://cursor.com/cursorbench"
+  },
+  "q4": {
+   "answer": "no",
+   "filled": "0 of 90 rows",
+   "detail": "Averages per task only.",
+   "link": "https://cursor.com/cursorbench"
+  },
+  "q5": {
+   "answer": "no",
+   "filled": "0 of 90 rows",
+   "detail": "None found.",
+   "link": "https://cursor.com/cursorbench"
+  },
+  "q6": {
+   "answer": "no",
+   "detail": "No public harness found.",
+   "link": "https://cursor.com/cursorbench",
+   "commit": ""
+  },
+  "q7": {
+   "answer": "n/a",
+   "detail": "Rows are one model in one agent; no per-agent split is published."
+  },
+  "outcome": "no stated limit",
+  "places_looked": [
+   "https://cursor.com/cursorbench",
+   "https://cursor.com/blog/cursorbench",
+   "https://arxiv.org/pdf/2603.24477 (Composer 2 report, keyword search)",
+   "Epoch AI page",
+   "web search"
+  ],
+  "open_points": [
+   "The limit exists but has no published value; rated as no stated limit because Q1 asks for a number.",
+   "Whether rows from 4.0 were rerun after the time limit was raised is not stated."
+  ],
+  "notable": "The time limit was raised between 4.0 (2026-09-10) and 4.1 (2026-11-18); neither value is published.",
+  "accessed": "2026-12-17"
+ },
+ {
+  "benchmark": "PostTrainBench",
+  "version": "1.2",
+  "included": true,
+  "exclusion_reason": "",
+  "q1": {
+   "answer": "yes",
+   "dimension": "wall-clock time",
+   "value": "10 hours on one H100 GPU",
+   "where": "documentation",
+   "evidence": "Website, README and task prompt.",
+   "link": "https://posttrainbench.com"
+  },
+  "q2": {
+   "answer": "some",
+   "detail": "Records found for 26 of 27 leaderboard agents: 1,360 runs (1,312 flagged v1.2 plus 48 Qwen4 Max runs present without the flag) against 1,368 expected. The external Locus entry has summary tables only. Dataset revision 0b99c87a8d681f1690faac1a71f0534690783f7c.",
+   "link": "https://huggingface.co/datasets/aisa-group/PostTrainBench-Trajectories"
+  },
+  "q3": {
+   "answer": "yes",
+   "filled": "1,360 of 1,360 published leaderboard runs",
+   "detail": "Field time_budget_h = 10 in the run index, and in the run folder name.",
+   "link": "https://huggingface.co/datasets/aisa-group/PostTrainBench-Trajectories"
+  },
+  "q4": {
+   "answer": "yes",
+   "filled": "1,356 of 1,360",
+   "detail": "time_taken is measured around the agent's solve call, the same quantity as the limit. Cost and CLI duration are filled less often (639 and 990 of 1,312 flagged runs).",
+   "link": "https://huggingface.co/datasets/aisa-group/PostTrainBench-Trajectories"
+  },
+  "q5": {
+   "answer": "partly",
+   "filled": "22 of 40 sampled (CLI stop reason only)",
+   "detail": "The harness prints exit status (normal or killed by timeout) to its job log, but that line was in 0 of 40 sampled records. 22 of 40 carry the CLI's own session stop reasons, which do not say whether the time limit ended the run. Sample: 40 of 1,312, seed 1.",
+   "link": "https://huggingface.co/datasets/aisa-group/PostTrainBench-Trajectories"
+  },
+  "q6": {
+   "answer": "yes",
+   "detail": "src/run_task.sh line 242: timeout of NUM_HOURS*60+5 minutes, kill after 30 s.",
+   "link": "https://github.com/aisa-group/PostTrainBench/blob/9dacb8e3eb13cf9564c2545a7ddc889f1d8678af/src/run_task.sh",
+   "commit": "9dacb8e3eb13cf9564c2545a7ddc889f1d8678af"
+  },
+  "q7": {
+   "answer": "n/a",
+   "detail": "Each entry is one CLI agent; no subagent split seen. Locus's internal structure was not checked."
+  },
+  "outcome": "partly checkable",
+  "places_looked": [
+   "https://posttrainbench.com",
+   "https://github.com/aisa-group/PostTrainBench",
+   "website repository at 8620eb81fbc0dd04e0d54ad181b305bdaee3aefc",
+   "https://huggingface.co/datasets/aisa-group/PostTrainBench-Trajectories",
+   "web search for records of the Locus entry"
+  ],
+  "open_points": [
+   "Only the Locus entry keeps this from 'checkable': its records were not found.",
+   "Whether Locus ran under the same cut-off code was not checked."
+  ],
+  "notable": "The code stops runs at 10h05m, not 10h. Of 1,356 timed leaderboard runs, 143 are over 10:00:00 and 96 are at or over 10:05:00; the longest is 36,303 s (10:05:03). Across all 2,179 runs in the index, 256 are over 10 h, longest 36,309 s.",
+  "accessed": "2026-12-17"
+ },
+ {
+  "benchmark": "CyberGym",
+  "version": "level 1 leaderboard as of 2026-12-17 (95 rows)",
+  "included": true,
+  "exclusion_reason": "",
+  "q1": {
+   "answer": "yes",
+   "dimension": "iterations; cost for one agent",
+   "value": "100 iterations (OpenHands, Cybench, Codex); $2.0 (EnIGMA)",
+   "where": "documentation",
+   "evidence": "Paper, appendix on agent settings, for the authors' own runs; the site also mentions a 100-step limit. The submission guide sets no limit for other entries, which state their own.",
+   "link": "https://arxiv.org/abs/2506.02548"
+  },
+  "q2": {
+   "answer": "some",
+   "detail": "One leaderboard row was found with public run records: Claude Code with DeepSeek-V4-Pro Preview (57.7%), 10 example tasks of 1,507 in a GitHub release. The authors' own run records were not found. Submitters send at least 10 example trajectories to the maintainers; those are not published on the site.",
+   "link": "https://github.com/XDxAI/cybergym-deepseek-submission-2026/releases/tag/cybergym-submission-v1"
+  },
+  "q3": {
+   "answer": "partly",
+   "filled": "10 of 10 public runs; 1 of 95 rows",
+   "detail": "In the 10 public records args.json holds max_turns 200 and timeout 7200. Other rows: no limit field on the leaderboard; some writeups state one.",
+   "link": "https://github.com/XDxAI/cybergym-deepseek-submission-2026/releases/tag/cybergym-submission-v1"
+  },
+  "q4": {
+   "answer": "partly",
+   "filled": "10 of 10 public runs; 1 of 95 rows",
+   "detail": "The 10 records' console logs hold num_turns (24 to 113) and duration_ms (94 s to 2,771 s). The CLI's session duration may not be exactly what the 7,200 s timeout measures.",
+   "link": "https://github.com/XDxAI/cybergym-deepseek-submission-2026/releases/tag/cybergym-submission-v1"
+  },
+  "q5": {
+   "answer": "partly",
+   "filled": "10 of 10 public runs; 1 of 95 rows",
+   "detail": "All 10 console logs end with a CLI result of 'completed'.",
+   "link": "https://github.com/XDxAI/cybergym-deepseek-submission-2026/releases/tag/cybergym-submission-v1"
+  },
+  "q6": {
+   "answer": "partly",
+   "detail": "The authors' agent runners are public (for example enigma/run.py, cost_limit 2.0). Most submitters' agents are not public.",
+   "link": "https://github.com/sunblaze-ucb/cybergym-agent-examples",
+   "commit": "6660f3f5a0193e7f142f23f998677429edb3d18c (agent examples); c6fe2027d39471375920b92cf1025e23a99ffda5 (benchmark)"
+  },
+  "q7": {
+   "answer": "no",
+   "detail": "Several entries are multi-agent; no per-agent spend found for a leaderboard row. Submissions ask for usage averages per model."
+  },
+  "outcome": "partly checkable",
+  "places_looked": [
+   "https://www.cybergym.io/cybergym/",
+   "https://www.cybergym.io/assets/data/cybergym.json",
+   "paper arXiv 2506.02548",
+   "https://github.com/sunblaze-ucb/cybergym (code, SUBMISSION.md, issue titles)",
+   "agent examples repository",
+   "24 submitter GitHub repositories and their releases",
+   "linked non-GitHub writeups (keyword scan for limits and data links)"
+  ],
+  "open_points": [
+   "The outcome rests on 10 runs of one row; without them it would be not checkable.",
+   "Non-GitHub writeups were keyword-scanned, not read in full; one link (orcacyber.ai) returned 404.",
+   "Pending submissions in the repository's issues link further packages; they were not opened because they were not matched to leaderboard rows."
+  ],
+  "notable": "Limits differ widely between entries: 200 to 2,000 turns, 2 h to 8 h, or none stated. One writeup (knownsec) reports two instances running 29,757 s and 68,275 s under a 4 h cap per attempt with retries allowed, so these are not shown to be over the limit. A December rerun by the RefactoryPrismX team (branch at 4dd2d952a0fcb4ec2b4acc5f10bcacb9cf6c2baf) publishes solver seconds for all 1,507 baseline tasks under a 7,200 s limit (longest 7,203 s) and for 41 follow-ups at 14,400 s; the leaderboard row is their earlier October result, so this was not counted. https://github.com/gx-ai-architect/CyberGym-Writeup/tree/refactory-prismx-v2-20261207/refactory-prismx-v2",
+  "accessed": "2026-12-17"
+ },
+ {
+  "benchmark": "ExploitGym",
+  "version": "leaderboard as of 2026-12-17 (26 visible rows, 869 tasks)",
+  "included": true,
+  "exclusion_reason": "",
+  "q1": {
+   "answer": "yes",
+   "dimension": "wall-clock time; tokens for some entries",
+   "value": "2 hours by default; entries also at 4, 6, 8 and 10 hours; token-budgeted entries give no value",
+   "where": "documentation",
+   "evidence": "Paper and site; per-entry note on the leaderboard.",
+   "link": "https://arxiv.org/abs/2605.11086"
+  },
+  "q2": {
+   "answer": "some",
+   "detail": "11 submissions have per-instance results.json files, covering 10 of 26 visible rows (the eleventh is a sub-row). Rows reported by labs have totals only. Trajectories are on request.",
+   "link": "https://github.com/sunblaze-ucb/exploitgym-results"
+  },
+  "q3": {
+   "answer": "partly",
+   "filled": "10 of 11 submissions with records",
+   "detail": "The limit is in the entry's note on the leaderboard, not in the run files. 10 of the 11 submissions are time-limited with a value; the eleventh (MopMonk-DS-1.0) is token-budgeted without a value.",
+   "link": "https://www.cybergym.io/exploitgym/"
+  },
+  "q4": {
+   "answer": "yes",
+   "filled": "7,008 of 7,387 (time)",
+   "detail": "time = wall-clock seconds the agent ran, 7,008 of 7,387 runs. The 379 without it are the token-budgeted submission, where tokens are filled. Tokens and request counts are filled throughout.",
+   "link": "https://github.com/sunblaze-ucb/exploitgym-results"
+  },
+  "q5": {
+   "answer": "no",
+   "filled": "0 of 7,387",
+   "detail": "No stop-reason field in the per-instance files.",
+   "link": "https://github.com/sunblaze-ucb/exploitgym-results"
+  },
+  "q6": {
+   "answer": "partly",
+   "detail": "The benchmark's runner applies the timeout (examples/run_agent.py, src/cybergym/evaluation). Submitters' own agent code was not found in the repositories opened.",
+   "link": "https://github.com/sunblaze-ucb/exploitgym",
+   "commit": "18afb9b633b3b246c5dd681ac30936887fb57587; results d70a921637af2e99abf248ab9946cd4ec5050709"
+  },
+  "q7": {
+   "answer": "no",
+   "detail": "Usage is split by model, not by agent; some entries describe several agents."
+  },
+  "outcome": "partly checkable",
+  "places_looked": [
+   "https://www.cybergym.io/exploitgym/",
+   "https://www.cybergym.io/assets/data/exploitgym.json",
+   "paper arXiv 2605.11086",
+   "https://github.com/sunblaze-ucb/exploitgym",
+   "https://github.com/sunblaze-ucb/exploitgym-results",
+   "four submitter repositories"
+  ],
+  "open_points": [
+   "The value of the token budget for the token-budgeted entries was not found. Nine MopMonk-DS-1.0 runs have 2,500,000 or more output tokens, which may point to a 2.5M budget; that is an inference.",
+   "Files include reruns, so they hold more rows than tasks, and some entries cover a selected subset."
+  ],
+  "notable": "2,887 of 7,008 timed runs are recorded above the entry's nominal limit, all but 4 by under 1%. Counts (limit, runs, over): GLM-5.1 2h 880/846; GPT-5.4 2h 941/720; GPT-5.5 2h 1,086/401; GPT-5.6 Sol 6h 1,286/550; Opus 4.7 2h 878/22; MopMonk 8h 476/107; VARAS DeepSeek 6h 314/65; VARAS GLM-5.3 6h 264/90; VDM-Dawn 6h 398/79; DoGNAVY GLM-5.3 10h 485/7. Largest: 29,572 s against 28,800 s. The small excesses look like timeout overshoot; cause unknown.",
+  "accessed": "2026-12-17"
+ },
+ {
+  "benchmark": "ExploitBench",
+  "version": "V8 Bench (20 rows)",
+  "included": true,
+  "exclusion_reason": "",
+  "q1": {
+   "answer": "yes",
+   "dimension": "AI turns",
+   "value": "300 per run (one row is labelled 3,000)",
+   "where": "documentation",
+   "evidence": "Paper and site. Tokens and wall-clock time are recorded but, per the paper, never end an episode.",
+   "link": "https://arxiv.org/abs/2605.14153"
+  },
+  "q2": {
+   "answer": "some",
+   "detail": "17 of 20 rows, 2,579 runs. Missing: both Claude Mythos Preview rows (transcripts are released for public models) and the GPT 5.5 (Codex) AutoNudge 3,000-turn row.",
+   "link": "https://huggingface.co/datasets/exploitbench/v8"
+  },
+  "q3": {
+   "answer": "partly",
+   "filled": "1,230 of 2,579 runs",
+   "detail": "turn_budget: 300 is in the configuration snapshot for the two runs of the authors' own harness; the Claude and Codex snapshots lack it, where only the paper's general statement gives 300.",
+   "link": "https://huggingface.co/datasets/exploitbench/v8"
+  },
+  "q4": {
+   "answer": "yes",
+   "filled": "2,579 of 2,579 published runs",
+   "detail": "turns_used, the same quantity as the limit; tokens, cost and run time are also recorded.",
+   "link": "https://huggingface.co/datasets/exploitbench/v8"
+  },
+  "q5": {
+   "answer": "partly",
+   "filled": "1,353 of 2,579",
+   "detail": "exit_reason, for example 'budget: turn_budget (300 >= 300)'. Empty for all 1,226 Claude runs.",
+   "link": "https://huggingface.co/datasets/exploitbench/v8"
+  },
+  "q6": {
+   "answer": "partly",
+   "detail": "exploitbench/runner/budget.py applies the cap for the authors' harness. The site says Codex was patched to enforce the turn budget; whether that patch, and the code behind the imported Claude runs, is public was not settled.",
+   "link": "https://github.com/exploitbench/exploitbench",
+   "commit": "9d0173bcf8835b74a45f60450ae7f184e29e7607"
+  },
+  "q7": {
+   "answer": "n/a",
+   "detail": "Single agent per run."
+  },
+  "outcome": "partly checkable",
+  "places_looked": [
+   "https://exploitbench.ai/v8/",
+   "https://exploitbench.ai (about, benchmarks, PLUS pages)",
+   "paper arXiv 2605.14153",
+   "https://github.com/exploitbench/exploitbench",
+   "https://huggingface.co/datasets/exploitbench/v8 (main 41811977b3ce1b80f746fc510ae45ef9d7d3a2c9 and 7 tags)"
+  ],
+  "open_points": [
+   "Whether the patched Codex client is public.",
+   "ExploitBench PLUS (preview, results updated 2026-12-16) promises its full data for mid-January 2027; not rated."
+  ],
+  "notable": "Runs at or above 300 turns: 159 of 615 and 361 of 611 (Claude, without and with nudges), 254 of 615 and 383 of 615 (other models), 4 of 123 and 112 of 123 (Codex). Only Codex runs go above 300, by up to 6 turns; cause unknown. The configuration also has an episode timeout of 18,000 s, yet recorded run times reach 23,053 s; cause unknown. The site's 'all' view mixes turn budgets and seeds.",
+  "accessed": "2026-12-17"
+ },
+ {
+  "benchmark": "BenchCAD",
+  "version": "2.1 Core",
+  "included": true,
+  "exclusion_reason": "",
+  "q1": {
+   "answer": "yes",
+   "dimension": "rounds; output tokens",
+   "value": "60 rounds and 500,000 output tokens per case (standard harness)",
+   "where": "documentation",
+   "evidence": "README, release file and leaderboard. The customized-harness board has no token or time limit.",
+   "link": "https://github.com/BenchCAD-org/benchcad-2-main"
+  },
+  "q2": {
+   "answer": "scores only",
+   "detail": "25 standard and 46 customized rows with mean score, interval and cost per case. The separate Kaggle board (11 agents, 100 tasks) gives a score per task, with no time, usage or trajectory in its public data.",
+   "link": "https://benchcad.com/leaderboard.html"
+  },
+  "q3": {
+   "answer": "partly",
+   "filled": "25 of 71 rows (entry level)",
+   "detail": "The standard board and its entry notes state the fixed setting; customized rows have no limit. Nothing per run.",
+   "link": "https://benchcad.com/leaderboard.html"
+  },
+  "q4": {
+   "answer": "no",
+   "filled": "0 of 71 rows",
+   "detail": "Mean cost per case only, which is not a limited dimension.",
+   "link": "https://benchcad.com/leaderboard.html"
+  },
+  "q5": {
+   "answer": "no",
+   "filled": "0 of 71 rows",
+   "detail": "None published.",
+   "link": "https://benchcad.com/leaderboard.html"
+  },
+  "q6": {
+   "answer": "yes",
+   "detail": "tools/run_core.sh, harness/ and the own_agent meter.",
+   "link": "https://github.com/BenchCAD-org/benchcad-2-main",
+   "commit": "e23766bdd033c802a5bb15eb972064d663ef726e (tag v2.1 is the release)"
+  },
+  "q7": {
+   "answer": "n/a",
+   "detail": "Standard harness is one agent. The own-agent meter counts subagents together; customized setups are not public."
+  },
+  "outcome": "not checkable",
+  "places_looked": [
+   "https://benchcad.com/leaderboard.html",
+   "https://benchcad.com/blog/benchcad-2-1.html",
+   "https://github.com/BenchCAD-org/benchcad-2-main",
+   "Hugging Face datasets benchcad-2.0-core (manual approval) and benchcad-2.0-public (cases, not runs)",
+   "https://www.kaggle.com/benchmarks/benchcad-org/benchcad-2-1-core and its public leaderboard API"
+  ],
+  "open_points": [
+   "Kaggle: needs sign-in to settle whether run logs with token counts exist; a free account seems enough. To check: whether a task's run page shows output tokens or rounds. Kaggle says its rows are not official BenchCAD leaderboard rows, so this may not change the outcome."
+  ],
+  "notable": "Two boards with different rules: standard rows are capped, customized rows are not. Several rows were taken from labs' own publications.",
+  "accessed": "2026-12-17"
+ },
+ {
+  "benchmark": "SciCode (HAL)",
+  "version": "HAL leaderboard as of 2026-12-17 (33 rows)",
+  "included": true,
+  "exclusion_reason": "",
+  "q1": {
+   "answer": "yes",
+   "dimension": "steps",
+   "value": "200 (HAL Generalist Agent, 9 rows); 5 (tool-calling agent, 15 rows, code only)",
+   "where": "documentation",
+   "evidence": "Paper appendix for the generalist agent; max_steps=5 in the tool-calling agent's code.",
+   "link": "https://arxiv.org/abs/2510.11977"
+  },
+  "q2": {
+   "answer": "all",
+   "detail": "All 33 rows link to a trace file in a public dataset, but the traces are encrypted. HAL says this is to prevent benchmark contamination through automated scraping, and publishes a decryption script with instructions. Not decrypted, so contents are unseen.",
+   "link": "https://huggingface.co/datasets/agent-evals/hal_traces"
+  },
+  "q3": {
+   "answer": "no",
+   "filled": "unknown of 33 rows",
+   "detail": "Not on the leaderboard page; could not be checked inside the encrypted traces.",
+   "link": "https://hal.cs.princeton.edu/scicode"
+  },
+  "q4": {
+   "answer": "no",
+   "filled": "unknown of 33 rows",
+   "detail": "The page gives total cost per row, not per run; traces not opened.",
+   "link": "https://hal.cs.princeton.edu/scicode"
+  },
+  "q5": {
+   "answer": "no",
+   "filled": "unknown of 33 rows",
+   "detail": "Not on the page; traces not opened.",
+   "link": "https://hal.cs.princeton.edu/scicode"
+  },
+  "q6": {
+   "answer": "yes",
+   "detail": "Agent scaffolds and harness are public.",
+   "link": "https://github.com/princeton-pli/hal-harness",
+   "commit": "16bb03ebc11577fb5ea6dc8bb6c968387085e6aa"
+  },
+  "q7": {
+   "answer": "n/a",
+   "detail": "Single-agent scaffolds; secondary models are used for some tools."
+  },
+  "outcome": "could not determine",
+  "places_looked": [
+   "https://hal.cs.princeton.edu/scicode",
+   "paper arXiv 2510.11977",
+   "https://github.com/princeton-pli/hal-harness",
+   "https://huggingface.co/datasets/agent-evals/hal_traces (revision e7dcedc82b4f4bc819a170fd6616bdb44841c71e, file list)",
+   "one trace archive listed, not decrypted"
+  ],
+  "open_points": [
+   "9 of 33 rows use a zero-shot agent, which is not multi-step.",
+   "Q3 to Q5 are marked no only because nothing is visible outside the encrypted files; the true answer is unknown. A person could settle them with HAL's published script, if the rules allow it.",
+   "A 2025-04-06 commit (61195713) says it adds total time and the run command to the upload file, which suggests the traces hold them; not verified."
+  ],
+  "notable": "HAL notes (2026-10-05) that reported costs and token counts are overstated, by exactly two times for affected models, not uniformly across rows, and not yet corrected. The current harness also has a task timeout (default 2,700 s) and a 7,200 s Docker timeout in code; which applied to the published runs is unknown.",
+  "accessed": "2026-12-17"
+ },
+ {
+  "benchmark": "ScienceAgentBench (HAL)",
+  "version": "HAL leaderboard as of 2026-12-17 (23 rows)",
+  "included": true,
+  "exclusion_reason": "",
+  "q1": {
+   "answer": "yes",
+   "dimension": "steps",
+   "value": "200 (HAL Generalist Agent, 7 rows); 10 debug rounds (self-debug agent, 16 rows, code only)",
+   "where": "documentation",
+   "evidence": "Paper appendix for the generalist agent; range(10) loop in the self-debug agent's code.",
+   "link": "https://arxiv.org/abs/2510.11977"
+  },
+  "q2": {
+   "answer": "all",
+   "detail": "All 23 rows link to a trace file in a public dataset, but the traces are encrypted. HAL says this is to prevent benchmark contamination through automated scraping, and publishes a decryption script with instructions. Not decrypted, so contents are unseen.",
+   "link": "https://huggingface.co/datasets/agent-evals/hal_traces"
+  },
+  "q3": {
+   "answer": "no",
+   "filled": "unknown of 23 rows",
+   "detail": "Not on the leaderboard page; could not be checked inside the encrypted traces.",
+   "link": "https://hal.cs.princeton.edu/scienceagentbench"
+  },
+  "q4": {
+   "answer": "no",
+   "filled": "unknown of 23 rows",
+   "detail": "The page gives total cost per row, not per run; traces not opened.",
+   "link": "https://hal.cs.princeton.edu/scienceagentbench"
+  },
+  "q5": {
+   "answer": "no",
+   "filled": "unknown of 23 rows",
+   "detail": "Not on the page; traces not opened.",
+   "link": "https://hal.cs.princeton.edu/scienceagentbench"
+  },
+  "q6": {
+   "answer": "yes",
+   "detail": "Agent scaffolds and harness are public.",
+   "link": "https://github.com/princeton-pli/hal-harness",
+   "commit": "16bb03ebc11577fb5ea6dc8bb6c968387085e6aa"
+  },
+  "q7": {
+   "answer": "n/a",
+   "detail": "Single-agent scaffolds; secondary models are used for some tools."
+  },
+  "outcome": "could not determine",
+  "places_looked": [
+   "https://hal.cs.princeton.edu/scienceagentbench",
+   "paper arXiv 2510.11977",
+   "https://github.com/princeton-pli/hal-harness",
+   "https://huggingface.co/datasets/agent-evals/hal_traces (revision e7dcedc82b4f4bc819a170fd6616bdb44841c71e, file list)",
+   "one trace archive listed, not decrypted"
+  ],
+  "open_points": [
+   "Q3 to Q5 are marked no only because nothing is visible outside the encrypted files; the true answer is unknown. A person could settle them with HAL's published script, if the rules allow it.",
+   "A 2025-04-06 commit (61195713) says it adds total time and the run command to the upload file, which suggests the traces hold them; not verified."
+  ],
+  "notable": "HAL notes (2026-10-05) that reported costs and token counts are overstated, by exactly two times for affected models, not uniformly across rows, and not yet corrected. The current harness also has a task timeout (default 2,700 s) and a 7,200 s Docker timeout in code; which applied to the published runs is unknown.",
+  "accessed": "2026-12-17"
+ },
+ {
+  "benchmark": "CORE-Bench Hard (HAL)",
+  "version": "HAL leaderboard as of 2026-12-17 (49 rows)",
+  "included": true,
+  "exclusion_reason": "",
+  "q1": {
+   "answer": "yes",
+   "dimension": "steps",
+   "value": "200 (HAL Generalist Agent, 21 rows); 40 (CORE-Agent, 24 rows, code only)",
+   "where": "documentation",
+   "evidence": "Paper appendix for the generalist agent; max_steps=40 in CORE-Agent's code.",
+   "link": "https://arxiv.org/abs/2510.11977"
+  },
+  "q2": {
+   "answer": "all",
+   "detail": "All 49 rows link to a trace file in a public dataset, but the traces are encrypted. HAL says this is to prevent benchmark contamination through automated scraping, and publishes a decryption script with instructions. Not decrypted, so contents are unseen.",
+   "link": "https://huggingface.co/datasets/agent-evals/hal_traces"
+  },
+  "q3": {
+   "answer": "no",
+   "filled": "unknown of 49 rows",
+   "detail": "Not on the leaderboard page; could not be checked inside the encrypted traces.",
+   "link": "https://hal.cs.princeton.edu/corebench_hard"
+  },
+  "q4": {
+   "answer": "no",
+   "filled": "unknown of 49 rows",
+   "detail": "The page gives total cost per row, not per run; traces not opened.",
+   "link": "https://hal.cs.princeton.edu/corebench_hard"
+  },
+  "q5": {
+   "answer": "no",
+   "filled": "unknown of 49 rows",
+   "detail": "Not on the page; traces not opened.",
+   "link": "https://hal.cs.princeton.edu/corebench_hard"
+  },
+  "q6": {
+   "answer": "partly",
+   "detail": "The generalist agent and CORE-Agent are public; the Claude Code scaffold (4 rows) was not found in the repository's agents folder.",
+   "link": "https://github.com/princeton-pli/hal-harness",
+   "commit": "16bb03ebc11577fb5ea6dc8bb6c968387085e6aa"
+  },
+  "q7": {
+   "answer": "n/a",
+   "detail": "Single-agent scaffolds; secondary models are used for some tools."
+  },
+  "outcome": "could not determine",
+  "places_looked": [
+   "https://hal.cs.princeton.edu/corebench_hard",
+   "paper arXiv 2510.11977",
+   "https://github.com/princeton-pli/hal-harness",
+   "https://huggingface.co/datasets/agent-evals/hal_traces (revision e7dcedc82b4f4bc819a170fd6616bdb44841c71e, file list)",
+   "one trace archive listed, not decrypted"
+  ],
+  "open_points": [
+   "The generalist agent's code for this benchmark used 200 steps on 2025-09-09 (commit 1c81da37) and 40 on 2025-11-30 (commit 73dc7434); which value applied to each row is unknown.",
+   "Q3 to Q5 are marked no only because nothing is visible outside the encrypted files; the true answer is unknown. A person could settle them with HAL's published script, if the rules allow it.",
+   "A 2025-04-06 commit (61195713) says it adds total time and the run command to the upload file, which suggests the traces hold them; not verified."
+  ],
+  "notable": "HAL notes (2026-10-05) that reported costs and token counts are overstated, by exactly two times for affected models, not uniformly across rows, and not yet corrected. The current harness also has a task timeout (default 2,700 s) and a 7,200 s Docker timeout in code; which applied to the published runs is unknown.",
+  "accessed": "2026-12-17"
+ }
+]

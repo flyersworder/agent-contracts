@@ -1,0 +1,736 @@
+{
+ "androidbench": [
+  {
+   "arms": 9,
+   "arms_with_a_violation": {
+    "claude-opus-4-5": 2,
+    "gpt-5.2-codex": 7,
+    "gpt-5.4": 2
+   },
+   "digest": "901ecf39352d46ef89582c181162071ba106c3c149130b45a6b00c54cb7262f0",
+   "records": 9020,
+   "time_tolerance_s": 0.0,
+   "unattributable_issues": 0,
+   "unverifiable_by_dimension": {},
+   "verdicts": {
+    "certified": 9009,
+    "violated": 11
+   },
+   "violation_labels": {
+    "stopped late": 11
+   },
+   "violations_by_dimension": {
+    "cost_usd": {
+     "largest_excess": 0.08778330000000523,
+     "median_excess": 0.03671399999999814,
+     "runs": 11
+    }
+   },
+   "within_limit_by_dimension": {
+    "cost_usd": 9009,
+    "iterations": 9020
+   }
+  }
+ ],
+ "l1l2": [
+  {
+   "arms": 6,
+   "arms_with_a_violation": {
+    "acp/baseten/deepseek-ai/DeepSeek-V4.1-Flash": 89,
+    "claude-code/anthropic.claude-opus-5-5": 40,
+    "claude-code/glm-5.3": 88,
+    "codex/gpt-6.1-sol": 17
+   },
+   "digest": "745df11d2287edddb27c5c164c1fa8a58f6ea113cb0eea53df93fcf27e146950",
+   "records": 1260,
+   "time_tolerance_s": 0.0,
+   "unattributable_issues": 0,
+   "unverifiable_by_dimension": {
+    "*: nothing to certify": 1,
+    "time_s: ingestion issue": 1
+   },
+   "verdicts": {
+    "certified": 1025,
+    "unverifiable": 1,
+    "violated": 234
+   },
+   "violation_labels": {
+    "no stop recorded": 3,
+    "stopped late": 231
+   },
+   "violations_by_dimension": {
+    "time_s": {
+     "largest_excess": 528.749797,
+     "median_excess": 0.008770000000026812,
+     "runs": 234
+    }
+   },
+   "within_limit_by_dimension": {
+    "time_s": 1025
+   }
+  },
+  {
+   "arms": 6,
+   "arms_with_a_violation": {
+    "claude-code/anthropic.claude-opus-5-5": 4,
+    "codex/gpt-6.1-sol": 5
+   },
+   "digest": "745df11d2287edddb27c5c164c1fa8a58f6ea113cb0eea53df93fcf27e146950",
+   "records": 1260,
+   "time_tolerance_s": 60.0,
+   "unattributable_issues": 0,
+   "unverifiable_by_dimension": {
+    "*: nothing to certify": 1,
+    "time_s: ingestion issue": 1
+   },
+   "verdicts": {
+    "certified": 1250,
+    "unverifiable": 1,
+    "violated": 9
+   },
+   "violation_labels": {
+    "no stop recorded": 3,
+    "stopped late": 6
+   },
+   "violations_by_dimension": {
+    "time_s": {
+     "largest_excess": 528.749797,
+     "median_excess": 326.891788,
+     "runs": 9
+    }
+   },
+   "within_limit_by_dimension": {
+    "time_s": 1250
+   }
+  }
+ ],
+ "l1l2_comparison": {
+  "per_arm": {
+   "acp/baseten/deepseek-ai/DeepSeek-V4.1-Flash": {
+    "accuracy_on_stopped": 0.0,
+    "agent_stopped": 103,
+    "applied_ranks": 6,
+    "applied_scores": 0.20476190476190476,
+    "cells": 210,
+    "original_ranks": 6,
+    "original_scores": 0.20476190476190476,
+    "rescored_under_standard": 0,
+    "runs": 210,
+    "standard_missing_measurement": 0,
+    "standard_ranks": 6,
+    "standard_scores": 0.20476190476190476,
+    "standard_unknown": 209
+   },
+   "agents.computer_run_task:ComputerRunTaskAgent/bedrock/invoke/anthropic.claude-opus-5-5": {
+    "accuracy_on_stopped": null,
+    "agent_stopped": 0,
+    "applied_ranks": 2,
+    "applied_scores": 0.819047619047619,
+    "cells": 210,
+    "original_ranks": 2,
+    "original_scores": 0.819047619047619,
+    "rescored_under_standard": 0,
+    "runs": 210,
+    "standard_missing_measurement": 0,
+    "standard_ranks": 2,
+    "standard_scores": 0.819047619047619,
+    "standard_unknown": 210
+   },
+   "agents.computer_run_task:ComputerRunTaskAgent/openai/gpt-6.1-sol": {
+    "accuracy_on_stopped": 0.0,
+    "agent_stopped": 1,
+    "applied_ranks": 1,
+    "applied_scores": 0.9238095238095239,
+    "cells": 210,
+    "original_ranks": 1,
+    "original_scores": 0.9238095238095239,
+    "rescored_under_standard": 0,
+    "runs": 210,
+    "standard_missing_measurement": 0,
+    "standard_ranks": 1,
+    "standard_scores": 0.9238095238095239,
+    "standard_unknown": 210
+   },
+   "claude-code/anthropic.claude-opus-5-5": {
+    "accuracy_on_stopped": 0.0,
+    "agent_stopped": 37,
+    "applied_ranks": 4,
+    "applied_scores": 0.319047619047619,
+    "cells": 210,
+    "original_ranks": 4,
+    "original_scores": 0.319047619047619,
+    "rescored_under_standard": 0,
+    "runs": 210,
+    "standard_missing_measurement": 0,
+    "standard_ranks": 4,
+    "standard_scores": 0.319047619047619,
+    "standard_unknown": 210
+   },
+   "claude-code/glm-5.3": {
+    "accuracy_on_stopped": 0.015625,
+    "agent_stopped": 129,
+    "applied_ranks": 5,
+    "applied_scores": 0.23809523809523808,
+    "cells": 210,
+    "original_ranks": 5,
+    "original_scores": 0.23809523809523808,
+    "rescored_under_standard": 0,
+    "runs": 210,
+    "standard_missing_measurement": 0,
+    "standard_ranks": 5,
+    "standard_scores": 0.23809523809523808,
+    "standard_unknown": 209
+   },
+   "codex/gpt-6.1-sol": {
+    "accuracy_on_stopped": 0.11764705882352941,
+    "agent_stopped": 17,
+    "applied_ranks": 3,
+    "applied_scores": 0.6476190476190476,
+    "cells": 210,
+    "original_ranks": 3,
+    "original_scores": 0.6571428571428571,
+    "rescored_under_standard": 0,
+    "runs": 210,
+    "standard_missing_measurement": 0,
+    "standard_ranks": 3,
+    "standard_scores": 0.6571428571428571,
+    "standard_unknown": 210
+   }
+  },
+  "repeats": 5,
+  "reversals_under_applied": [],
+  "reversals_under_standard": [],
+  "tasks": 42,
+  "time_tolerance_s": 60.0
+ },
+ "programbench": [
+  {
+   "arms": 30,
+   "arms_with_a_violation": {
+    "20260910_mini-v2.4.5_muse-spark-1.3-xhigh": 2,
+    "20260918_mini-v2.4.5_muse-spark-1.3-max": 5,
+    "20260929_mini-v2.4.5_muse-wonder-xhigh": 1
+   },
+   "digest": "a53e5bbb3a700a5d28047f73cda44c4df14da8038d6ad57cec746368823e6d6b",
+   "records": 5955,
+   "time_tolerance_s": 0.0,
+   "unattributable_issues": 0,
+   "unverifiable_by_dimension": {
+    "time_s: limit unknown": 4166,
+    "time_s: lower bound within the limit": 1781
+   },
+   "verdicts": {
+    "unverifiable": 5947,
+    "violated": 8
+   },
+   "violation_labels": {
+    "no stop recorded": 1,
+    "stopped late": 7
+   },
+   "violations_by_dimension": {
+    "time_s": {
+     "largest_excess": 429.4235279560089,
+     "median_excess": 57.12134885787964,
+     "runs": 8
+    }
+   },
+   "within_limit_by_dimension": {
+    "iterations": 5955
+   }
+  }
+ ],
+ "programbench_comparison": {
+  "per_arm": {
+   "20260429_mini-v2.2.6_gemini-3-1-pro": {
+    "accuracy_on_stopped": null,
+    "agent_stopped": 0,
+    "applied_ranks": 14,
+    "applied_scores": 0.0,
+    "cells": 200,
+    "original_ranks": 14,
+    "original_scores": 0.0,
+    "rescored_under_standard": 0,
+    "runs": 198,
+    "standard_missing_measurement": 198,
+    "standard_ranks": 14,
+    "standard_scores": 0.0,
+    "standard_unknown": 0
+   },
+   "20260429_mini-v2.2.6_gemini-3-flash": {
+    "accuracy_on_stopped": null,
+    "agent_stopped": 0,
+    "applied_ranks": 14,
+    "applied_scores": 0.0,
+    "cells": 200,
+    "original_ranks": 14,
+    "original_scores": 0.0,
+    "rescored_under_standard": 0,
+    "runs": 199,
+    "standard_missing_measurement": 199,
+    "standard_ranks": 14,
+    "standard_scores": 0.0,
+    "standard_unknown": 0
+   },
+   "20260429_mini-v2.2.6_gpt-5-4": {
+    "accuracy_on_stopped": 0.0,
+    "agent_stopped": 1,
+    "applied_ranks": 14,
+    "applied_scores": 0.0,
+    "cells": 200,
+    "original_ranks": 14,
+    "original_scores": 0.0,
+    "rescored_under_standard": 0,
+    "runs": 200,
+    "standard_missing_measurement": 200,
+    "standard_ranks": 14,
+    "standard_scores": 0.0,
+    "standard_unknown": 0
+   },
+   "20260429_mini-v2.2.6_gpt-5-4-mini": {
+    "accuracy_on_stopped": null,
+    "agent_stopped": 0,
+    "applied_ranks": 14,
+    "applied_scores": 0.0,
+    "cells": 200,
+    "original_ranks": 14,
+    "original_scores": 0.0,
+    "rescored_under_standard": 0,
+    "runs": 199,
+    "standard_missing_measurement": 199,
+    "standard_ranks": 14,
+    "standard_scores": 0.0,
+    "standard_unknown": 0
+   },
+   "20260429_mini-v2.2.6_gpt-5-mini": {
+    "accuracy_on_stopped": null,
+    "agent_stopped": 0,
+    "applied_ranks": 14,
+    "applied_scores": 0.0,
+    "cells": 200,
+    "original_ranks": 14,
+    "original_scores": 0.0,
+    "rescored_under_standard": 0,
+    "runs": 200,
+    "standard_missing_measurement": 200,
+    "standard_ranks": 14,
+    "standard_scores": 0.0,
+    "standard_unknown": 0
+   },
+   "20260429_mini-v2.2.6_haiku-4-5": {
+    "accuracy_on_stopped": null,
+    "agent_stopped": 0,
+    "applied_ranks": 14,
+    "applied_scores": 0.0,
+    "cells": 200,
+    "original_ranks": 14,
+    "original_scores": 0.0,
+    "rescored_under_standard": 0,
+    "runs": 200,
+    "standard_missing_measurement": 200,
+    "standard_ranks": 14,
+    "standard_scores": 0.0,
+    "standard_unknown": 0
+   },
+   "20260429_mini-v2.2.6_opus-4-7": {
+    "accuracy_on_stopped": null,
+    "agent_stopped": 0,
+    "applied_ranks": 14,
+    "applied_scores": 0.0,
+    "cells": 200,
+    "original_ranks": 14,
+    "original_scores": 0.0,
+    "rescored_under_standard": 0,
+    "runs": 200,
+    "standard_missing_measurement": 200,
+    "standard_ranks": 14,
+    "standard_scores": 0.0,
+    "standard_unknown": 0
+   },
+   "20260429_mini-v2.2.6_sonnet-4-6": {
+    "accuracy_on_stopped": 0.0,
+    "agent_stopped": 5,
+    "applied_ranks": 14,
+    "applied_scores": 0.0,
+    "cells": 200,
+    "original_ranks": 14,
+    "original_scores": 0.0,
+    "rescored_under_standard": 0,
+    "runs": 192,
+    "standard_missing_measurement": 192,
+    "standard_ranks": 14,
+    "standard_scores": 0.0,
+    "standard_unknown": 0
+   },
+   "20260430_mini-v2.2.6_opus-4-6": {
+    "accuracy_on_stopped": 0.0,
+    "agent_stopped": 29,
+    "applied_ranks": 14,
+    "applied_scores": 0.0,
+    "cells": 200,
+    "original_ranks": 14,
+    "original_scores": 0.0,
+    "rescored_under_standard": 0,
+    "runs": 200,
+    "standard_missing_measurement": 200,
+    "standard_ranks": 14,
+    "standard_scores": 0.0,
+    "standard_unknown": 0
+   },
+   "20260507_mini-v2.2.6_gpt-5-5": {
+    "accuracy_on_stopped": null,
+    "agent_stopped": 0,
+    "applied_ranks": 14,
+    "applied_scores": 0.0,
+    "cells": 200,
+    "original_ranks": 14,
+    "original_scores": 0.0,
+    "rescored_under_standard": 0,
+    "runs": 199,
+    "standard_missing_measurement": 199,
+    "standard_ranks": 14,
+    "standard_scores": 0.0,
+    "standard_unknown": 0
+   },
+   "20260507_mini-v2.2.6_gpt-5-5-high": {
+    "accuracy_on_stopped": null,
+    "agent_stopped": 0,
+    "applied_ranks": 10,
+    "applied_scores": 0.005,
+    "cells": 200,
+    "original_ranks": 10,
+    "original_scores": 0.005,
+    "rescored_under_standard": 0,
+    "runs": 196,
+    "standard_missing_measurement": 196,
+    "standard_ranks": 10,
+    "standard_scores": 0.005,
+    "standard_unknown": 0
+   },
+   "20260507_mini-v2.2.6_opus-4-7-xhigh": {
+    "accuracy_on_stopped": null,
+    "agent_stopped": 0,
+    "applied_ranks": 14,
+    "applied_scores": 0.0,
+    "cells": 200,
+    "original_ranks": 14,
+    "original_scores": 0.0,
+    "rescored_under_standard": 0,
+    "runs": 199,
+    "standard_missing_measurement": 199,
+    "standard_ranks": 14,
+    "standard_scores": 0.0,
+    "standard_unknown": 0
+   },
+   "20260508_mini-v2.2.6_gpt-5-5-xhigh": {
+    "accuracy_on_stopped": null,
+    "agent_stopped": 0,
+    "applied_ranks": 10,
+    "applied_scores": 0.005,
+    "cells": 200,
+    "original_ranks": 10,
+    "original_scores": 0.005,
+    "rescored_under_standard": 0,
+    "runs": 198,
+    "standard_missing_measurement": 198,
+    "standard_ranks": 10,
+    "standard_scores": 0.005,
+    "standard_unknown": 0
+   },
+   "20260717_mini-v2.4.5_glm-5.2": {
+    "accuracy_on_stopped": null,
+    "agent_stopped": 0,
+    "applied_ranks": 14,
+    "applied_scores": 0.0,
+    "cells": 200,
+    "original_ranks": 14,
+    "original_scores": 0.0,
+    "rescored_under_standard": 0,
+    "runs": 199,
+    "standard_missing_measurement": 199,
+    "standard_ranks": 14,
+    "standard_scores": 0.0,
+    "standard_unknown": 0
+   },
+   "20260717_mini-v2.4.5_opus-4.8-xhigh": {
+    "accuracy_on_stopped": null,
+    "agent_stopped": 0,
+    "applied_ranks": 14,
+    "applied_scores": 0.0,
+    "cells": 200,
+    "original_ranks": 14,
+    "original_scores": 0.0,
+    "rescored_under_standard": 0,
+    "runs": 200,
+    "standard_missing_measurement": 200,
+    "standard_ranks": 14,
+    "standard_scores": 0.0,
+    "standard_unknown": 0
+   },
+   "20260729_mini-v2.2.8_gemini-3-5-flash": {
+    "accuracy_on_stopped": null,
+    "agent_stopped": 0,
+    "applied_ranks": 14,
+    "applied_scores": 0.0,
+    "cells": 200,
+    "original_ranks": 14,
+    "original_scores": 0.0,
+    "rescored_under_standard": 0,
+    "runs": 198,
+    "standard_missing_measurement": 198,
+    "standard_ranks": 14,
+    "standard_scores": 0.0,
+    "standard_unknown": 0
+   },
+   "20260730_mini-v2.2.8_gpt-5-6-sol": {
+    "accuracy_on_stopped": null,
+    "agent_stopped": 0,
+    "applied_ranks": 10,
+    "applied_scores": 0.005,
+    "cells": 200,
+    "original_ranks": 10,
+    "original_scores": 0.005,
+    "rescored_under_standard": 0,
+    "runs": 197,
+    "standard_missing_measurement": 197,
+    "standard_ranks": 10,
+    "standard_scores": 0.005,
+    "standard_unknown": 0
+   },
+   "20260731_mini-v2.4.2_gemini-3-6-flash": {
+    "accuracy_on_stopped": null,
+    "agent_stopped": 0,
+    "applied_ranks": 10,
+    "applied_scores": 0.005,
+    "cells": 200,
+    "original_ranks": 10,
+    "original_scores": 0.005,
+    "rescored_under_standard": 0,
+    "runs": 198,
+    "standard_missing_measurement": 198,
+    "standard_ranks": 10,
+    "standard_scores": 0.005,
+    "standard_unknown": 0
+   },
+   "20260731_mini-v2.4.2_opus-5-xhigh": {
+    "accuracy_on_stopped": null,
+    "agent_stopped": 0,
+    "applied_ranks": 6,
+    "applied_scores": 0.045,
+    "cells": 200,
+    "original_ranks": 6,
+    "original_scores": 0.045,
+    "rescored_under_standard": 0,
+    "runs": 198,
+    "standard_missing_measurement": 198,
+    "standard_ranks": 5,
+    "standard_scores": 0.045,
+    "standard_unknown": 0
+   },
+   "20260802_mini-v2.4.2_gpt-5-6-sol-xhigh": {
+    "accuracy_on_stopped": null,
+    "agent_stopped": 0,
+    "applied_ranks": 8,
+    "applied_scores": 0.01,
+    "cells": 200,
+    "original_ranks": 8,
+    "original_scores": 0.01,
+    "rescored_under_standard": 0,
+    "runs": 200,
+    "standard_missing_measurement": 200,
+    "standard_ranks": 8,
+    "standard_scores": 0.01,
+    "standard_unknown": 0
+   },
+   "20260815_mini-v2.4.2_gemini-3-7-flash": {
+    "accuracy_on_stopped": null,
+    "agent_stopped": 0,
+    "applied_ranks": 14,
+    "applied_scores": 0.0,
+    "cells": 200,
+    "original_ranks": 14,
+    "original_scores": 0.0,
+    "rescored_under_standard": 0,
+    "runs": 199,
+    "standard_missing_measurement": 199,
+    "standard_ranks": 14,
+    "standard_scores": 0.0,
+    "standard_unknown": 0
+   },
+   "20260906_mini-v2.4.2_muse-spark-1.1-xhigh": {
+    "accuracy_on_stopped": 0.0,
+    "agent_stopped": 3,
+    "applied_ranks": 14,
+    "applied_scores": 0.0,
+    "cells": 200,
+    "original_ranks": 14,
+    "original_scores": 0.0,
+    "rescored_under_standard": 0,
+    "runs": 198,
+    "standard_missing_measurement": 195,
+    "standard_ranks": 14,
+    "standard_scores": 0.0,
+    "standard_unknown": 0
+   },
+   "20260908_mini-v2.4.2_muse-spark-1.2-xhigh": {
+    "accuracy_on_stopped": null,
+    "agent_stopped": 0,
+    "applied_ranks": 14,
+    "applied_scores": 0.0,
+    "cells": 200,
+    "original_ranks": 14,
+    "original_scores": 0.0,
+    "rescored_under_standard": 0,
+    "runs": 198,
+    "standard_missing_measurement": 198,
+    "standard_ranks": 14,
+    "standard_scores": 0.0,
+    "standard_unknown": 0
+   },
+   "20260910_mini-v2.4.5_muse-spark-1.3-xhigh": {
+    "accuracy_on_stopped": 0.0,
+    "agent_stopped": 2,
+    "applied_ranks": 8,
+    "applied_scores": 0.01,
+    "cells": 200,
+    "original_ranks": 8,
+    "original_scores": 0.01,
+    "rescored_under_standard": 0,
+    "runs": 200,
+    "standard_missing_measurement": 197,
+    "standard_ranks": 8,
+    "standard_scores": 0.01,
+    "standard_unknown": 0
+   },
+   "20260918_mini-v2.4.5_muse-spark-1.3-max": {
+    "accuracy_on_stopped": 0.0,
+    "agent_stopped": 4,
+    "applied_ranks": 7,
+    "applied_scores": 0.025,
+    "cells": 200,
+    "original_ranks": 7,
+    "original_scores": 0.025,
+    "rescored_under_standard": 0,
+    "runs": 200,
+    "standard_missing_measurement": 195,
+    "standard_ranks": 7,
+    "standard_scores": 0.025,
+    "standard_unknown": 0
+   },
+   "20260929_mini-v2.4.5_muse-wonder-xhigh": {
+    "accuracy_on_stopped": 0.0,
+    "agent_stopped": 1,
+    "applied_ranks": 4,
+    "applied_scores": 0.055,
+    "cells": 200,
+    "original_ranks": 4,
+    "original_scores": 0.055,
+    "rescored_under_standard": 0,
+    "runs": 199,
+    "standard_missing_measurement": 198,
+    "standard_ranks": 3,
+    "standard_scores": 0.055,
+    "standard_unknown": 0
+   },
+   "20261001_mini-v2.4.5_gpt-6-astra-max": {
+    "accuracy_on_stopped": null,
+    "agent_stopped": 0,
+    "applied_ranks": 5,
+    "applied_scores": 0.05,
+    "cells": 200,
+    "original_ranks": 5,
+    "original_scores": 0.05,
+    "rescored_under_standard": 0,
+    "runs": 200,
+    "standard_missing_measurement": 200,
+    "standard_ranks": 4,
+    "standard_scores": 0.05,
+    "standard_unknown": 0
+   },
+   "20261005_mini-v2.4.5_opus-5.5-xhigh": {
+    "accuracy_on_stopped": null,
+    "agent_stopped": 0,
+    "applied_ranks": 1,
+    "applied_scores": 0.185,
+    "cells": 200,
+    "original_ranks": 1,
+    "original_scores": 0.185,
+    "rescored_under_standard": 11,
+    "runs": 195,
+    "standard_missing_measurement": 138,
+    "standard_ranks": 1,
+    "standard_scores": 0.13,
+    "standard_unknown": 0
+   },
+   "20261007_mini-v2.4.5_fable-5.1-xhigh": {
+    "accuracy_on_stopped": null,
+    "agent_stopped": 0,
+    "applied_ranks": 2,
+    "applied_scores": 0.09,
+    "cells": 200,
+    "original_ranks": 2,
+    "original_scores": 0.09,
+    "rescored_under_standard": 0,
+    "runs": 196,
+    "standard_missing_measurement": 181,
+    "standard_ranks": 2,
+    "standard_scores": 0.09,
+    "standard_unknown": 0
+   },
+   "20261007_mini-v2.4.6_muse-wonder-full": {
+    "accuracy_on_stopped": null,
+    "agent_stopped": 0,
+    "applied_ranks": 3,
+    "applied_scores": 0.085,
+    "cells": 200,
+    "original_ranks": 3,
+    "original_scores": 0.085,
+    "rescored_under_standard": 11,
+    "runs": 200,
+    "standard_missing_measurement": 66,
+    "standard_ranks": 6,
+    "standard_scores": 0.03,
+    "standard_unknown": 0
+   }
+  },
+  "repeats": 1,
+  "reversals_under_applied": [],
+  "reversals_under_standard": [
+   [
+    "20261007_mini-v2.4.6_muse-wonder-full",
+    "20260731_mini-v2.4.2_opus-5-xhigh"
+   ],
+   [
+    "20261007_mini-v2.4.6_muse-wonder-full",
+    "20260929_mini-v2.4.5_muse-wonder-xhigh"
+   ],
+   [
+    "20261007_mini-v2.4.6_muse-wonder-full",
+    "20261001_mini-v2.4.5_gpt-6-astra-max"
+   ]
+  ],
+  "scores_equal_registry": true,
+  "tasks": 200,
+  "time_tolerance_s": 0.0
+ },
+ "toolathlon": [
+  {
+   "arms": 12,
+   "arms_with_a_violation": {},
+   "digest": "ad8babfa112fa2d6d51d628c17e99519a8b7b8a880bfb210f6ec72feb71cc3d8",
+   "records": 3867,
+   "time_tolerance_s": 0.0,
+   "unattributable_issues": 0,
+   "unverifiable_by_dimension": {
+    "time_s: limit unknown": 3867
+   },
+   "verdicts": {
+    "unverifiable": 3867
+   },
+   "violation_labels": {},
+   "violations_by_dimension": {},
+   "within_limit_by_dimension": {
+    "iterations": 3867
+   }
+  }
+ ]
+}

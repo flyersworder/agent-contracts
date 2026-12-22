@@ -1,0 +1,368 @@
+[
+ {
+  "benchmark": "APEX-Agents",
+  "version": "1.1 (Mercor; 240 tasks; Harbor Hub dataset mercor/apex-agents-1-1 labelled 1.1.3, revision 20, published 2026-11-26). Rated: the version behind the Mercor leaderboard.",
+  "included": true,
+  "exclusion_reason": "",
+  "q1": {
+   "answer": "yes",
+   "dimension": "steps; time",
+   "value": "100 steps (turns) per run; 10,800 seconds agent timeout per run (also 60 s per tool call, 600 s per model response)",
+   "where": "documentation",
+   "evidence": "Harbor Hub dataset README: 'The loop harness runs 100 turns (max_steps = 100) with agent_timeout_sec = 10800, matching the leaderboard runs.' Agent repository README: 'default of 100 total steps (turns) and a 10,800 second timeout, matching the leaderboard runs'. Same values in manifest.json (timeout 10800, max_steps 100, tool_call_timeout 60, llm_response_timeout 600). accessed 2026-12-18",
+   "link": "https://hub.harborframework.com/orgs/mercor/datasets/apex-agents-1-1 ; https://github.com/Mercor-Intelligence/apex_loop_truncated_tools_agent/tree/v1.1"
+  },
+  "q2": {
+   "answer": "scores only",
+   "detail": "No per-run record of a leaderboard run was found. The leaderboard page itself could not be opened by an automated client (www.mercor.com answers HTTP 403, Cloudflare, also for robots.txt), so this rests on other sources: the Hub dataset has 'No leaderboard for this version' and no run links; the Hugging Face dataset mercor/apex-agents-v1.1 needs sign-in and, per the Hub README, holds tasks; a third-party capture of the leaderboard dated 2026-12-16 (benchlm.ai) lists 84 configurations and calls them 'published evaluation aggregates only'. Not verified on the leaderboard page. accessed 2026-12-18",
+   "link": "https://www.mercor.com/apex/apex-agents-leaderboard/ (refused, HTTP 403) ; https://benchlm.ai/md/benchmarks/mercorapexagents11.md"
+  },
+  "q3": {
+   "answer": "no",
+   "filled": "0 of 0 (no run records found)",
+   "detail": "The limit is only asserted in prose ('matching the leaderboard runs'). No run record, entry page or checked submission rule carrying it was found; Mercor runs the entries itself.",
+   "link": "https://hub.harborframework.com/orgs/mercor/datasets/apex-agents-1-1"
+  },
+  "q4": {
+   "answer": "no",
+   "filled": "0 of 0 (no run records found)",
+   "detail": "The agent code would write steps, elapsed seconds and a usage log into each trajectory (fields time_elapsed, status, usage call log in apex_loop_truncated_tools_agent at v1.1), but no trajectory of a leaderboard run was found published.",
+   "link": "https://github.com/Mercor-Intelligence/apex_loop_truncated_tools_agent/tree/v1.1"
+  },
+  "q5": {
+   "answer": "no",
+   "filled": "0 of 0 (no run records found)",
+   "detail": "Not found for 1.1. In code, hitting the step limit sets status 'failed' and the time limit sets status 'error' (main.py), so the reason would be in a trajectory if one were published. The 1.0 paper gave only per-model shares of runs stopped at its step limit (Table 5, e.g. 29.8% for Kimi K2 Thinking): totals per entry.",
+   "link": "https://arxiv.org/abs/2601.14242v3"
+  },
+  "q6": {
+   "answer": "yes",
+   "detail": "The loop agent that applies max_steps and the timeout is public (Apache-2.0): main.py uses asyncio.timeout(self.timeout) and a for-loop over max_steps; the Harbor adapter passes MAX_STEPS and AGENT_TIMEOUT_SEC (defaults 100 and 10800). Tag v1.1 is the version the Hub README names for leaderboard-comparable runs.",
+   "link": "https://github.com/Mercor-Intelligence/apex_loop_truncated_tools_agent/tree/v1.1",
+   "commit": "9d99c6f11b40f31364e789f214c92b480f8b1c61 (tag v1.1; main was 657bf9f4 on 2026-12-18)"
+  },
+  "q7": {
+   "answer": "n/a",
+   "detail": "Every entry is one model in the same single-agent loop harness."
+  },
+  "outcome": "not checkable",
+  "places_looked": [
+   "https://www.mercor.com/apex/apex-agents-leaderboard/ and https://www.mercor.com/blog/introducing-apex-agents-1-1/ and https://mercor.com/robots.txt: HTTP 403 to curl and to the page-fetch tool (Cloudflare). Recorded as refused, not worked around.",
+   "Harbor Hub: dataset page, README, leaderboard, config and versions tabs of mercor/apex-agents-1-1",
+   "GitHub Mercor-Intelligence/apex_loop_truncated_tools_agent at tag v1.1 (README, manifest.json, main.py, models.py, Harbor adapter); list of the organisation's repositories",
+   "Hugging Face: mercor/apex-agents-v1.1 (API 401, page asks to log in), listing of Mercor's datasets (apex-agents, apex-agents-pro, ApexAgentsRecipe-ApexAgents480-EvalTraces)",
+   "arXiv 2601.14242v3 (describes 1.0, 480 tasks; no later version)",
+   "Web searches naming the benchmark; benchlm.ai capture; a third-party conversion note on Hugging Face (evaleval/EEE_datastore)",
+   "All accessed 2026-12-18"
+  ],
+  "open_points": [
+   "A person should open https://www.mercor.com/apex/apex-agents-leaderboard/ in a browser and check: how many entries are listed (a third-party capture says 84 on 2026-12-16), whether any entry links to trajectories or per-run data, and whether the page or the methodology page (https://www.mercor.com/apex/methodology/) states the step and time limit and the number of runs per task.",
+   "mercor/apex-agents-v1.1 on Hugging Face: needs sign-in; a free account that agrees to share contact details seems enough (search snippet: 'You need to agree to share your contact information to access this dataset'). To check: whether it holds only tasks or also runs.",
+   "mercor/ApexAgentsRecipe-ApexAgents480-EvalTraces (gated, automatic) holds traces of a training recipe on the 480-task 1.0 set, not leaderboard runs; not opened."
+  ],
+  "notable": "The limit changed between versions: the 1.0 paper stops runs at 250 steps (arXiv 2601.14242v3, section 4 and Table 5), while 1.1 leaderboard runs are described as 100 steps and 10,800 s (Hub README, agent repo v1.1). The 1.0 paper reports that 0.0% to 29.8% of a model's runs were stopped at the step limit (Table 5); no such figure was found for 1.1."
+ },
+ {
+  "benchmark": "AndroidBench (Google 'Android Bench')",
+  "version": "Android Bench 2.0 (long-horizon task set; leaderboard at developer.android.com/bench, 'latest results as of December 2nd' 2026, methodology page updated 2026-11-26). The same page keeps a '1.0 task results' table (as of August 11); 1.0 is described under open_points.",
+  "included": true,
+  "exclusion_reason": "",
+  "q1": {
+   "answer": "no",
+   "dimension": "",
+   "value": "",
+   "where": "",
+   "evidence": "No numeric per-run limit on time, tokens, cost, steps or tool calls in the 2.0 methodology page, the leaderboard page, the changelog or the research paper (searched for time limit, timeout, budget, maximum steps). Only mentions: 'Infrastructure error: Sandbox timeout' as a failure class, and one example run described as 94 steps followed by another 121 steps. accessed 2026-12-18",
+   "link": "https://developer.android.com/bench/methodology/2"
+  },
+  "q2": {
+   "answer": "scores only",
+   "detail": "24 model-agent entries, 30 tasks, 5 runs per task. Per entry: pass rate, interval, completion rate, average latency (hours) and average cost ($) per full benchmark run. Per entry and task: average completion rate, runs passed out of 5 and failure classes. No record of a single run (no time, usage or trajectory per run). The 2.0 task set is private.",
+   "link": "https://developer.android.com/bench"
+  },
+  "q3": {
+   "answer": "no",
+   "filled": "0 of 0 (no run records)",
+   "detail": "No limit is stated and none is recorded.",
+   "link": "https://developer.android.com/bench/methodology/2"
+  },
+  "q4": {
+   "answer": "no",
+   "filled": "0 of 0 (no run records)",
+   "detail": "Only averages per entry (latency in hours and cost in $ per full benchmark run).",
+   "link": "https://developer.android.com/bench"
+  },
+  "q5": {
+   "answer": "no",
+   "filled": "0 of 0 (no run records)",
+   "detail": "Failure classes are given per entry and task, summed over the 5 runs ('failed tests', 'failed validation', 'failed the build', 'missed required test results'): totals, not a stop reason per run.",
+   "link": "https://developer.android.com/bench"
+  },
+  "q6": {
+   "answer": "no",
+   "detail": "2.0 is said to be built on Harbor (public), but the 2.0 tasks and their configuration are private and no limit is stated. Only the 1.0 harness is public (github.com/android-bench/android-bench).",
+   "link": "https://developer.android.com/bench/methodology/2",
+   "commit": ""
+  },
+  "q7": {
+   "answer": "n/a",
+   "detail": "Each entry is one model in one agent harness."
+  },
+  "outcome": "no stated limit",
+  "places_looked": [
+   "https://developer.android.com/bench (leaderboard, per-entry task results), /bench/methodology/2, /bench/methodology/1, /bench/changelog, /bench/archive",
+   "Research paper PDF linked from the methodology (https://storage.googleapis.com/gweb-research2023-media/pubtools/1050702.pdf)",
+   "Harbor Hub android-bench/android-bench (100 tasks of 1.0; no leaderboard rows)",
+   "GitHub android-bench/android-bench at 65a86bf41e45dde517a65d6e65a6dc7cdd2063ea (README, docs/, harness/inference/androidbench.yaml, releases), android-bench/community-results",
+   "One release archive of 1.0 (gpt-5.2-codex, 38 MB), fields only",
+   "All accessed 2026-12-18"
+  ],
+  "open_points": [
+   "Which version counts. If 1.0 is the one to rate, the answers differ: Q1 yes, code only (step_limit 250 and cost_limit $10 per run in harness/inference/androidbench.yaml, commit 65a86bf; not in the README or docs/tech_report.md); Q2 some (GitHub release assets for 11 models: 9 in v1.0.0, 2 in v1_april, against 32 models in the 1.0 table on the site); Q3, Q4, Q5 yes in the one archive opened (gpt-5.2-codex: 999 trajectories = 10 runs x 100 tasks less one; step_limit and cost_limit 999 of 999; api_calls and instance_cost 999 of 999; exit_status 999 of 999); Q6 yes; outcome 'partly checkable'. Only 1 of 14 assets was opened (the smallest; three models' archives exceed 500 MB per part).",
+   "Whether 2.0 runs have a limit at all is not stated; the 2.0 leaderboard reports average cost and latency per entry instead."
+  ],
+  "notable": "1.0 only (not the rated version): in the gpt-5.2-codex archive 9 of 999 runs ended with exit_status 'LimitsExceeded' (990 'Submitted'): 2 at exactly 250 steps and 7 with cost at or above the $10 limit (largest recorded cost $10.088, so slightly above the limit; cause unknown, presumably the check runs between steps). No run above 250 steps. https://github.com/android-bench/android-bench/releases/tag/v1.0.0"
+ },
+ {
+  "benchmark": "C2A-Bench",
+  "version": "1.0.1 on Harbor Hub (newmeasure/c2a-bench, revision 2, published 2026-12-14); published runs name benchmark data revision 76e9806cbd77860265fab7c3473e94860c5014bb (Hugging Face observeai/c2a-bench) and are served from runs revision 711e8295bfcde7b35e2cf38855f7df098c71f880 (observeai/c2a-bench-runs)",
+  "included": true,
+  "exclusion_reason": "",
+  "q1": {
+   "answer": "yes",
+   "dimension": "time (per stage, for the builder agent)",
+   "value": "Stated three ways: 'up to 3 hours' per stage (Harbor Hub README); '90 min / stage' (paper, Table 5); 1800 s per stage in the public task.toml ([agent] timeout_sec = 1800.0 and each [steps.agent] timeout_sec = 1800.0)",
+   "where": "documentation",
+   "evidence": "Hub README: 'Each stage gives the builder up to 3 hours.' Paper arXiv 2611.40555v1 Table 5: build/update 90 min per stage (grading: 240 s bot, at most 5 turns). GitHub tasks/*/task.toml at ea5e5d7: 1800.0 s, unchanged since the first commit. The three values disagree. accessed 2026-12-18",
+   "link": "https://hub.harborframework.com/orgs/newmeasure/datasets/c2a-bench ; https://arxiv.org/abs/2611.40555 ; https://github.com/c2a-bench/c2a-bench/tree/ea5e5d7ce46f24173f37bc32c63c4ab1e5122ec9/tasks"
+  },
+  "q2": {
+   "answer": "all",
+   "detail": "All 50 runs behind the results site (7 redwood, 7 knowledge, 36 skyway) are public on Hugging Face without sign-in: run.json per run, stage.json, results.json, code.json and a builder log per stage. The 7 entries of the Hub's default board each link to their run on c2abench.com. All 50 run.json and 293 stage.json were downloaded at the pinned revision.",
+   "link": "https://huggingface.co/datasets/observeai/c2a-bench-runs/tree/711e8295bfcde7b35e2cf38855f7df098c71f880 ; https://c2abench.com"
+  },
+  "q3": {
+   "answer": "no",
+   "filled": "0 of 50 runs; 0 of 293 stages",
+   "detail": "No limit or timeout field in run.json, stage.json or the data/*.jsonl tables. Each run names the benchmark data revision (50 of 50), but that revision holds domain data, not the task configuration with the timeout. The contributing guide asks for 'tasks/ and the grader unchanged'; validate_submission.py does not check a timeout, and the public task.toml value (30 min) is exceeded by 111 recorded stages.",
+   "link": "https://huggingface.co/datasets/observeai/c2a-bench-runs/tree/711e8295bfcde7b35e2cf38855f7df098c71f880"
+  },
+  "q4": {
+   "answer": "yes",
+   "filled": "292 of 293 stages (build_min); 50 of 50 runs (total_min, setup_min)",
+   "detail": "Durations in minutes, no timestamps (the dataset README says dates and log timestamps were removed). build_min is per stage and is taken to be the builder phase, the quantity the limit is on; whether it includes agent setup is not stated. Missing for 1 stage (support-agent-knowledge, run 2026-11-17__05-19-58-facts, stage 4). Cost and tokens: 50 of 50 runs; per stage 275 of 293.",
+   "link": "https://huggingface.co/datasets/observeai/c2a-bench-runs/tree/711e8295bfcde7b35e2cf38855f7df098c71f880"
+  },
+  "q5": {
+   "answer": "partly",
+   "filled": "21 of 293 stages have an error class; 0 of 293 name a timeout",
+   "detail": "stage.json build_log.summary.error is filled for 21 stages (NonZeroAgentExitCodeError 8, ApiRateLimitError 7, NetworkConnectionError 2, ApiUsageLimitError 2, UnknownApiError 1, ApiOverloadedError 1) and null otherwise; no value says a time limit was reached. The three stages recorded at exactly 180.0 minutes have null.",
+   "link": "https://huggingface.co/datasets/observeai/c2a-bench-runs/tree/711e8295bfcde7b35e2cf38855f7df098c71f880"
+  },
+  "q6": {
+   "answer": "partly",
+   "detail": "Harbor (public) applies the timeout from task.toml, and the tasks are public on GitHub, but their value (1800 s) does not match the published runs, so the configuration actually applied is not the public one. Run scripts pass only --agent-setup-timeout-multiplier 3. The Hub's own copy of task.toml is under the Files tab, which robots.txt disallows; not read.",
+   "link": "https://github.com/c2a-bench/c2a-bench",
+   "commit": "ea5e5d7ce46f24173f37bc32c63c4ab1e5122ec9"
+  },
+  "q7": {
+   "answer": "n/a",
+   "detail": "One builder agent per run. The records do keep builder cost apart from the cost of the grading bots."
+  },
+  "outcome": "not checkable",
+  "places_looked": [
+   "Harbor Hub newmeasure/c2a-bench: dataset page, README, leaderboard (default board 'Knowledge Perturbations', 7 entries; boards redwood and skyway exist but could not be opened by address), config, versions, tasks tab, one task page",
+   "https://c2abench.com (landing.json: 50 runs, pinned revisions)",
+   "Hugging Face observeai/c2a-bench-runs at 711e8295 (all 50 run.json, 293 stage.json, data/*.jsonl, README) and observeai/c2a-bench at 76e9806 (file list, README)",
+   "GitHub c2a-bench/c2a-bench at ea5e5d7 (README, CONTRIBUTING, tasks/*/task.toml, run scripts, validate_submission.py)",
+   "arXiv 2611.40555v1",
+   "All accessed 2026-12-18"
+  ],
+  "open_points": [
+   "A person can open the Files tab of a Hub task (for example https://hub.harborframework.com/orgs/newmeasure/tasks/skyway-air/1) and read timeout_sec in task.toml, to see whether the Hub version uses 10800 s, 5400 s or 1800 s. Robots.txt disallows that path for automated clients.",
+   "The outcome follows the rules literally: spend is public for every run but the applied limit is in no record (Q3 no), so neither 'checkable' nor 'partly checkable' fits. If the '3 hours' in the Hub README is accepted as the limit, every one of the 292 recorded stages is at or below it."
+  ],
+  "notable": "The stated limit differs by source (3 h, 90 min, 30 min) and the records separate them: of 292 stages with a build time, 111 exceed 30 minutes, 18 exceed 90 minutes, none exceeds 180, and 3 are recorded at exactly 180.0 minutes (skyway-air, run 2026-11-17__09-19-11-facts, stages 0, 1 and 2; builder pi with openrouter/z-ai/glm-5.3, wiki-index), with no error recorded. Median 24.6 minutes. By domain: redwood 42 stages, maximum 69.7 min; skyway 216 stages, maximum 180; knowledge 34 stages, maximum 95. Whole runs took 25 to 1,193 minutes (median 226). So the published runs fit a 3-hour limit and not the 30-minute value in the public task.toml; which limit applied to which run, and whether it changed over time, is not recorded: cause unknown."
+ },
+ {
+  "benchmark": "SMDD-Bench",
+  "version": "The leaderboard on smddbench.com and in the paper (502 tasks, original harness, tool budgets 'boltz = 8, admet = 15'), which the Harbor Hub leaderboard repeats (looni-lab/smdd-bench 1.0.0, revision 1, published 2026-10-02, board 'main', 7 entries)",
+  "included": true,
+  "exclusion_reason": "",
+  "q1": {
+   "answer": "yes",
+   "dimension": "steps; tokens; tool calls",
+   "value": "100 ReAct turns per task; 10,000,000 cumulative tokens (input + output) per task; 8 Boltz-2 calls and 15 ADMET-AI calls per task (also 15 consecutive refusals; 300 s per Python call, 1800 s per Boltz call)",
+   "where": "documentation",
+   "evidence": "Paper appendix table (arXiv 2605.21740v2) and agent_harness/config.py at ac2eb70; the site's leaderboard is labelled with the two tool budgets. The Hub README states no limit. accessed 2026-12-18",
+   "link": "https://arxiv.org/abs/2605.21740v2 ; https://github.com/t7rs/SMDD-Bench/blob/ac2eb70daa6f8538810777cd1183f4c6f2531119/agent_harness/config.py"
+  },
+  "q2": {
+   "answer": "all",
+   "detail": "All 7 leaderboard entries have a run index (https://smddbench.com/data/runs/<run_id>/index.json, 502 tasks each = 3,514 records with calls, turns, tokens, cost and runtime) and a transcript per task (https://traces.smddbench.com/<run>/<task>/transcript.md). No sign-in. All 7 indexes were downloaded; 20 transcripts were sampled.",
+   "link": "https://smddbench.com"
+  },
+  "q3": {
+   "answer": "yes",
+   "filled": "3,514 of 3,514 runs for the two tool-call budgets (set once in each of 7 of 7 run indexes); 0 of 3,514 for the turn and token caps",
+   "detail": "Each run index has boltz_budget: 8 and admet_budget: 15 at run level, and the leaderboard page labels the board with them. The 100-turn and 10M-token caps are not in the records, only in the paper and config.py.",
+   "link": "https://smddbench.com/data/runs/gpt_54_med_full/index.json"
+  },
+  "q4": {
+   "answer": "yes",
+   "filled": "3,514 of 3,514 on every limited dimension",
+   "detail": "Per task: boltz_calls, admet_calls, turns, input_tokens, output_tokens, cache_read_tokens, cost_usd, runtime_seconds (a duration; no timestamps). Calls and turns are the same quantities as the limits. For tokens the limit is on input + output as the harness counts them; whether cached input is inside input_tokens is not stated.",
+   "link": "https://smddbench.com/data/runs/gpt_54_med_full/index.json"
+  },
+  "q5": {
+   "answer": "yes",
+   "filled": "20 of 20 sampled transcripts (of 3,514); 0 of 3,514 in the index files",
+   "detail": "Each transcript's Summary has a Status line (submitted, max_turns_exceeded, token_budget_exceeded, error). Sample: per run, the task with most turns, the task with most tokens, one random task (seed 5) and one errored task where there was one; 16 submitted, 2 token_budget_exceeded, 1 max_turns_exceeded, 1 submitted at 100 turns. Only the summary lines were read. The index 'status' field is the evaluation verdict (passed, failed, errored), not a stop reason.",
+   "link": "https://traces.smddbench.com/"
+  },
+  "q6": {
+   "answer": "yes",
+   "detail": "agent_harness/agent_loop.py (turn and token checks at the start of each turn), tools.py (per-tool budgets) and config.py are public.",
+   "link": "https://github.com/t7rs/SMDD-Bench",
+   "commit": "ac2eb70daa6f8538810777cd1183f4c6f2531119"
+  },
+  "q7": {
+   "answer": "n/a",
+   "detail": "Single agent ('minimal-agent') for every entry."
+  },
+  "outcome": "checkable",
+  "places_looked": [
+   "https://smddbench.com (leaderboard, data/runs/<run_id>/index.json for the 7 leaderboard runs), https://traces.smddbench.com (20 transcript summaries)",
+   "Harbor Hub looni-lab/smdd-bench: dataset page, README, leaderboard, config, versions, tasks, one task page",
+   "GitHub t7rs/SMDD-Bench at ac2eb70 (agent_harness/config.py, agent_loop.py, tools.py, logger.py, run.py)",
+   "arXiv 2605.21740v2",
+   "All accessed 2026-12-18"
+  ],
+  "open_points": [
+   "'Checkable' rests on the tool-call dimension, where both the budget and the count are in the records. On turns and tokens the spend is recorded but the cap is only in the paper and code.",
+   "The Hub leaderboard rows were produced by the original harness (row metadata points to evaluator/results/<run>/summary.json), not by Harbor runs; the Hub dataset lists 501 tasks while the leaderboard and site say 502.",
+   "Seven more runs on the site (a diversity study) were not downloaded; they are not leaderboard entries."
+  ],
+  "notable": "Many runs end at a tool budget and none above: Boltz-2 calls equal 8 in 1,050 of 3,514 runs (30%) and exceed it in 0; ADMET-AI calls equal 15 in 1,316 (37%) and exceed it in 0. Turns equal 100 in 3 runs (DeepSeek 2, MiniMax 1), none above. Input + output tokens are above the 10,000,000 cap in 3 runs, all Claude Sonnet 4.6 (tasks smdd_005_P00797_0, smdd_005_Q96EB6_0, smdd_005_Q9NTG7_1; largest 10,221,132): the code checks the token total at the start of a turn, so the last turn can pass the cap. Longest run 3.29 hours. https://smddbench.com/data/runs/claude_sonnet_46_med/index.json"
+ },
+ {
+  "benchmark": "Browser-Use LinkedIn",
+  "version": "0.2.6 (Harbor Hub lowgular/browser-use-linkedin, revision 4, published 2026-11-08, 13 tasks; leaderboard board 'v0-2-4' titled 'Browser-use LinkedIn · 0.2.6')",
+  "included": true,
+  "exclusion_reason": "",
+  "q1": {
+   "answer": "yes",
+   "dimension": "time",
+   "value": "600 seconds agent timeout per trial",
+   "where": "code only",
+   "evidence": "dataset/shared/task.toml in the authors' repository: [agent] timeout_sec = 600.0 (verifier 120.0); the same value in all three commits that touched the file (2026-11-07 to 2026-11-10). Not mentioned in dataset/README.md, the repository README or on the Hub (the dataset has 'No README yet'). accessed 2026-12-18",
+   "link": "https://github.com/Lowgular/linkedin-agent/blob/53f77faa00ad1fe3da116de3da7757f5da92dc3c/dataset/shared/task.toml"
+  },
+  "q2": {
+   "answer": "scores only",
+   "detail": "The Hub leaderboard lists 21 entries with score, correctness, cost per task, runs per task and, for 13 of 21, average seconds per task: aggregates per entry. Rows carry no link to runs. The entries are built from Harbor jobs, which sit on /jobs pages and the entries path that this rating may not fetch; whether those jobs are public was not established. The repository's own telemetry goes to a private Google Cloud project.",
+   "link": "https://hub.harborframework.com/orgs/lowgular/datasets/browser-use-linkedin/latest/leaderboard"
+  },
+  "q3": {
+   "answer": "no",
+   "filled": "0 of 561 trials (none could be opened)",
+   "detail": "Not on the leaderboard, the dataset page or the task pages (the task overview shows instruction, revision, date and hash; task.toml is under the Files tab, disallowed by robots.txt).",
+   "link": "https://hub.harborframework.com/orgs/lowgular/tasks/activity-best-post/7"
+  },
+  "q4": {
+   "answer": "no",
+   "filled": "0 of 561 trials; an average per entry for 13 of 21 entries",
+   "detail": "seconds_per_task is an average over an entry's trials (56 to 166 s); totals per entry, not per run.",
+   "link": "https://hub.harborframework.com/orgs/lowgular/datasets/browser-use-linkedin/latest/leaderboard"
+  },
+  "q5": {
+   "answer": "no",
+   "filled": "0 of 561 trials",
+   "detail": "Not shown on the leaderboard.",
+   "link": "https://hub.harborframework.com/orgs/lowgular/datasets/browser-use-linkedin/latest/leaderboard"
+  },
+  "q6": {
+   "answer": "yes",
+   "detail": "Harbor (public) applies the task's agent timeout; the task manifest and the eval runner (eval/linkedin_eval/run.py, which calls 'harbor run' without a timeout override) are public.",
+   "link": "https://github.com/Lowgular/linkedin-agent",
+   "commit": "53f77faa00ad1fe3da116de3da7757f5da92dc3c"
+  },
+  "q7": {
+   "answer": "n/a",
+   "detail": "Each entry is one harness with one model on the same agent folder (linkedin-po@0.1.0)."
+  },
+  "outcome": "not checkable",
+  "places_looked": [
+   "Harbor Hub lowgular/browser-use-linkedin: organisation page, dataset page, README tab, leaderboard, config, versions, tasks tab, one task page (activity-best-post, revision 7)",
+   "GitHub Lowgular/linkedin-agent at 53f77fa (README.md, dataset/README.md, dataset/shared/task.toml and its history, dataset/dataset.toml, eval/linkedin_eval/run.py, ship.py, results.py, eval/compose.yaml); repository lists of Lowgular and of the Hub publisher's account",
+   "Web and GitHub searches naming the benchmark (no site, paper or post found)",
+   "All accessed 2026-12-18"
+  ],
+  "open_points": [
+   "Inclusion is borderline and was decided as 'included': the agent works through a browser over several steps; the Hub leaderboard compares 21 harness and model combinations; the authors describe the dataset, grading and versions in dataset/README.md of a public repository. Against: it is a workshop project, the Hub page has no README, and all 21 entries come from the dataset's own author with one agent folder.",
+   "Needs sign-in (a free Hub account may be enough; not tried): open the leaderboard 'Browser-use LinkedIn · 0.2.6' at the link above. It lists 21 entries and 561 trials in all (11 entries with 39 trials = 3 runs per task, 9 with 13, 1 with 15). Check whether each entry opens to its jobs and trials, and whether a trial shows the agent timeout (600 s), agent start and end times, token or cost usage and an exception or stop reason. If so, Q2 to Q5 and the outcome change."
+  ],
+  "notable": "Average time per task is far below the limit where shown (56 to 166 s against 600 s; 13 of 21 entries; 8 entries show none). All 21 entries were submitted by the dataset's author. The leaderboard score folds cost in: correctness^10 x 0.50 / (0.50 + cost per task in $)."
+ },
+ {
+  "benchmark": "Robot Daily Exam",
+  "version": "Release 1204 (Harbor Hub robot-daily-exam/robot-daily-exam labelled v1204, revision 6, published 2026-12-08, 17 tasks; Hub board 'main' with 8 entries dated 2026-12-05). The project site's leaderboard (as of 2026-12-16) has 18 entries (11 Codex, 6 Claude Code, 1 DeepSeek Harness).",
+  "included": true,
+  "exclusion_reason": "",
+  "q1": {
+   "answer": "yes",
+   "dimension": "time",
+   "value": "Per day of an exam (one run is 10 days): 120 minutes of the agent's own time (model thinking plus running its own code; time inside robot-interface calls not counted), 180 minutes for the supermarket per the paper; and 1,200 seconds of robot time per period of the day (3 to 5 periods)",
+   "where": "documentation",
+   "evidence": "evals/README.md: 'A day has two limits. Robot time is 1200 seconds per period of the day... The agent's own time is 120 minutes'. Paper arXiv 2612.15352v1, Table 2: agent time budget 120 min/day, 180 for Supermarket. Task files: world.yaml budget.wall_s 7200 (10800 for supermarket), period_s 1200; task.toml [agent] timeout_sec 29400 per day step (43800 for supermarket) as an outer ceiling. accessed 2026-12-18",
+   "link": "https://github.com/tapeo-ai/robot-daily-exam/blob/77a1382b7b9c7167d468fedb12853cc49ef80482/evals/README.md ; https://arxiv.org/abs/2612.15352"
+  },
+  "q2": {
+   "answer": "scores only",
+   "detail": "The site publishes, for 18 entries, a score and a 'done' flag per day for 216 exam runs (6 scenes x 2 modes x 18 entries; 2,160 day cells, all filled) and, per entry and mode, mean wall minutes, mean robot minutes and cost, plus total output tokens: aggregates. The Hub leaderboard shows 8 entries with scores, cost per day and latency per day and no run links. No per-run record was found public: the site's submissions file is empty, and the Hugging Face dataset holds packages only. Whether the official runs are on the Hub as jobs was not established (jobs pages may not be fetched).",
+   "link": "https://www.robot-daily-exam.com ; https://hub.harborframework.com/orgs/robot-daily-exam/datasets/robot-daily-exam/latest/leaderboard"
+  },
+  "q3": {
+   "answer": "no",
+   "filled": "0 of 216 exam runs",
+   "detail": "Not in the site's data files or on the Hub pages read. The submission procedure (evals/README.md) requires a public Harbor job per run and checks entries against it, but it applies to outside submissions, of which there are none.",
+   "link": "https://www.robot-daily-exam.com"
+  },
+  "q4": {
+   "answer": "no",
+   "filled": "0 of 216 exam runs; means for 18 of 18 entries",
+   "detail": "Only mean wall minutes and mean robot minutes per entry and mode. Wall minutes are not the limited quantity: the limit is on the agent's own time, which excludes time inside robot-interface calls.",
+   "link": "https://www.robot-daily-exam.com"
+  },
+  "q5": {
+   "answer": "no",
+   "filled": "0 of 216 exam runs",
+   "detail": "The per-day 'done' flag says whether a day was completed, not why a day ended.",
+   "link": "https://www.robot-daily-exam.com"
+  },
+  "q6": {
+   "answer": "partly",
+   "detail": "The settings are public (world.yaml budget and period_s, task.toml), and Harbor applies the outer timeout. The program that counts and enforces the own-time and robot-time budgets runs inside prebuilt images (ghcr.io/haochen2115/rde:1204-world, -render, -agent); envs/README.md says a package 'holds no scene assets and no simulator code'. Its source was not found in the repository.",
+   "link": "https://github.com/tapeo-ai/robot-daily-exam",
+   "commit": "77a1382b7b9c7167d468fedb12853cc49ef80482"
+  },
+  "q7": {
+   "answer": "n/a",
+   "detail": "One agent per entry. The simulated people are played by a model inside the world container; that is part of the environment."
+  },
+  "outcome": "not checkable",
+  "places_looked": [
+   "https://www.robot-daily-exam.com (data/leaderboard.json, data/execution.json, data/submissions.json, main.js)",
+   "Harbor Hub robot-daily-exam/robot-daily-exam: dataset page, README, leaderboard, config, versions, tasks",
+   "GitHub tapeo-ai/robot-daily-exam at 77a1382 (README, evals/README.md, envs/README.md, runs/README.md, evals/leaderboard.py, one home and one supermarket task: task.toml, instruction.md, world.yaml)",
+   "Hugging Face robot-daily-exam/robot-daily-exam (file list)",
+   "arXiv 2612.15352v1",
+   "All accessed 2026-12-18"
+  ],
+  "open_points": [
+   "Needs sign-in or the /jobs pages (a free Hub account may be enough; not tried): open the Hub leaderboard 'main' of robot-daily-exam/robot-daily-exam, 8 entries (all Codex harness, dated 2026-12-05). Check whether each entry opens to its jobs (12 exam runs per entry would be expected: 6 scenes x 2 modes, each with 10 day steps), and whether a day step shows agent start and end times, usage, and a world log or budget state with the own-time and robot-time used. The 10 further entries on the project site (3 Codex, 6 Claude Code, 1 DeepSeek Harness) have no Hub rows.",
+   "The limit is on a quantity that a Harbor record does not show by itself (own time excludes robot-interface calls), so even public job records may give only the whole agent phase per day."
+  ],
+  "notable": "The limit differs between tasks and between sources: evals/README.md gives 120 minutes for every day, the paper and the supermarket world.yaml give 180 minutes for the supermarket. Mean wall time per day is above 120 minutes for some entries (largest: gpt-6.2-sol, motors mode, 191 minutes; site data/execution.json), which does not show an overrun because wall time includes simulation and rendering; the site gives no figure for own time."
+ }
+]

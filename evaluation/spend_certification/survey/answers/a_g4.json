@@ -1,0 +1,551 @@
+[
+ {
+  "benchmark": "Harvey Legal Agent Benchmark (LAB)",
+  "version": "Current board HLAB-Vals-1.1 (120 private tasks, 51 models, updated 2026-12-17); Harvey's own initial results 2026-05-26; public-set runs published by Vals (May 2026)",
+  "included": true,
+  "exclusion_reason": null,
+  "q1": {
+   "answer": "yes",
+   "dimension": "steps (agent loop turns)",
+   "value": "200 (default of --max-turns)",
+   "where": "documentation",
+   "evidence": "docs/tutorial.md option table: --max-turns default 200, 'Maximum agent loop turns'; same default in lab_core/harness/run.py and agent_loop.py. Neither Harvey's results post nor the Vals board page states a limit. The Vals v1.1 page says it runs Harvey's harness with its own changes; its applied value is not stated.",
+   "link": "https://github.com/harveyai/harvey-labs/blob/1f5ec53c71016e34ce1cefac3eea570dbc932293/docs/tutorial.md"
+  },
+  "q2": {
+   "answer": "some",
+   "detail": "17,494 per-task run directories for 14 models on the public task set (config.json, metrics.json, metrics_total.json, metrics_per_turn.jsonl, transcript.jsonl each; 1,246 to 1,251 per model, 20 short of 14 x 1,251). None for the current private-set board (0 of 51 models; averages only) or for Harvey's initial results post.",
+   "link": "https://github.com/vals-ai/harvey-labs-public-dataset-runs"
+  },
+  "q3": {
+   "answer": "yes",
+   "filled": "17494 of 17494 (full count, not a sample)",
+   "detail": "For the public runs: config.json max_turns = 200 in every run. Nothing for the current board.",
+   "link": "https://github.com/vals-ai/harvey-labs-public-dataset-runs"
+  },
+  "q4": {
+   "answer": "yes",
+   "filled": "17494 of 17494 (full count)",
+   "detail": "For the public runs: metrics.json turn_count, the same quantity as the limit (loop turns). Also wall_clock_seconds, started_at (config.json, with UTC offset), completed_at, tokens and cost, all 17494 of 17494. Nothing per run for the current board.",
+   "link": "https://github.com/vals-ai/harvey-labs-public-dataset-runs"
+  },
+  "q5": {
+   "answer": "no",
+   "filled": "0 of 17494 informative",
+   "detail": "metrics.json has finished_cleanly = true in all 17,494, including the one run at 200 turns. Harvey's CHANGELOG (2026-09-03, PR #157) says the field was previously always true; finish_reason was added then and is absent from these records. run.json agent_caused_exit_reason is null for all 17,494.",
+   "link": "https://github.com/harveyai/harvey-labs/blob/1f5ec53c71016e34ce1cefac3eea570dbc932293/CHANGELOG.md"
+  },
+  "q6": {
+   "answer": "partly",
+   "detail": "Harvey's harness with the turn limit is public. Vals' modified harness for v1.1 (compaction, nudge, tool-result cap) was not found in the vals-ai organisation.",
+   "link": "https://github.com/harveyai/harvey-labs/blob/1f5ec53c71016e34ce1cefac3eea570dbc932293/lab_core/harness/agent_loop.py",
+   "commit": "1f5ec53c71016e34ce1cefac3eea570dbc932293"
+  },
+  "q7": {
+   "answer": "n/a",
+   "detail": "Single agent."
+  },
+  "outcome": "partly checkable",
+  "places_looked": [
+   "harvey.ai blog posts of 2026-05-06 and 2026-05-26",
+   "github.com/harveyai/harvey-labs @ 1f5ec53c71016e34ce1cefac3eea570dbc932293",
+   "vals.ai/benchmarks/hlab and hlab-v1",
+   "github.com/vals-ai/harvey-labs-public-dataset-runs @ 935a85ab42e5f8ff3a2ac0722b68503bca587d7a",
+   "vals-ai GitHub organisation and code search",
+   "artificialanalysis.ai/evaluations/harvey-lab-aa",
+   "mercor.com LAB leaderboard (refused: HTTP 403)"
+  ],
+  "open_points": [
+   "The records are public-set runs made before the private test set; they do not back the scores on the current board. If only the current board counts as the benchmark's results, the outcome is 'not checkable'.",
+   "Mercor's LAB leaderboard could not be opened.",
+   "Which board is official: Harvey launched without one; Vals labels its page 'Industry Partner'."
+  ],
+  "notable": "In the public runs one run of 17,494 reached the limit (Kimi K2.6, 200 turns) and none exceeded it; the next highest are 180 and 139 turns. Longest run 5,925 s. Private-set averages on the Vals board run up to 3h59m per test (Muse Spark Open) with no time limit stated.",
+  "access_date": "2026-12-17"
+ },
+ {
+  "benchmark": "Finance Agent v2.1 (Vals AI)",
+  "version": "v2.1, updated 2026-12-15, 54 models",
+  "included": true,
+  "exclusion_reason": null,
+  "q1": {
+   "answer": "yes",
+   "dimension": "time",
+   "value": "2 hours per task",
+   "where": "documentation",
+   "evidence": "'Each task has a two-hour time limit. An answer must be produced within the time limit, otherwise the task is scored as a zero.' No turn limit by default in code.",
+   "link": "https://www.vals.ai/benchmarks/fabv2-1"
+  },
+  "q2": {
+   "answer": "scores only",
+   "detail": "Per model: accuracy, average cost, tokens, duration, turns, tool calls. One sample question with final answers and judge feedback, without time, usage or trajectory.",
+   "link": "https://www.vals.ai/benchmarks/fabv2-1"
+  },
+  "q3": {
+   "answer": "yes",
+   "filled": "0 run records public",
+   "detail": "One limit for every task, stated on the benchmark page; matches MAX_TIME_SECONDS = 2 h in the public harness. No run records exist to carry it.",
+   "link": "https://www.vals.ai/benchmarks/fabv2-1"
+  },
+  "q4": {
+   "answer": "no",
+   "filled": "0 run records public",
+   "detail": "Only mean duration per model (and mean/median per effort level on a subset).",
+   "link": "https://www.vals.ai/benchmarks/fabv2-1"
+  },
+  "q5": {
+   "answer": "no",
+   "filled": "0 run records public",
+   "detail": "Not published. The harness writes status 'max_time' to a local generation.json, so it exists internally.",
+   "link": "https://github.com/vals-ai/finance-agent-v2/blob/88867d772a7a4d0e0299985760f3fb338f352c0e/finance_agent/run_agent.py"
+  },
+  "q6": {
+   "answer": "yes",
+   "detail": "get_agent.py (TimeLimit) and run_agent.py (asyncio.timeout).",
+   "link": "https://github.com/vals-ai/finance-agent-v2/blob/88867d772a7a4d0e0299985760f3fb338f352c0e/finance_agent/get_agent.py",
+   "commit": "88867d772a7a4d0e0299985760f3fb338f352c0e"
+  },
+  "q7": {
+   "answer": "n/a",
+   "detail": "Single agent; one tool calls an LLM over fetched pages."
+  },
+  "outcome": "not checkable",
+  "places_looked": [
+   "vals.ai/benchmarks/fabv2-1 including embedded page data",
+   "github.com/vals-ai/finance-agent-v2 @ 88867d772a7a4d0e0299985760f3fb338f352c0e",
+   "github.com/vals-ai/fabv2_agent-v1.0.0",
+   "vals-ai GitHub repository list"
+  ],
+  "open_points": [
+   "No count of timed-out tasks is published although a timeout scores zero."
+  ],
+  "notable": "Default limit changed over time: commit b979786 (2026-08-12) raised it to 2 hours and removed the default turn limit. Highest published mean duration is 55m20s (Qwen 3.8 Max 0902).",
+  "access_date": "2026-12-17"
+ },
+ {
+  "benchmark": "Tax Agent Bench (Vals AI)",
+  "version": "updated 2026-12-17, 98 models, 193 private test questions",
+  "included": true,
+  "exclusion_reason": null,
+  "q1": {
+   "answer": "yes",
+   "dimension": "time",
+   "value": "3 hours per task (site); 2 hours per repository README and code",
+   "where": "documentation",
+   "evidence": "Site: 'Each task has a three-hour time limit with no fixed step count'. README: 'The default time budget matches the benchmark run (--max-time, two hours).'",
+   "link": "https://www.vals.ai/benchmarks/tax_agent_bench"
+  },
+  "q2": {
+   "answer": "some",
+   "detail": "Ordered tool-call sequence (tool category only, no times or usage) for one public question, P-004, for 18 of 98 models; the page says 14 of them come from the same runs as the scores. Otherwise per-model averages.",
+   "link": "https://www.vals.ai/benchmarks/tax_agent_bench"
+  },
+  "q3": {
+   "answer": "yes",
+   "filled": "0 of 18 trajectories carry a limit",
+   "detail": "One limit for every task stated on the benchmark page, but it conflicts with the repository (3 h against 2 h); the code comment says the benchmark runner passes the value explicitly, so the applied value cannot be confirmed.",
+   "link": "https://www.vals.ai/benchmarks/tax_agent_bench"
+  },
+  "q4": {
+   "answer": "no",
+   "filled": "0 of 18",
+   "detail": "Time is not given for any single run; only mean duration per model. Step counts are visible for the 18 trajectories, but steps are not limited.",
+   "link": "https://www.vals.ai/benchmarks/tax_agent_bench"
+  },
+  "q5": {
+   "answer": "no",
+   "filled": "0 of 18",
+   "detail": "Not published. The page says unanswered-in-time questions score 0 without giving a count.",
+   "link": "https://www.vals.ai/benchmarks/tax_agent_bench"
+  },
+  "q6": {
+   "answer": "yes",
+   "detail": "Harness with TimeLimit is public, default 2 h; the runner that passes the actual value was not found.",
+   "link": "https://github.com/vals-ai/tax-agent-bench/blob/4d4763189afdc53d10a328f6260932e895a5eba0/tax_agent/get_agent.py",
+   "commit": "4d4763189afdc53d10a328f6260932e895a5eba0"
+  },
+  "q7": {
+   "answer": "n/a",
+   "detail": "Single agent."
+  },
+  "outcome": "not checkable",
+  "places_looked": [
+   "vals.ai/benchmarks/tax_agent_bench including embedded page data",
+   "github.com/vals-ai/tax-agent-bench @ 4d4763189afdc53d10a328f6260932e895a5eba0",
+   "vals-ai GitHub repository list"
+  ],
+  "open_points": [
+   "Site says 3 hours, repository says 2 hours and claims to match the benchmark run. Cause unknown.",
+   "The page says both that 14 trajectories come from the scoring runs and that P-004 does not enter any score."
+  ],
+  "notable": "Two official sources disagree on the limit. Highest published mean duration is 1h27m (Qwen 3.8 Max 0902).",
+  "access_date": "2026-12-17"
+ },
+ {
+  "benchmark": "Frontier Finance",
+  "version": "FrontierFinance by Samaya AI (arXiv 2608.11683), leaderboard of 2026-12-10, 24 systems, 220 queries",
+  "included": true,
+  "exclusion_reason": null,
+  "q1": {
+   "answer": "yes",
+   "dimension": "tool calls and time",
+   "value": "200 tool calls; 300 seconds of tool-calling time",
+   "where": "documentation",
+   "evidence": "Leaderboard notes: 'added tool call limit of 200 calls and a 300-second tool call time limit'; also paper section 5 and the prompt in Appendix E. When either is hit the model is told to submit a final answer.",
+   "link": "https://research.samaya.ai/benchmarks/frontier-finance"
+  },
+  "q2": {
+   "answer": "scores only",
+   "detail": "Per system: score, average latency, average cost, some breakdowns. The paper has mean tool calls and turns per model. Dataset repository holds one file (frontier_finance_public.jsonl: queries and rubrics).",
+   "link": "https://research.samaya.ai/benchmarks/frontier-finance"
+  },
+  "q3": {
+   "answer": "partly",
+   "filled": "19 of 24 entries; 0 run records public",
+   "detail": "Stated for the 17 Finance Agent v2 entries and the 2 Legacy Samaya entries (19 of 24). Not stated for Samaya Sterling, Sterling Large (a 'research budget' is mentioned without a value) or the 3 web-search entries.",
+   "link": "https://research.samaya.ai/benchmarks/frontier-finance"
+  },
+  "q4": {
+   "answer": "no",
+   "filled": "0 run records public",
+   "detail": "Only averages per system. Average latency is total wall-clock time to the answer, not the limited quantity (tool-calling time).",
+   "link": "https://research.samaya.ai/benchmarks/frontier-finance"
+  },
+  "q5": {
+   "answer": "no",
+   "filled": "0 run records public",
+   "detail": "Not found.",
+   "link": "https://research.samaya.ai/benchmarks/frontier-finance"
+  },
+  "q6": {
+   "answer": "no",
+   "detail": "The public repository contains grading code only. The adapted LangChain harness with the limits was not found; the Vals original it adapts has only an overall time limit (2 h since 2026-08-12).",
+   "link": "https://github.com/samaya-ai/frontier-finance",
+   "commit": "e90588236c921506d1597dca3be38d917d17bda8"
+  },
+  "q7": {
+   "answer": "no",
+   "detail": "The Samaya Sterling entries use helper models (condenser, compactor, report writer) and no split is published; the other entries are single agent."
+  },
+  "outcome": "not checkable",
+  "places_looked": [
+   "https://research.samaya.ai/benchmarks/frontier-finance (and /system-performance)",
+   "arXiv 2608.11683",
+   "samaya.ai blog posts on FrontierFinance, Samaya Sterling and Sterling Large",
+   "github.com/samaya-ai/frontier-finance @ e90588236c921506d1597dca3be38d917d17bda8",
+   "huggingface.co/datasets/samaya-ai/FrontierFinance @ 36afd6dc1cbb2c4512536daf917dc28b1225a720 (file list)"
+  ],
+  "open_points": [
+   "Name is ambiguous: a different FrontierFinance (arXiv 2604.05912, dataset kensho/frontierfinance, 25 financial modelling tasks) exists. Samaya's was rated because it has a maintained leaderboard; which one the labs cite was not confirmed.",
+   "The Hugging Face dataset file needs sign-in (automatic approval, a free account seems enough); it would be checked for any system outputs beyond queries and rubrics.",
+   "The question explorer loads data from a path that robots.txt disallows; not fetched."
+  ],
+  "notable": "Average latency exceeds 300 s for Kimi K3.1 Pro (449 s), Kimi K3 (336 s) and Ling 3.0 Flash Fin (318 s). This does not show a breach, because the limit covers tool-calling time only. 64 of 220 GPT-5.5 web-search queries returned a null response.",
+  "access_date": "2026-12-17"
+ },
+ {
+  "benchmark": "AssistantBench (HAL)",
+  "version": "HAL leaderboard as of 2026-12-17 (15 entries)",
+  "included": true,
+  "exclusion_reason": null,
+  "q1": {
+   "answer": "yes",
+   "dimension": "steps",
+   "value": "20 (agent.run(max_steps=20), browser-use)",
+   "where": "code only",
+   "evidence": "agents/assistantbench_browser_agent/main.py, set 2025-05-04 (commit 1aadccf)",
+   "link": "https://github.com/princeton-pli/hal-harness/blob/16bb03ebc11577fb5ea6dc8bb6c968387085e6aa/agents/assistantbench_browser_agent/main.py"
+  },
+  "q2": {
+   "answer": "all",
+   "detail": "15 leaderboard entries, 33 tasks each, one run per entry. 15 of 15 linked archives exist on Hugging Face. All 15 contain one *.json.encrypted file (archive listing checked for every one). The page itself shows accuracy, total cost and total tokens per entry and a per-task success heatmap, no per-run time or usage. HAL publishes traces 'encrypted' to avoid benchmark contamination; leaderboard pages and README explain how to decrypt with the public hal-decrypt script. No sign-in or approval is needed to download. Not decrypted, per the brief.",
+   "link": "https://hal.cs.princeton.edu/assistantbench"
+  },
+  "q3": {
+   "answer": "no",
+   "filled": "0 of 495 readable without decryption (nominal entries x tasks)",
+   "detail": "Unverified: files not decrypted. Not on the leaderboard page. The current upload code writes agent_args and run_command but no field for the step limit, which is hard-coded in the scaffold.",
+   "link": "https://github.com/princeton-pli/hal-harness/blob/16bb03ebc11577fb5ea6dc8bb6c968387085e6aa/hal/benchmarks/base_benchmark.py"
+  },
+  "q4": {
+   "answer": "no",
+   "filled": "0 of 495 readable without decryption (nominal entries x tasks)",
+   "detail": "Unverified: files not decrypted. Nothing per run in the open. The current upload code writes latencies, wall_clock_times and task_step_counts per task plus raw logs, so step counts and durations are probably inside; when each field was introduced relative to each entry was not established. 'latencies' spans first to last model call, not the whole task.",
+   "link": "https://github.com/princeton-pli/hal-harness/blob/16bb03ebc11577fb5ea6dc8bb6c968387085e6aa/hal/benchmarks/base_benchmark.py"
+  },
+  "q5": {
+   "answer": "no",
+   "filled": "0 of 495 readable without decryption (nominal entries x tasks)",
+   "detail": "Unverified: files not decrypted. No stop-reason field found in the upload code.",
+   "link": "https://github.com/princeton-pli/hal-harness/blob/16bb03ebc11577fb5ea6dc8bb6c968387085e6aa/hal/benchmarks/base_benchmark.py"
+  },
+  "q6": {
+   "answer": "yes",
+   "detail": "Scaffold code sets the limit; browser-use enforces it.",
+   "link": "https://github.com/princeton-pli/hal-harness/blob/16bb03ebc11577fb5ea6dc8bb6c968387085e6aa/agents/assistantbench_browser_agent/main.py",
+   "commit": "16bb03ebc11577fb5ea6dc8bb6c968387085e6aa"
+  },
+  "q7": {
+   "answer": "n/a",
+   "detail": "One browser agent."
+  },
+  "outcome": "could not determine",
+  "places_looked": [
+   "HAL leaderboard page and agent pages",
+   "HAL about/insights/reliability pages",
+   "HAL paper arXiv 2510.11977 (text search: timeout, steps, budget, limit)",
+   "github.com/princeton-pli/hal-harness @ 16bb03ebc11577fb5ea6dc8bb6c968387085e6aa incl. full history and issues",
+   "huggingface.co/datasets/agent-evals/hal_traces @ e7dcedc82b4f4bc819a170fd6616bdb44841c71e"
+  ],
+  "open_points": [
+   "Outcome hinges on encrypted traces: a person permitted to decrypt could open them and count steps and timestamps per run."
+  ],
+  "notable": "The step limit is not mentioned on the leaderboard or found in the HAL paper. HAL states (notice dated 2026-10-05) that reported costs and token counts are overstated, by exactly 2x for affected models, not uniform across rows and not re-derived. HAL's Docker runner has a default per-task timeout of 7200 s (raised from 900 s on 2025-04-15, commit 73e82eb); the local runner had none before 2026-02. This is a general harness ceiling, code only, and the backend used per entry is not shown.",
+  "access_date": "2026-12-17"
+ },
+ {
+  "benchmark": "GAIA (HAL)",
+  "version": "HAL leaderboard as of 2026-12-17 (32 entries)",
+  "included": true,
+  "exclusion_reason": null,
+  "q1": {
+   "answer": "yes",
+   "dimension": "steps",
+   "value": "HAL Generalist Agent 200; HF Open Deep Research 12 for the manager and 20 per call for the search agent",
+   "where": "code only",
+   "evidence": "agents/hal_generalist_agent/main.py (max_steps=200); benediktstroebl/smolagents @ 0b3196d examples/open_deep_research/run.py (max_steps=20 and 12)",
+   "link": "https://github.com/princeton-pli/hal-harness/blob/16bb03ebc11577fb5ea6dc8bb6c968387085e6aa/agents/hal_generalist_agent/main.py"
+  },
+  "q2": {
+   "answer": "all",
+   "detail": "32 leaderboard entries, 165 tasks each, one run per entry. 32 of 32 linked archives exist on Hugging Face. All 32 contain one *.json.encrypted file (archive listing checked for every one). The page itself shows accuracy, total cost and total tokens per entry and a per-task success heatmap, no per-run time or usage. HAL publishes traces 'encrypted' to avoid benchmark contamination; leaderboard pages and README explain how to decrypt with the public hal-decrypt script. No sign-in or approval is needed to download. Not decrypted, per the brief.",
+   "link": "https://hal.cs.princeton.edu/gaia"
+  },
+  "q3": {
+   "answer": "no",
+   "filled": "0 of 5280 readable without decryption (nominal entries x tasks)",
+   "detail": "Unverified: files not decrypted. Not on the leaderboard page. The current upload code writes agent_args and run_command but no field for the step limit, which is hard-coded in the scaffold.",
+   "link": "https://github.com/princeton-pli/hal-harness/blob/16bb03ebc11577fb5ea6dc8bb6c968387085e6aa/hal/benchmarks/base_benchmark.py"
+  },
+  "q4": {
+   "answer": "no",
+   "filled": "0 of 5280 readable without decryption (nominal entries x tasks)",
+   "detail": "Unverified: files not decrypted. Nothing per run in the open. The current upload code writes latencies, wall_clock_times and task_step_counts per task plus raw logs, so step counts and durations are probably inside; when each field was introduced relative to each entry was not established. 'latencies' spans first to last model call, not the whole task.",
+   "link": "https://github.com/princeton-pli/hal-harness/blob/16bb03ebc11577fb5ea6dc8bb6c968387085e6aa/hal/benchmarks/base_benchmark.py"
+  },
+  "q5": {
+   "answer": "no",
+   "filled": "0 of 5280 readable without decryption (nominal entries x tasks)",
+   "detail": "Unverified: files not decrypted. No stop-reason field found in the upload code.",
+   "link": "https://github.com/princeton-pli/hal-harness/blob/16bb03ebc11577fb5ea6dc8bb6c968387085e6aa/hal/benchmarks/base_benchmark.py"
+  },
+  "q6": {
+   "answer": "yes",
+   "detail": "Both scaffolds public; the second through the submodule agents/open_deep_research at 0b3196d3db75e8e6690c82eed4f01932889f7c34.",
+   "link": "https://github.com/princeton-pli/hal-harness/blob/16bb03ebc11577fb5ea6dc8bb6c968387085e6aa/agents/hal_generalist_agent/main.py",
+   "commit": "16bb03ebc11577fb5ea6dc8bb6c968387085e6aa"
+  },
+  "q7": {
+   "answer": "no",
+   "detail": "HF Open Deep Research uses a manager and a search agent; no split is published in the open, trace contents not checked. The HAL Generalist entries are single agent."
+  },
+  "outcome": "could not determine",
+  "places_looked": [
+   "HAL leaderboard page and agent pages",
+   "HAL about/insights/reliability pages",
+   "HAL paper arXiv 2510.11977 (text search: timeout, steps, budget, limit)",
+   "github.com/princeton-pli/hal-harness @ 16bb03ebc11577fb5ea6dc8bb6c968387085e6aa incl. full history and issues",
+   "huggingface.co/datasets/agent-evals/hal_traces @ e7dcedc82b4f4bc819a170fd6616bdb44841c71e"
+  ],
+  "open_points": [
+   "Outcome hinges on encrypted traces: a person permitted to decrypt could open them and count steps and timestamps per run.",
+   "The HAL Generalist Agent also accepts an optional per-task cost budget; whether any published entry used it is not visible in the open."
+  ],
+  "notable": "The limit differs between the two scaffolds compared on one board. HAL states (notice dated 2026-10-05) that reported costs and token counts are overstated, by exactly 2x for affected models, not uniform across rows and not re-derived. HAL's Docker runner has a default per-task timeout of 7200 s (raised from 900 s on 2025-04-15, commit 73e82eb); the local runner had none before 2026-02. This is a general harness ceiling, code only, and the backend used per entry is not shown.",
+  "access_date": "2026-12-17"
+ },
+ {
+  "benchmark": "Online Mind2Web (HAL)",
+  "version": "HAL leaderboard as of 2026-12-17 (22 entries)",
+  "included": true,
+  "exclusion_reason": null,
+  "q1": {
+   "answer": "no",
+   "dimension": null,
+   "value": null,
+   "where": null,
+   "evidence": "No limit for HAL's runs on the leaderboard, in the HAL paper or in the harness, which contains no Online Mind2Web code. The original benchmark paper (arXiv 2504.01382, Appendix E) states a maximum of 25 steps for SeeAct and Browser Use, but for that paper's own runs with GPT-4o.",
+   "link": "https://hal.cs.princeton.edu/online_mind2web"
+  },
+  "q2": {
+   "answer": "all",
+   "detail": "22 leaderboard entries, 300 tasks each, one run per entry. 22 of 22 linked archives exist on Hugging Face. All 22 contain one *.json.encrypted file (archive listing checked for every one). The page itself shows accuracy, total cost and total tokens per entry and a per-task success heatmap, no per-run time or usage. HAL publishes traces 'encrypted' to avoid benchmark contamination; leaderboard pages and README explain how to decrypt with the public hal-decrypt script. No sign-in or approval is needed to download. Not decrypted, per the brief.",
+   "link": "https://hal.cs.princeton.edu/online_mind2web"
+  },
+  "q3": {
+   "answer": "no",
+   "filled": "0 of 6600 readable without decryption (nominal entries x tasks)",
+   "detail": "Unverified: files not decrypted. Not on the leaderboard page. The current upload code writes agent_args and run_command but no field for the step limit, which is hard-coded in the scaffold.",
+   "link": "https://github.com/princeton-pli/hal-harness/blob/16bb03ebc11577fb5ea6dc8bb6c968387085e6aa/hal/benchmarks/base_benchmark.py"
+  },
+  "q4": {
+   "answer": "no",
+   "filled": "0 of 6600 readable without decryption (nominal entries x tasks)",
+   "detail": "Unverified: files not decrypted. Nothing per run in the open. The current upload code writes latencies, wall_clock_times and task_step_counts per task plus raw logs, so step counts and durations are probably inside; when each field was introduced relative to each entry was not established. 'latencies' spans first to last model call, not the whole task.",
+   "link": "https://github.com/princeton-pli/hal-harness/blob/16bb03ebc11577fb5ea6dc8bb6c968387085e6aa/hal/benchmarks/base_benchmark.py"
+  },
+  "q5": {
+   "answer": "no",
+   "filled": "0 of 6600 readable without decryption (nominal entries x tasks)",
+   "detail": "Unverified: files not decrypted. No stop-reason field found in the upload code.",
+   "link": "https://github.com/princeton-pli/hal-harness/blob/16bb03ebc11577fb5ea6dc8bb6c968387085e6aa/hal/benchmarks/base_benchmark.py"
+  },
+  "q6": {
+   "answer": "no",
+   "detail": "No Online Mind2Web, Browser Use or SeeAct runner for this benchmark in hal-harness (main, full history of main, GitHub code search).",
+   "link": "https://github.com/princeton-pli/hal-harness",
+   "commit": "16bb03ebc11577fb5ea6dc8bb6c968387085e6aa"
+  },
+  "q7": {
+   "answer": "n/a",
+   "detail": "One browser agent per entry."
+  },
+  "outcome": "no stated limit",
+  "places_looked": [
+   "HAL leaderboard page and agent pages",
+   "HAL about/insights/reliability pages",
+   "HAL paper arXiv 2510.11977 (text search: timeout, steps, budget, limit)",
+   "github.com/princeton-pli/hal-harness @ 16bb03ebc11577fb5ea6dc8bb6c968387085e6aa incl. full history and issues",
+   "huggingface.co/datasets/agent-evals/hal_traces @ e7dcedc82b4f4bc819a170fd6616bdb44841c71e"
+  ],
+  "open_points": [
+   "Outcome hinges on encrypted traces: a person permitted to decrypt could open them and count steps and timestamps per run.",
+   "If the original paper's 25-step limit is taken to apply to HAL's runs, the outcome becomes 'could not determine' (encrypted traces)."
+  ],
+  "notable": "HAL states (notice dated 2026-10-05) that reported costs and token counts are overstated, by exactly 2x for affected models, not uniform across rows and not re-derived. HAL's Docker runner has a default per-task timeout of 7200 s (raised from 900 s on 2025-04-15, commit 73e82eb); the local runner had none before 2026-02. This is a general harness ceiling, code only, and the backend used per entry is not shown.",
+  "access_date": "2026-12-17"
+ },
+ {
+  "benchmark": "TAU-bench Airline (HAL)",
+  "version": "HAL leaderboard as of 2026-12-17 (26 entries)",
+  "included": true,
+  "exclusion_reason": null,
+  "q1": {
+   "answer": "yes",
+   "dimension": "steps",
+   "value": "TAU-bench Tool Calling 30; HAL Generalist Agent 200",
+   "where": "code only",
+   "evidence": "benediktstroebl/tau-bench @ 807e348 tool_calling_agent.py: max_num_steps = 30, not overridden by HAL; agents/hal_generalist_agent/main.py: max_steps=200. The leaderboard says the scaffolds 'differ in step budget' without giving values.",
+   "link": "https://github.com/princeton-pli/hal-harness/blob/16bb03ebc11577fb5ea6dc8bb6c968387085e6aa/agents/taubench_tool_calling/tool_calling.py"
+  },
+  "q2": {
+   "answer": "all",
+   "detail": "26 leaderboard entries, 50 tasks each, one run per entry. 26 of 26 linked archives exist on Hugging Face. All 26 contain one *.json.encrypted file (archive listing checked for every one). The page itself shows accuracy, total cost and total tokens per entry and a per-task success heatmap, no per-run time or usage. HAL publishes traces 'encrypted' to avoid benchmark contamination; leaderboard pages and README explain how to decrypt with the public hal-decrypt script. No sign-in or approval is needed to download. Not decrypted, per the brief.",
+   "link": "https://hal.cs.princeton.edu/taubench_airline"
+  },
+  "q3": {
+   "answer": "no",
+   "filled": "0 of 1300 readable without decryption (nominal entries x tasks)",
+   "detail": "Unverified: files not decrypted. Not on the leaderboard page. The current upload code writes agent_args and run_command but no field for the step limit, which is hard-coded in the scaffold.",
+   "link": "https://github.com/princeton-pli/hal-harness/blob/16bb03ebc11577fb5ea6dc8bb6c968387085e6aa/hal/benchmarks/base_benchmark.py"
+  },
+  "q4": {
+   "answer": "no",
+   "filled": "0 of 1300 readable without decryption (nominal entries x tasks)",
+   "detail": "Unverified: files not decrypted. Nothing per run in the open. The current upload code writes latencies, wall_clock_times and task_step_counts per task plus raw logs, so step counts and durations are probably inside; when each field was introduced relative to each entry was not established. 'latencies' spans first to last model call, not the whole task.",
+   "link": "https://github.com/princeton-pli/hal-harness/blob/16bb03ebc11577fb5ea6dc8bb6c968387085e6aa/hal/benchmarks/base_benchmark.py"
+  },
+  "q5": {
+   "answer": "no",
+   "filled": "0 of 1300 readable without decryption (nominal entries x tasks)",
+   "detail": "Unverified: files not decrypted. No stop-reason field found in the upload code.",
+   "link": "https://github.com/princeton-pli/hal-harness/blob/16bb03ebc11577fb5ea6dc8bb6c968387085e6aa/hal/benchmarks/base_benchmark.py"
+  },
+  "q6": {
+   "answer": "yes",
+   "detail": "Both scaffolds and the tau-bench fork are public.",
+   "link": "https://github.com/princeton-pli/hal-harness/blob/16bb03ebc11577fb5ea6dc8bb6c968387085e6aa/agents/hal_generalist_agent/main.py",
+   "commit": "16bb03ebc11577fb5ea6dc8bb6c968387085e6aa"
+  },
+  "q7": {
+   "answer": "n/a",
+   "detail": "One agent; the simulated user is a separate model."
+  },
+  "outcome": "could not determine",
+  "places_looked": [
+   "HAL leaderboard page and agent pages",
+   "HAL about/insights/reliability pages",
+   "HAL paper arXiv 2510.11977 (text search: timeout, steps, budget, limit)",
+   "github.com/princeton-pli/hal-harness @ 16bb03ebc11577fb5ea6dc8bb6c968387085e6aa incl. full history and issues",
+   "huggingface.co/datasets/agent-evals/hal_traces @ e7dcedc82b4f4bc819a170fd6616bdb44841c71e"
+  ],
+  "open_points": [
+   "Outcome hinges on encrypted traces: a person permitted to decrypt could open them and count steps and timestamps per run.",
+   "The tau-bench commit was taken from the current pyproject.toml; the commit installed for each 2025 run was not established."
+  ],
+  "notable": "The limit differs between scaffolds on one board (30 against 200). HAL notes (2026-10-05) that HAL Generalist accuracy is understated because most episodes never terminate in TAU-bench's sense and are recorded as 0. HAL states (notice dated 2026-10-05) that reported costs and token counts are overstated, by exactly 2x for affected models, not uniform across rows and not re-derived. HAL's Docker runner has a default per-task timeout of 7200 s (raised from 900 s on 2025-04-15, commit 73e82eb); the local runner had none before 2026-02. This is a general harness ceiling, code only, and the backend used per entry is not shown.",
+  "access_date": "2026-12-17"
+ },
+ {
+  "benchmark": "USACO (HAL)",
+  "version": "HAL leaderboard as of 2026-12-17 (13 entries)",
+  "included": true,
+  "exclusion_reason": null,
+  "q1": {
+   "answer": "yes",
+   "dimension": "steps",
+   "value": "200 for the single HAL Generalist entry; none found for the 12 USACO Episodic + Semantic entries",
+   "where": "code only",
+   "evidence": "agents/hal_generalist_agent/main.py (max_steps=200). No step, time or cost limit found in agents/USACO apart from the sandbox time limit on testing solutions.",
+   "link": "https://github.com/princeton-pli/hal-harness/blob/16bb03ebc11577fb5ea6dc8bb6c968387085e6aa/agents/hal_generalist_agent/main.py"
+  },
+  "q2": {
+   "answer": "some",
+   "detail": "13 leaderboard entries, 307 tasks each, one run per entry. 10 of 13 linked archives exist on Hugging Face; 3 return HTTP 404. All 10 contain one *.json.encrypted file (archive listing checked for every one). The page itself shows accuracy, total cost and total tokens per entry and a per-task success heatmap, no per-run time or usage. HAL publishes traces 'encrypted' to avoid benchmark contamination; leaderboard pages and README explain how to decrypt with the public hal-decrypt script. No sign-in or approval is needed to download. Not decrypted, per the brief.",
+   "link": "https://hal.cs.princeton.edu/usaco"
+  },
+  "q3": {
+   "answer": "no",
+   "filled": "0 of 3070 readable without decryption (nominal entries x tasks)",
+   "detail": "Unverified: files not decrypted. Not on the leaderboard page. The current upload code writes agent_args and run_command but no field for the step limit, which is hard-coded in the scaffold.",
+   "link": "https://github.com/princeton-pli/hal-harness/blob/16bb03ebc11577fb5ea6dc8bb6c968387085e6aa/hal/benchmarks/base_benchmark.py"
+  },
+  "q4": {
+   "answer": "no",
+   "filled": "0 of 3070 readable without decryption (nominal entries x tasks)",
+   "detail": "Unverified: files not decrypted. Nothing per run in the open. The current upload code writes latencies, wall_clock_times and task_step_counts per task plus raw logs, so step counts and durations are probably inside; when each field was introduced relative to each entry was not established. 'latencies' spans first to last model call, not the whole task.",
+   "link": "https://github.com/princeton-pli/hal-harness/blob/16bb03ebc11577fb5ea6dc8bb6c968387085e6aa/hal/benchmarks/base_benchmark.py"
+  },
+  "q5": {
+   "answer": "no",
+   "filled": "0 of 3070 readable without decryption (nominal entries x tasks)",
+   "detail": "Unverified: files not decrypted. No stop-reason field found in the upload code.",
+   "link": "https://github.com/princeton-pli/hal-harness/blob/16bb03ebc11577fb5ea6dc8bb6c968387085e6aa/hal/benchmarks/base_benchmark.py"
+  },
+  "q6": {
+   "answer": "partly",
+   "detail": "Public for the HAL Generalist entry; the other 12 have no limit to apply.",
+   "link": "https://github.com/princeton-pli/hal-harness/blob/16bb03ebc11577fb5ea6dc8bb6c968387085e6aa/agents/hal_generalist_agent/main.py",
+   "commit": "16bb03ebc11577fb5ea6dc8bb6c968387085e6aa"
+  },
+  "q7": {
+   "answer": "n/a",
+   "detail": "Single agent or pipeline."
+  },
+  "outcome": "could not determine",
+  "places_looked": [
+   "HAL leaderboard page and agent pages",
+   "HAL about/insights/reliability pages",
+   "HAL paper arXiv 2510.11977 (text search: timeout, steps, budget, limit)",
+   "github.com/princeton-pli/hal-harness @ 16bb03ebc11577fb5ea6dc8bb6c968387085e6aa incl. full history and issues",
+   "huggingface.co/datasets/agent-evals/hal_traces @ e7dcedc82b4f4bc819a170fd6616bdb44841c71e"
+  ],
+  "open_points": [
+   "Outcome hinges on encrypted traces: a person permitted to decrypt could open them and count steps and timestamps per run.",
+   "Inclusion is borderline: 12 of 13 entries are a retrieval-augmented prompting pipeline (Episodic + Semantic) rather than an agent choosing tools; included because the board also compares a tool-using agent.",
+   "Q1 is yes for 1 of 13 entries only. If a limit must cover most entries, the outcome is 'no stated limit'."
+  ],
+  "notable": "Three linked traces (GPT-5 Medium, o4-mini High, o4-mini Low, all stamped March 2026) return HTTP 404 on Hugging Face. HAL states (notice dated 2026-10-05) that reported costs and token counts are overstated, by exactly 2x for affected models, not uniform across rows and not re-derived. HAL's Docker runner has a default per-task timeout of 7200 s (raised from 900 s on 2025-04-15, commit 73e82eb); the local runner had none before 2026-02. This is a general harness ceiling, code only, and the backend used per entry is not shown.",
+  "access_date": "2026-12-17"
+ }
+]

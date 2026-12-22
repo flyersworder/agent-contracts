@@ -1,0 +1,29 @@
+Terminal-Bench
+Terminal-Bench-Science
+CAD-Bench (gnucleus-ai)
+ORCA-bench
+L1-L2 Bench (Enterprise-Bench)
+Mercury
+Realtime Games (gstar-2026)
+Coworker Bench (Mercor)
+RevBench (polyvorlabs)
+SMDD-Bench
+FrontierBioML
+Legal Consent Sweep (doe)
+ExtractBench Pro
+Terminal Tasks Open (vettoai)
+Accelerate-Bench
+Robot Daily Exam
+BioML-bench
+Browser-Use LinkedIn (lowgular)
+Accord Project Skills
+Upstream Bench (githits)
+OlympicBench
+ArchEval Bench
+LabOpsBench
+BackOfficeBench
+C2A-Bench
+Docx-Bench (vespperhq)
+Factorio Bench (olamlabs)
+CustomsBench-EU
+Personal Agent Bench (tanweiping)
