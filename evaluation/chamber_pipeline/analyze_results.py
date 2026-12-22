@@ -74,6 +74,7 @@ VARIANT_COLORS: dict[str, str] = {
     "critique": "#393b79",  # indigo — executor-evaluator
     "shared_blackboard": "#00838f",  # teal — two voices, one record
     "adaptive_feedback": "#ad1457",  # magenta — the loop told what it has learned
+    "ges_feedback": "#6a1b9a",  # purple — the same summary, computed by GES
     "effect_feedback": "#e65100",  # burnt orange — the loop told what each buy changed
     "blackboard_feedback": "#4527a0",  # indigo — two voices, one record, one estimate
     # M7 coverage manipulation. Not agents anyone would deploy: the two ends
@@ -108,6 +109,7 @@ VARIANT_LABELS: dict[str, str] = {
     "critique": "Critique (executor-evaluator)",
     "shared_blackboard": "Shared blackboard (two voices)",
     "adaptive_feedback": "Adaptive feedback (loop + PC summary)",
+    "ges_feedback": "GES feedback (loop + GES summary)",
     "effect_feedback": "Effect feedback (loop + what each buy changed)",
     "blackboard_feedback": "Blackboard + feedback (two voices, shared estimate)",
     "coverage_max": "Coverage-max (30 variables)",
@@ -140,6 +142,7 @@ VARIANT_MARKERS: dict[str, str] = {
     "critique": "h",
     "shared_blackboard": "8",
     "adaptive_feedback": "X",
+    "ges_feedback": "x",
     "effect_feedback": "P",
     "blackboard_feedback": "*",
     "coverage_max": "^",
@@ -170,6 +173,7 @@ VARIANT_LINESTYLES: dict[str, str | tuple[int, tuple[int, ...]]] = {
     "critique": "dotted",
     "shared_blackboard": (0, (5, 1, 1, 1)),
     "adaptive_feedback": (0, (1, 1)),
+    "ges_feedback": (0, (1, 3)),
     "effect_feedback": (0, (2, 1)),
     "blackboard_feedback": (0, (4, 1, 1, 1, 1, 1)),
     "coverage_max": (0, (6, 2)),
@@ -212,6 +216,7 @@ VARIANT_ORDER: tuple[str, ...] = (
     "critique",
     "shared_blackboard",
     "adaptive_feedback",
+    "ges_feedback",
     "effect_feedback",
     "blackboard_feedback",
     # M7 coverage manipulation, last: bounds rather than rungs.

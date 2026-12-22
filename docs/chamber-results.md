@@ -70,6 +70,10 @@ table below is the arithmetic of record.)
 | `runs/rescored-jev-loopmatched-rows{300,1500}.parquet` | 180 designs | $0.00 | the probe's 50 designs plus the LT k=30 `llm_pc` designs of `m7-p2-ref` / `xv-glm-lt` / `m7-effort-lt`, re-scored together on ONE backend — the backend-matched Jev-vs-loop contrast that replaces retraction 2's cross-BLAS figure |
 | `runs/rescored-t4-{k30,ends}-{pc5000,jci5000,jcireg5000}.parquet` | 380 designs | $0.00 | LT loop / team / varsplit / rule / random at 5000 rows under PC and JCI-PC (per-variable and per-regime indicators): pooling distortion is shared by every arm; the rewrite's tradeoff is not supported |
 | `runs/floor-rerun-{lt,wt}.parquet` (+ `rescored-floor-rows{300,1500}`) | 200 | $6.71 | the pre-registered contract-as-floor re-run: `uncontracted` vs same-day `llm_pc`, LT k=30 / WT k=21, n=50, purchase lists recorded, DeepSeek on CoreWeave |
+| `runs/feedback-exo-2026-12-21/` | re-score | $0.00 | every feedback arm's recorded lists under plain PC and PC + manipulable exogeneity, both caps, VPS/OpenBLAS (pre-registered) |
+| `runs/feedback-ges-2026-12-22/` | re-score | $0.00 | the same lists under GES, both caps, local/Accelerate (pre-registered) |
+| `runs/m7-ges-feedback-lt.parquet` | 90 | $1.31 | LT k=30, loop / feedback from PC / feedback from GES, n=30 each, all `low` (pre-registered) |
+| `runs/strong-light-swap-2026-12-22/` | re-score | $0.00 | strong red and blue swapped into the feedback lists and weakened in the loop lists (pre-registered) |
 | `runs/estimator-probe-2026-09-25/` | 1,662 designs + probes | ~$1.00 | the estimator-headroom follow-up, local/Accelerate: wiring and settings-first oracles, the withdrawn regression estimator and its null test, PC with background knowledge on rule lists, every Figure-2 arm under PC + manipulable exogeneity (`arms-exo.parquet`), JCI variants, the LT edge split, GES + knowledge, and the estimation-stage LLM probes (Jev prior into PC; DeepSeek and Jev emitting graphs, real vs anonymised names, ~$1); scripts alongside. VPS/OpenBLAS files: `vps-exo-pass.jsonl` (items 4–5, confirmed), `vps-greedy-ceiling.jsonl`, `vps-ceiling-v2.jsonl` (item 10); `make_exo_table.py` writes the paper's supplement Table 9 |
 | `runs/fig2-fill-{lt,wt}.parquet` (+ `rescored-fig2-rows{300,1500}`) | 330 | $8.60 | the pre-registered Figure 2 fill: team / varsplit / same-day loop at LT k=6/45 and WT k=7, DeepSeek on CoreWeave; P1 3/3, P2 9/10, P3 one interval-rule fail against a loop below random, P5 a pre-registration error at LT k=6 |
 
@@ -93,6 +97,117 @@ cross-backend gap is ΔF1 = 0.055, larger than most effects reported below.
 Chambers: light tunnel (LT) 38 nodes / 57 edges / 59-experiment menu; wind
 tunnel (WT) 32 / 42 / 28. PC with Fisher-Z at alpha=0.05, 300-row subsample,
 collinearity threshold 0.999. MDE = 2.8 * sd * sqrt(2/n) throughout.
+
+---
+
+## COVERAGE FEEDBACK BEATS THE RULE ON THE LIGHT TUNNEL UNDER PC + EXOGENEITY, LOSES TO IT ON THE WIND TUNNEL AT k=21, AND LOSES UNDER GES; THE ESTIMATOR DOES NOT EXPLAIN EFFECT FEEDBACK'S LOSS (2026-12-21/22, VPS/OpenBLAS, `runs/feedback-exo-2026-12-21/`, $0)
+
+Pre-registered in `docs/superpowers/specs/2026-12-21-feedback-exo-rescore-prereg.md`.
+Recorded purchase lists of every feedback arm, re-scored under plain PC and
+under PC with no edge allowed into a variable the menu can set ("PC + exo"),
+300 and 1500 rows, 9 PC seeds, clustered by design. No LLM calls. Scripts:
+`feedback_exo_rescore.sh`, `feedback_exo_analysis.py`. Wiring check passed:
+the 30 rule lists, re-scored in the same pass, equal the archived scores in
+all four settings.
+
+**1. Primary test: not shown.** Effect feedback loses to the loop at LT k=30,
+300 rows by as much under PC + exo as under plain PC: −0.018 [−0.027, −0.009]
+against −0.019 [−0.029, −0.008]; change +0.001 [−0.007, +0.008]. The
+prediction was +0.015. The 12 September reading, that the signal is "right
+about the chamber and wrong about the estimator", is not supported for this
+estimator. At 1500 rows effect feedback ties the loop under both.
+
+**2. Coverage feedback − rule, directed F1** (R = resolved):
+
+| run | k | plain PC, 300 / 1500 | PC + exo, 300 / 1500 |
+|---|---|---|---|
+| `m7-effect-lt` | LT 30 | +0.010 / −0.002 | +0.015 R / +0.026 R |
+| `m7-adaptive-lt` | LT 30 | +0.021 R / −0.002 | +0.029 R / +0.022 R |
+| `m7-blackboard-feedback-lt` | LT 30 | +0.010 / −0.006 | +0.015 R / +0.027 R |
+| `m7-adaptive-wt` | WT 14 | −0.030 R / +0.001 | −0.005 / −0.005 |
+| `m7-adaptive-wt2` | WT 14 | −0.027 R / +0.004 | −0.011 / +0.002 |
+| `m7-adaptive-wt` | WT 21 | −0.027 R / −0.003 | −0.039 R / −0.048 R |
+| `m7-adaptive-wt2` | WT 21 | −0.025 R / −0.004 | −0.035 R / −0.046 R |
+
+Prediction P3 (no feedback arm resolves above the rule at both caps) failed on
+the light tunnel. P2 held: effect feedback is 0.038 and 0.029 below coverage
+feedback under PC + exo.
+
+**3. Coverage feedback − loop.** Under PC + exo at LT k=30: +0.020 / +0.035 /
++0.022 at 300 rows (all R) and +0.029 R / +0.015 (below its MDE of 0.016) /
++0.029 R at 1500. On the wind tunnel it resolves only at k=21, 1500 rows
+(+0.042, +0.037). Its plain-PC loss to the loop at WT k=14, 300 rows (−0.044,
+−0.028) goes away under PC + exo (−0.003, −0.002).
+
+**4. Two voices, one record, the same feedback** (`blackboard_feedback`, one
+run): above the rule under PC + exo (+0.030 R / +0.041 R) and above the loop
+(+0.037 R / +0.043 R), but not resolved above the single agent with feedback
+(+0.016 / +0.014, MDE 0.020 / 0.021). Under plain PC at 1500 rows it is 0.046
+below that agent.
+
+**5. Not registered: checks added after the results.**
+
+- **GES reverses it.** On the one light-tunnel run scored under GES (1500 rows,
+  local/Accelerate, all arms on one machine) coverage feedback is −0.081 R
+  against the loop and −0.083 R against the rule; the blackboard with feedback
+  is −0.129 R and −0.131 R. GES recovers more of the light tunnel than PC + exo
+  does (rule 0.65 against 0.56), so this is not a weaker judge disagreeing. The
+  other runs were scored under GES afterwards: see section 6.
+- **Multiplicity.** All 13 contrasts with the rule that resolve under PC + exo,
+  in either direction, stay below 0.05 after Holm over all 18.
+- **The three light-tunnel runs together**: +0.020 / +0.025 over the rule and
+  +0.025 / +0.024 over the loop, all resolved.
+
+**6. GES on every feedback run** (registered,
+`docs/superpowers/specs/2026-12-22-feedback-ges-rescore-prereg.md`;
+local/Accelerate, `runs/feedback-ges-2026-12-22/`, $0). Coverage feedback at
+1500 rows:
+
+| run | k | − rule | − loop |
+|---|---|---|---|
+| `m7-effect-lt` | LT 30 | −0.067 R | −0.066 R |
+| `m7-adaptive-lt` | LT 30 | −0.060 R | −0.066 R |
+| `m7-blackboard-feedback-lt` | LT 30 | −0.083 R | −0.079 R |
+| `m7-adaptive-wt` | WT 14 | +0.003 | +0.016 |
+| `m7-adaptive-wt2` | WT 14 | +0.003 | +0.022 R |
+| `m7-adaptive-wt` | WT 21 | −0.008 | +0.013 |
+| `m7-adaptive-wt2` | WT 21 | −0.006 | +0.013 |
+
+The loss is a pattern on the light tunnel and absent on the wind tunnel. Effect
+feedback shows no loss under GES (+0.014 against the rule, unresolved).
+
+**7. Feedback written by GES does not remove the loss** (registered,
+`docs/superpowers/specs/2026-12-22-ges-feedback-prereg.md`;
+`runs/m7-ges-feedback-lt.parquet`, 90 new cells, $1.31). At 1500 rows under GES
+the arm told what GES still misses is −0.082 R against the loop and −0.019
+[−0.063, +0.025] against the arm told what PC still misses. An effect the size
+of the loss (0.062) is excluded, a gain up to 0.025 is not. Under PC + exo both
+feedback arms beat the rule again (+0.021 R / +0.019 R and +0.010 / +0.023 R).
+
+**8. The skipped strong lights carry the loss** (registered,
+`docs/superpowers/specs/2026-12-22-strong-light-swap-prereg.md`;
+local/Accelerate, `runs/strong-light-swap-2026-12-22/`, $0). Swapping the
+strong red and blue experiments into the feedback lists that lack them: +0.128
+under GES and −0.026 under PC + exo at 1500 rows. Strong against mild in the
+same slots: +0.067 [+0.049, +0.085] and +0.003 [−0.001, +0.007]. Weakening them
+in the loop's lists: −0.086 under GES and −0.001 under PC + exo. The mild swap
+also helps under GES (+0.061), so strength is not the whole story.
+
+**Reading.** The "no edge yet" message, whichever estimator writes it, moves
+purchases away from the strong light experiments, because light variables look
+connected after a few purchases. That helps PC + exo and hurts GES. The earlier
+hypothesis, that the feedback fails under GES because PC computes it, is not
+supported. Why the wind tunnel shows no such loss is untested; it has no light
+sources, but the chambers differ in other ways too.
+
+**Limits.** One model (DeepSeek). One light-tunnel budget. The three
+light-tunnel runs share the same 30 rule lists, so their contrasts with the
+rule are not independent. The agents saw summaries, never the measurements.
+
+**Trap.** `estimator-probe-2026-09-25/arms-exo.parquet` and
+`rescored-vps-ges-rows1500-subset.parquet` both carry `f1`-like columns that
+hold the plain-PC value, not the score under the estimator in the file name.
+Check a known mean before reading either.
 
 ---
 

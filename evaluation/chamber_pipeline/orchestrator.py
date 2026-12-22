@@ -306,6 +306,16 @@ AGENT_REGISTRY: tuple[AgentSpec, ...] = (
         accepts_llm=True,
         kind="llm_single",
     ),
+    # The same arm with the intermediate estimate from GES instead of PC
+    # (docs/superpowers/specs/2026-12-22-ges-feedback-prereg.md).
+    AgentSpec(
+        name="ges_feedback",
+        run=adaptive_feedback_agent,
+        chambers=("lt", "wt"),
+        accepts_llm=True,
+        kind="llm_single",
+        static_kwargs=MappingProxyType({"feedback_estimator": "ges"}),
+    ),
     # Register §36: the same loop told what each experiment CHANGED instead
     # of what the estimate has not reached. No estimator in the loop.
     AgentSpec(

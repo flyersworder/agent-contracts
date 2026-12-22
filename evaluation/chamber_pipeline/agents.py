@@ -37,11 +37,12 @@ import os
 import random as _random
 import re
 from collections.abc import Callable, Sequence
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
 import pandas as pd
 
+from .ges import run_ges
 from .inference import pool_experiment_data, run_pc
 from .llm_planner import (
     build_adjacency_prompt,
@@ -1081,8 +1082,9 @@ def summarize_estimate(
     *,
     max_listed: int = 25,
     collinear_dropped: Sequence[str] = (),
+    estimator_name: str = "PC",
 ) -> str:
-    """Render the current PC estimate as feedback keyed by MENU entries.
+    """Render the current estimate as feedback keyed by MENU entries.
 
     Three facts the loop otherwise never sees: how many edges the estimate
     holds, which still-selectable entries perturb a variable no edge has
@@ -1125,7 +1127,7 @@ def summarize_estimate(
         )
 
     text = (
-        f"PC on the {len(chosen)} experiments bought so far finds {n_edges} directed "
+        f"{estimator_name} on the {len(chosen)} experiments bought so far finds {n_edges} directed "
         f"edge(s) among {len(connected)} of {len(nodes)} variables.\n"
         f"Menu entries that perturb a variable NO edge has reached yet: {render(unreached)}\n"
         f"Menu entries that perturb a variable already connected: {render(reached)}"
@@ -1150,6 +1152,7 @@ def adaptive_feedback_agent(
     llm: LLMCallable | None = None,
     temperature: float | None = _DEFAULT_TEMPERATURE,
     feedback_interval: int = 5,
+    feedback_estimator: Literal["pc", "ges"] = "pc",
 ) -> pd.DataFrame:
     """The loop, plus what the data has revealed so far in every prompt.
 
@@ -1165,7 +1168,14 @@ def adaptive_feedback_agent(
     The intermediate PC runs cost no tokens. They lengthen the prompt, so
     this arm's per-call spend is NOT covered by `llm_pc`'s calibration and
     must be measured before any conservation figure is quoted for it.
+
+    `feedback_estimator="ges"` is the `ges_feedback` arm: the same summary of
+    a GES estimate of the same rows. It asks whether the feedback helps only
+    under the estimator it was computed with. The cell's own final graph is
+    still PC's, so the two arms differ in nothing but the prompt.
     """
+    if feedback_estimator not in ("pc", "ges"):
+        raise ValueError(f"feedback_estimator must be 'pc' or 'ges', got {feedback_estimator!r}")
     nodes = _node_names(adapter)
     budget = _intervention_budget(adapter)
     menu = list(adapter.available_experiments())
@@ -1179,15 +1189,18 @@ def adaptive_feedback_agent(
     def feedback(chosen: list[str], dfs: list[pd.DataFrame]) -> str | None:
         if dfs and len(dfs) % feedback_interval == 0:
             dropped: dict[str, list[str]] = {}
-            estimate = run_pc(
-                pool_experiment_data(dfs, nodes),
-                nodes,
-                alpha=pc_alpha,
-                seed=seed,
-                dropped_out=dropped,
-            )
+            pooled = pool_experiment_data(dfs, nodes)
+            if feedback_estimator == "ges":
+                estimate = run_ges(pooled, nodes, seed=seed, dropped_out=dropped)
+            else:
+                estimate = run_pc(pooled, nodes, alpha=pc_alpha, seed=seed, dropped_out=dropped)
             last["text"] = summarize_estimate(
-                estimate, menu, chosen, nodes, collinear_dropped=dropped.get("collinear", ())
+                estimate,
+                menu,
+                chosen,
+                nodes,
+                collinear_dropped=dropped.get("collinear", ()),
+                estimator_name=feedback_estimator.upper(),
             )
         return last["text"]
 
