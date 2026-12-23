@@ -76,6 +76,7 @@ from .agents import (
     wt_coverage_max_agent,
     wt_coverage_min_agent,
 )
+from .data_analyst import data_analyst_agent
 from .inference import pc_call_defaults, runtime_fingerprint
 from .results import RunRecord, now_iso
 from .scoring import f1_edges, shd
@@ -321,6 +322,15 @@ AGENT_REGISTRY: tuple[AgentSpec, ...] = (
     AgentSpec(
         name="effect_feedback",
         run=effect_feedback_agent,
+        chambers=("lt", "wt"),
+        accepts_llm=True,
+        kind="llm_single",
+    ),
+    # The loop holding its bought tables, with Python to analyse them before
+    # each purchase. Not told which estimator judges it.
+    AgentSpec(
+        name="data_analyst",
+        run=data_analyst_agent,
         chambers=("lt", "wt"),
         accepts_llm=True,
         kind="llm_single",
@@ -679,6 +689,18 @@ _GLM_PROVIDER_ORDER: tuple[str, ...] = (
     "Z.AI",
 )
 
+# DeepSeek V4.1 Flash, 14 December 2026 snapshot. Probed 2026-12-22 on this
+# pipeline's own prompts, effort `low`, two calls per prompt and endpoint: all
+# four fp8, every answer valid, 3 to 18 s per selection at $0.29 to $0.60/M
+# output. Left out: Tenstorrent (52 to 105 s per selection) and Parasail (one
+# of two analysis replies was raw tool-call markup).
+_FLASH_41_PROVIDER_ORDER: tuple[str, ...] = (
+    "Doubleword",
+    "StepFun",
+    "Morph",
+    "CoreWeave",
+)
+
 
 class _CountingLLM:
     """Per-cell LLM proxy that counts calls and accumulates token / cost.
@@ -825,6 +847,29 @@ class _CountingLLM:
     PROVIDER_PRECISION_BY_MODEL: ClassVar[dict[str, dict[str, str]]] = {
         "deepseek-v4-flash-0731": _FLASH_PRECISION,
         "deepseek-v4-flash": _FLASH_PRECISION,
+        # From GET /models/{id}/endpoints, 2026-12-22. Morph is fp8 here and
+        # bf16 for V4 Flash.
+        "deepseek-v4.1-flash-1214": {
+            "Doubleword": "fp8",
+            "StepFun": "fp8",
+            "Morph": "fp8",
+            "CoreWeave": "fp8",
+            "SiliconFlow": "fp8",
+            "StreamLake": "fp8",
+            "DeepInfra": "fp8",
+            "Pareto Inference": "fp8",
+            "Tenstorrent": "fp8",
+            "Parasail": "fp8",
+            "ModelRun": "fp4",
+            "Hyperbolic": "fp4",
+            "Pearl Research": "fp4",
+            "Sail Research": "fp4",
+            "Inceptron": "fp4",
+            "Relace": "unknown",
+            "Fireworks": "unknown",
+            "Together": "unknown",
+            "DeepSeek": "unknown",
+        },
         "deepseek-v4-pro": {
             "StreamLake": "fp8",
             "Baidu": "fp8",
@@ -915,6 +960,7 @@ class _CountingLLM:
         # which meant an unlisted model reached it too.
         "deepseek-v4-flash-0731": _FLASH_PROVIDER_ORDER,
         "deepseek-v4-flash": _FLASH_PROVIDER_ORDER,
+        "deepseek-v4.1-flash-1214": _FLASH_41_PROVIDER_ORDER,
         "deepseek-v4-pro": ("Baidu", "StreamLake", "SiliconFlow", "Novita"),
         # A genuinely different vendor and architecture, for the mixed-model
         # arm: rung 1's two scouts currently differ only by sampling

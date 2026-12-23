@@ -884,6 +884,9 @@ def _response_text(response: Any) -> str:
 # ---------------------------------------------------------------------------
 
 CALL_KIND_MARKERS: tuple[tuple[str, str], ...] = (
+    # `data_analyst.build_analyst_prompt`. First, because this arm's dialogue
+    # carries program output and model text that may contain any marker below.
+    ("analyse", "You can run Python on the data you have bought"),
     # Aggregator: `build_reconcile_prompt` ("Designer A selected:").
     ("reconcile", "selected:"),
     # Scout negotiation round 1: `build_negotiate_propose_prompt`. The

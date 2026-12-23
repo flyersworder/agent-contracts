@@ -13,12 +13,14 @@ the same CLI surface but is invoked manually (M4b).
 from __future__ import annotations
 
 import os
+import socket
 import tempfile
 
 import pandas as pd
 import pytest
 
 from agent_contracts.integrations import CAUSAL_CHAMBER_AVAILABLE
+from evaluation.chamber_pipeline import run_experiment
 from evaluation.chamber_pipeline.run_experiment import (
     M5_SPEC,
     PILOT_SPEC,
@@ -553,3 +555,11 @@ def test_resume_counts_only_the_cells_this_grid_still_owes() -> None:
     assert total - len(done) != remaining, (
         "if these agree the fixture no longer reproduces the defect"
     )
+
+
+def test_ipv4_is_tried_before_ipv6_and_ipv6_is_kept() -> None:
+    v6 = (socket.AF_INET6, socket.SOCK_STREAM, 6, "", ("::1", 443, 0, 0))
+    v4_a = (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("192.0.2.1", 443))
+    v4_b = (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("192.0.2.2", 443))
+    resolve = run_experiment._ipv4_first(lambda *_args, **_kwargs: [v6, v4_a, v4_b])
+    assert resolve("example.org", 443, type=socket.SOCK_STREAM) == [v4_a, v4_b, v6]

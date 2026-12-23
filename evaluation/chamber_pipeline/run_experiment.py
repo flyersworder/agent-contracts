@@ -53,12 +53,31 @@ from dotenv import load_dotenv
 _DEFAULT_SOCKET_TIMEOUT_SECONDS = 30
 socket.setdefaulttimeout(_DEFAULT_SOCKET_TIMEOUT_SECONDS)
 
+
+def _ipv4_first(resolve: Callable[..., list[Any]]) -> Callable[..., list[Any]]:
+    """`socket.getaddrinfo`, with IPv4 addresses sorted ahead of IPv6.
+
+    On 2026-12-22 the VPS's IPv6 route dropped out repeatedly while IPv4 held.
+    Python tries addresses in order with no race between families, so every
+    worker sat on a dead IPv6 connection until the 300 s request timeout.
+    IPv6 stays as the fallback.
+    """
+
+    def getaddrinfo(*args: Any, **kwargs: Any) -> list[Any]:
+        found = resolve(*args, **kwargs)
+        return sorted(found, key=lambda entry: entry[0] != socket.AF_INET)
+
+    return getaddrinfo
+
+
+socket.getaddrinfo = _ipv4_first(socket.getaddrinfo)
+
 # Imports below this line intentionally come AFTER socket.setdefaulttimeout
 # so litellm / httpx / openai SDK pick up the global default at import time.
 # E402 noqa is local to this file and intentional.
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
 
 from .agents import (  # noqa: E402 (intentional: after socket.setdefaulttimeout)
     COORDINATION_EFFORT_ENV,

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import pytest
 
+from evaluation.chamber_pipeline.data_analyst import build_analyst_prompt
 from evaluation.chamber_pipeline.llm_planner import (
     CALL_KIND_MARKERS,
     build_adjacency_prompt,
@@ -52,6 +53,7 @@ ALL_BUILDERS: list[tuple[str, list[dict[str, str]], str]] = [
         build_uncontracted_select_prompt(MENU, 3, ["uniform_a"]),
         "select_uncontracted",
     ),
+    ("analyst", build_analyst_prompt(MENU, 3, ["uniform_a"], "notes"), "analyse"),
     ("reconcile", build_reconcile_prompt(["uniform_a"], ["uniform_b"]), "reconcile"),
     ("batch", build_batch_select_prompt(MENU, 2), "batch_select"),
     ("critique", build_critique_prompt(MENU, 2, ["uniform_a"]), "critique"),

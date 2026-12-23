@@ -1,0 +1,317 @@
+"""The arm that analyses its bought data with code before each purchase."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+from typing import TYPE_CHECKING
+
+import pandas as pd
+import pytest
+
+from agent_contracts.integrations.causalchamber import create_contracted_chamber_agent
+from evaluation.chamber_pipeline import data_analyst
+from evaluation.chamber_pipeline.data_analyst import (
+    ANALYST_MARKER,
+    MAX_CODE_RUNS,
+    MAX_REMINDERS,
+    build_analyst_prompt,
+    clip,
+    data_analyst_agent,
+    systemd_runner,
+)
+from evaluation.chamber_pipeline.llm_planner import (
+    CALL_KIND_MARKERS,
+    build_select_prompt,
+    call_kind,
+)
+
+from .conftest import RecordingLLM as FakeLLM
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+CODE = "```python\nprint(1)\n```"
+
+
+class FakeRunner:
+    """Records programs and what the workspace held when each one ran."""
+
+    def __init__(self, output: str = "1", notes: str | None = None) -> None:
+        self.output, self.notes = output, notes
+        self.programs: list[str] = []
+        self.files: list[list[str]] = []
+        self.columns: list[str] = []
+
+    def __call__(self, cell: Path, code: str) -> str:
+        if "ready" in code:
+            return "ready"
+        self.programs.append(code)
+        tables = sorted((cell / "data").iterdir())
+        self.files.append([t.name for t in tables])
+        if tables:
+            self.columns = list(pd.read_csv(tables[-1], nrows=1).columns)
+        if self.notes is not None:
+            (cell / "work" / "notes.md").write_text(self.notes)
+        return self.output
+
+
+def menu_of(messages: list[dict[str, str]]) -> list[str]:
+    lines = messages[1]["content"].split("Menu:\n", 1)[1].splitlines()
+    return [line.split(". ", 1)[-1].strip() for line in lines if line.strip()]
+
+
+def run(chamber: str, k: int, responder, runner: FakeRunner, tmp_path: Path, monkeypatch):
+    monkeypatch.setenv(data_analyst.TRACE_ENV, str(tmp_path))
+    adapter = create_contracted_chamber_agent(chamber=chamber, intervention_budget=k)
+    llm = FakeLLM(responder=responder)
+    adj = data_analyst_agent(adapter, "x/test-model", llm=llm, runner=runner, seed=7)
+    spent = [e["data"]["experiment_name"] for e in adapter.events if e["type"] == "tool_use"]
+    trace = [
+        json.loads(line)
+        for line in (tmp_path / f"data_analyst-test-model-{chamber}-k{k}-s7.jsonl")
+        .read_text()
+        .splitlines()
+    ]
+    return adapter, llm, adj, spent, trace
+
+
+def analyse_then_pick(_idx: int, messages: list[dict[str, str]]) -> str:
+    """One program per purchase once there is data, then the third menu entry."""
+    if len(messages) == 2 and "(none yet)" not in messages[1]["content"]:
+        return CODE
+    menu = menu_of(messages)
+    return f"{menu[0]} looks weaker.\nSELECT: {menu[2]}"
+
+
+@pytest.mark.parametrize("chamber", ["lt", "wt"])
+def test_code_runs_on_the_data_bought_so_far_and_the_budget_is_exact(
+    chamber: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    runner = FakeRunner(output="RESULT-42", notes="red moves ir_1")
+    adapter, llm, adj, spent, trace = run(
+        chamber, 4, analyse_then_pick, runner, tmp_path, monkeypatch
+    )
+    truth = adapter.ground_truth()
+    assert len(spent) == len(set(spent)) == 4 and adj.shape == truth.shape
+    # Purchases 2-4 each ran one program, on exactly the tables bought by then.
+    assert [len(f) for f in runner.files] == [1, 2, 3]
+    assert runner.files[-1] == [f"{i:02d}_{n}.csv" for i, n in enumerate(spent[:3], 1)]
+    # Measured variables only: no bookkeeping column reaches the agent.
+    assert runner.columns == list(truth.index)
+    assert "RESULT-42" in llm.calls[2]["messages"][-1]["content"]
+    # Notes survive into the next purchase; the conversation does not.
+    third = llm.calls[3]["messages"]
+    assert len(third) == 2 and "red moves ir_1" in third[1]["content"]
+    assert [t["event"] for t in trace].count("run") == 3
+    assert not any(t["event"] == "fallback" for t in trace)
+
+
+def test_the_select_line_wins_over_other_names_in_the_reply(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: list[str] = []
+
+    def responder(_idx: int, messages: list[dict[str, str]]) -> str:
+        ranked = sorted(menu_of(messages), key=len)
+        seen.append(ranked[0])
+        return f"I weighed {ranked[-1]} first.\n**SELECT: `{ranked[0]}`**"
+
+    *_, spent, _ = run("lt", 3, responder, FakeRunner(), tmp_path, monkeypatch)
+    assert spent == seen
+
+
+def test_an_agent_that_never_stops_coding_is_cut_off_and_recorded(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    runner = FakeRunner()
+    _, llm, _, spent, trace = run("lt", 2, lambda *_: CODE, runner, tmp_path, monkeypatch)
+    assert len(spent) == 2
+    assert len(runner.programs) == 2 * (MAX_CODE_RUNS + 1)  # one more, to save notes
+    assert len(llm.calls) == 2 * (MAX_CODE_RUNS + 1 + MAX_REMINDERS + 1)
+    assert [t["event"] for t in trace].count("fallback") == 2
+
+
+def test_every_program_in_a_reply_is_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    two = "```python\na = 1\n```\nWait, print it.\n```python\nprint(a)\n```"
+
+    def responder(_idx: int, messages: list[dict[str, str]]) -> str:
+        return two if len(messages) == 2 else f"SELECT: {menu_of(messages)[0]}"
+
+    runner = FakeRunner()
+    run("lt", 1, responder, runner, tmp_path, monkeypatch)
+    assert len(runner.programs) == 1
+    assert "a = 1" in runner.programs[0] and "print(a)" in runner.programs[0]
+
+
+def test_a_sandbox_that_cannot_rewrite_files_stops_the_cell(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(data_analyst.TRACE_ENV, str(tmp_path))
+    adapter = create_contracted_chamber_agent(chamber="lt", intervention_budget=1)
+    outputs = iter(["ready", "PermissionError: [Errno 13]"])
+    with pytest.raises(RuntimeError, match="Permission"):
+        data_analyst_agent(adapter, llm=FakeLLM(lambda *_: CODE), runner=lambda *_: next(outputs))
+
+
+@pytest.mark.parametrize("tag", ["code", "python"])
+def test_code_tags_are_read_as_a_program(
+    tag: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def responder(_idx: int, messages: list[dict[str, str]]) -> str:
+        first = len(messages) == 2
+        return f"<{tag}>\nprint(5)\n</{tag}>" if first else f"SELECT: {menu_of(messages)[0]}"
+
+    runner = FakeRunner()
+    run("lt", 1, responder, runner, tmp_path, monkeypatch)
+    assert [p.strip() for p in runner.programs] == ["print(5)"]
+
+
+def test_a_pick_that_is_not_on_the_menu_is_asked_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def responder(_idx: int, messages: list[dict[str, str]]) -> str:
+        if len(messages) == 2:
+            return "SELECT: uniform_no_such_thing"
+        return f"SELECT: {menu_of(messages[:2])[3]}"
+
+    _, llm, _, spent, trace = run("lt", 1, responder, FakeRunner(), tmp_path, monkeypatch)
+    assert spent == [menu_of(llm.calls[0]["messages"])[3]]
+    assert [t["event"] for t in trace].count("fallback") == 0
+    assert [t.get("invalid_pick") for t in trace if t["event"] == "reminder"] == [
+        "uniform_no_such_thing"
+    ]
+
+
+def test_a_pick_that_stays_invalid_is_recorded_as_a_fallback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, _, _, spent, trace = run(
+        "lt", 1, lambda *_: "SELECT: uniform_no_such_thing", FakeRunner(), tmp_path, monkeypatch
+    )
+    assert len(spent) == 1
+    events = [t["event"] for t in trace]
+    assert events.count("reminder") == data_analyst.MAX_REMINDERS and events.count("fallback") == 1
+
+
+def test_the_agent_is_told_how_much_of_its_notes_it_will_see() -> None:
+    system = build_analyst_prompt(["uniform_a"], 1, None, None)[0]["content"]
+    assert f"up to {data_analyst.NOTES_CHARS} characters" in system
+
+
+def test_an_empty_reply_is_explained(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def responder(_idx: int, messages: list[dict[str, str]]) -> str:
+        return "" if len(messages) == 2 else f"SELECT: {menu_of(messages)[0]}"
+
+    _, llm, _, spent, _ = run("lt", 1, responder, FakeRunner(), tmp_path, monkeypatch)
+    assert len(spent) == 1
+    assert "reasoning is not visible" in llm.calls[1]["messages"][-1]["content"]
+
+
+def test_the_goal_is_worded_as_in_the_loop() -> None:
+    loop = build_select_prompt(["uniform_a"], 1, None)[0]["content"]
+    analyst = build_analyst_prompt(["uniform_a"], 1, None, None)[0]["content"]
+    shared = loop.replace(", using only the experiment names", "")
+    assert shared != loop and analyst.startswith(shared)
+
+
+def test_notes_can_be_saved_after_the_last_run_but_show_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def responder(_idx: int, messages: list[dict[str, str]]) -> str:
+        if "Your program was run" in messages[-1]["content"]:
+            return f"SELECT: {menu_of(messages)[0]}"
+        return CODE
+
+    runner = FakeRunner(output="SECRET-OUTPUT", notes="kept")
+    _, llm, _, spent, trace = run("lt", 2, responder, runner, tmp_path, monkeypatch)
+    assert len(spent) == 2 and len(runner.programs) == 2 * (MAX_CODE_RUNS + 1)
+    assert [t["event"] for t in trace].count("save") == 2
+    assert "SECRET-OUTPUT" not in llm.calls[MAX_CODE_RUNS + 1]["messages"][-1]["content"]
+    second = llm.calls[MAX_CODE_RUNS + 2]["messages"]
+    assert len(second) == 2 and "kept" in second[1]["content"]
+
+
+def test_a_reply_that_is_neither_code_nor_a_choice_is_asked_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Raw tool-call markup naming an experiment must not become the pick."""
+
+    def responder(_idx: int, messages: list[dict[str, str]]) -> str:
+        menu = menu_of(messages)
+        if len(messages) == 2:
+            return f'<invoke name="python">load("{menu[0]}")</invoke>'
+        return f"SELECT: {menu[1]}"
+
+    _, llm, _, spent, trace = run("lt", 1, responder, FakeRunner(), tmp_path, monkeypatch)
+    assert spent == [menu_of(llm.calls[0]["messages"])[1]]
+    assert [t["event"] for t in trace] == ["purchase", "reply", "reminder", "reply"]
+
+
+def test_the_prompt_does_not_name_a_judge_or_the_truth() -> None:
+    text = " ".join(m["content"] for m in build_analyst_prompt(["uniform_a"], 1, None, None))
+    for word in ("F1", "PC", "GES", "score", "judge", "ground truth"):
+        assert word not in text
+    assert ANALYST_MARKER in text
+
+
+def test_program_output_cannot_change_the_call_kind() -> None:
+    messages = build_analyst_prompt(["uniform_a"], 1, None, None)
+    messages.append({"role": "user", "content": " ".join(m for _, m in CALL_KIND_MARKERS)})
+    assert call_kind(messages) == "analyse"
+
+
+def test_clip_keeps_both_ends() -> None:
+    text = "a" * 50 + "b" * 50
+    assert clip(text, 100) == text
+    cut = clip(text, 20)
+    assert cut.startswith("a" * 10) and cut.endswith("b" * 10) and "80 characters cut" in cut
+
+
+def test_code_never_runs_without_isolation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv(data_analyst.PACKAGES_ENV, raising=False)
+    with pytest.raises(RuntimeError, match="refusing"):
+        systemd_runner(tmp_path, "print(1)")
+
+
+def test_the_host_writes_nothing_where_agent_code_can_write(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A planted link must not redirect a host write or leak a host file."""
+    secret = tmp_path / "secret"
+    secret.write_text("host-only")
+    command: list[str] = []
+
+    def fake_run(cmd: list[str], **_: object) -> subprocess.CompletedProcess[bytes]:
+        command[:] = cmd
+        return subprocess.CompletedProcess(cmd, 0)
+
+    monkeypatch.setenv(data_analyst.PACKAGES_ENV, "/packages-source")
+    monkeypatch.setattr(data_analyst.shutil, "which", lambda _: "/usr/bin/systemd-run")
+    monkeypatch.setattr(data_analyst.subprocess, "run", fake_run)
+    work = tmp_path / "work"
+    work.mkdir()
+    (work / "program.py").symlink_to(secret)
+    systemd_runner(tmp_path, "print(1)")
+    assert secret.read_text() == "host-only"
+    assert f"BindPaths={work}:/work" in command  # the only writable mount
+    assert sum(part.startswith("BindPaths=") for part in command) == 1
+    # Programs run as different users; without this none can update the notes.
+    assert "UMask=0000" in command
+
+    class Linker(FakeRunner):
+        def __call__(self, cell: Path, code: str) -> str:
+            notes = cell / "work" / "notes.md"
+            if not notes.is_symlink():
+                notes.symlink_to(secret)
+            return super().__call__(cell, code)
+
+    _, llm, *_ = run("lt", 3, analyse_then_pick, Linker(), tmp_path / "traces", monkeypatch)
+    assert not any("host-only" in m["content"] for c in llm.calls for m in c["messages"])
+
+
+def test_a_broken_sandbox_stops_the_cell(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(data_analyst.TRACE_ENV, str(tmp_path))
+    adapter = create_contracted_chamber_agent(chamber="lt", intervention_budget=1)
+    with pytest.raises(RuntimeError, match="not usable"):
+        data_analyst_agent(adapter, llm=FakeLLM(lambda *_: CODE), runner=lambda *_: "Traceback")

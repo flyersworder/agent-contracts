@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+# The registered data-analyst sweep (specs/2026-12-22-data-analyst-prereg.md):
+# one tmux session per model, started together, and a watcher that stops both
+# before the total cost can pass the limit. Run from the checkout on the VPS.
+#
+#   data_analyst_sweep.sh launch
+#   data_analyst_sweep.sh watch LIMIT IN_FLIGHT RECORDS_PREFIX SESSION...
+set -euo pipefail
+
+PY=${PY:-/root/agent-contracts/.venv/bin/python}
+
+watch() {
+  local limit=$1 in_flight=$2 prefix=$3 verdict alive session
+  shift 3
+  while :; do
+    # A run's cost is known only when it ends, so the dearest run so far is
+    # assumed for each one in flight. Unreadable records count as over.
+    verdict=$(python3 - "$limit" "$in_flight" "$prefix" <<'PYTHON' || echo "STOP unreadable records"
+import glob, json, sys
+
+limit, in_flight = float(sys.argv[1]), int(sys.argv[2])
+costs = []
+for path in glob.glob(sys.argv[3] + "*.jsonl"):
+    for line in open(path):
+        if line.endswith("\n") and line.strip():
+            costs.append(json.loads(line).get("cost_usd") or 0.0)
+done = sum(costs)
+worst = done + in_flight * max(costs, default=0.0)
+print("STOP" if worst > limit else "ok", f"runs={len(costs)} spent={done:.2f} worst={worst:.2f}")
+PYTHON
+)
+    echo "$(date '+%F %T') $verdict"
+    if [[ $verdict == STOP* ]]; then
+      for session in "$@"; do tmux kill-session -t "=$session" 2>/dev/null || true; done
+      return
+    fi
+    alive=0
+    for session in "$@"; do tmux has-session -t "=$session" 2>/dev/null && alive=1; done
+    if [[ $alive == 0 ]]; then
+      echo "$(date '+%F %T') ended"
+      return
+    fi
+    sleep "${INTERVAL:-60}"
+  done
+}
+
+sweep() { # model variants
+  export PYTHONPATH=src:. CHAMBER_TRACE_DIR=runs/traces-data-analyst
+  export CHAMBER_SANDBOX_PACKAGES=$PWD/sandbox-pkgs
+  exec "$PY" -m evaluation.chamber_pipeline.run_experiment \
+    --chambers lt --budgets 0.5 --variants "$2" \
+    --model "openrouter/deepseek/$1" --selection-effort low --coordination-effort low \
+    --max-workers 3 --cell-timeout-seconds 14400 --seeds 30 --seed-start 300 \
+    --out "runs/data-analyst-lt-$1.parquet"
+}
+
+case ${1:-} in
+  watch) shift; watch "$@" ;;
+  sweep) shift; sweep "$@" ;;
+  launch)
+    v4=deepseek-v4-flash-0731 v41=deepseek-v4.1-flash-1214
+    tmux new -d -s analyst-v4 "bash $0 sweep $v4 llm_pc,data_analyst > runs/data-analyst-lt-$v4.log 2>&1"
+    tmux new -d -s analyst-v41 "bash $0 sweep $v41 llm_pc,adaptive_feedback,data_analyst > runs/data-analyst-lt-$v41.log 2>&1"
+    tmux new -d -s analyst-watch "bash $0 watch 25 6 runs/data-analyst-lt- analyst-v4 analyst-v41 > runs/data-analyst-watch.log 2>&1"
+    tmux ls
+    ;;
+  *) echo "usage: $0 launch | watch LIMIT IN_FLIGHT PREFIX SESSION..." >&2; exit 2 ;;
+esac
