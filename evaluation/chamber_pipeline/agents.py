@@ -45,15 +45,16 @@ import pandas as pd
 from .ges import run_ges
 from .inference import pool_experiment_data, run_pc
 from .llm_planner import (
+    SCORING_GOAL,
     build_adjacency_prompt,
     build_feedback_select_prompt,
-    build_goal_select_prompt,
     build_planner_select_prompt,
     build_reasoner_select_prompt,
     build_select_prompt,
     parse_adjacency_response,
     parse_selection_response,
     summarize_experiments,
+    with_note,
 )
 from .menu_taxonomy import (
     coverage_ordered,
@@ -1031,8 +1032,9 @@ def llm_pc_goal_agent(
     *,
     llm: LLMCallable | None = None,
     temperature: float | None = _DEFAULT_TEMPERATURE,
+    note: str = SCORING_GOAL,
 ) -> pd.DataFrame:
-    """`llm_pc`, told how its purchases will be scored (`SCORING_GOAL`)."""
+    """`llm_pc` with one paragraph added: by default, how it will be scored."""
     nodes = _node_names(adapter)
     if _intervention_budget(adapter) <= 0 or not adapter.available_experiments():
         return _empty_adjacency(nodes)
@@ -1041,7 +1043,7 @@ def llm_pc_goal_agent(
         llm or _default_llm(),
         model,
         seed,
-        prompt_builder=build_goal_select_prompt,
+        prompt_builder=lambda *args: with_note(build_select_prompt(*args), note),
         temperature=temperature,
     )
     if not dfs:
@@ -2220,8 +2222,12 @@ def team_agents(
     scout_b_budget: int,
     llm: LLMCallable | None = None,
     partition: str = "experiment",
+    note: str | None = None,
 ) -> pd.DataFrame:
     """Two scouts negotiate their split before executing — ladder rung 4.
+
+    `note` is added to every planning prompt: both negotiation rounds and every
+    selection. Not to the aggregator's, whose answer is not used.
 
     One upfront round, O(1) in ``k``: each scout proposes, each sees the
     other's proposal and revises once, a deterministic backstop resolves what
@@ -2255,7 +2261,7 @@ def team_agents(
         with adapter.as_node(node):
             proposal = llm(
                 model=model,
-                messages=build_negotiate_propose_prompt(menu, budget, role),
+                messages=with_note(build_negotiate_propose_prompt(menu, budget, role), note),
                 max_tokens=_NEGOTIATE_MAX_TOKENS,
                 # The two propose prompts differ only by the letter A/B, so
                 # without a temperature both scouts return the same claim list
@@ -2273,7 +2279,7 @@ def team_agents(
         with adapter.as_node(node):
             revised = llm(
                 model=model,
-                messages=build_negotiate_revise_prompt(menu, budget, own, other),
+                messages=with_note(build_negotiate_revise_prompt(menu, budget, own, other), note),
                 max_tokens=_NEGOTIATE_MAX_TOKENS,
                 # The two propose prompts differ only by the letter A/B, so
                 # without a temperature both scouts return the same claim list
@@ -2411,6 +2417,9 @@ def team_agents(
     else:
         raise ValueError(f"partition must be 'experiment' or 'variable', got {partition!r}")
 
+    def select_prompt(*args: Any) -> list[dict[str, str]]:
+        return with_note(build_select_prompt(*args), note)
+
     all_names = set(menu)
     with adapter.as_node("scout_a"):
         chosen_a, dfs_a = _llm_select_loop(
@@ -2419,7 +2428,7 @@ def team_agents(
             model,
             2 * seed,
             spend=scout_a_budget,
-            prompt_builder=build_select_prompt,
+            prompt_builder=select_prompt,
             temperature=_SCOUT_TEMPERATURE,
             exclude=all_names - pool_a,
         )
@@ -2430,7 +2439,7 @@ def team_agents(
             model,
             2 * seed + 1,
             spend=scout_b_budget,
-            prompt_builder=build_select_prompt,
+            prompt_builder=select_prompt,
             temperature=_SCOUT_TEMPERATURE,
             # `| set(chosen_a)` is belt-and-braces only: `pool_a` and
             # `pool_b` are disjoint by construction, so it never removes

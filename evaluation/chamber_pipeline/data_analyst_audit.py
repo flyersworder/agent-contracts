@@ -17,6 +17,7 @@ from pathlib import Path
 # The executor's own pattern: an audit that reads programs differently from the
 # code that runs them can miss one.
 from .data_analyst import _CODE as CODE
+from .llm_planner import parse_selection_response
 
 SELECT = re.compile(r"SELECT:\s*[`*\"']*([A-Za-z0-9_]+)")
 FLAGS = {
@@ -55,11 +56,14 @@ def main(trace_dir: str, records: str, arm: str = "data_analyst") -> None:
     rows = [json.loads(line) for line in Path(records).read_text().splitlines()]
     rows = [r.get("record", r) for r in rows]
     recs = {r["seed"]: r for r in rows if r["agent_name"] == arm}
+    # In a two-agent arm the planner's `pick` decides, not the analyst's reply.
+    pair = arm.startswith("planner_analyst")
+    (model,) = {r["model_id"].rsplit("/", 1)[-1] for r in recs.values()}
     n: collections.Counter[str] = collections.Counter()
     hits: list[str] = []
     problems: list[str] = []
     disc_runs = set()
-    for path in sorted(Path(trace_dir).glob(f"{arm}-*.jsonl")):
+    for path in sorted(Path(trace_dir).glob(f"{arm}-{model}-*.jsonl")):
         seed = int(re.search(r"-s(\d+)\.jsonl$", path.name).group(1))  # type: ignore[union-attr]
         events = [json.loads(line) for line in path.read_text().splitlines()]
         rec = recs.get(seed)
@@ -69,20 +73,24 @@ def main(trace_dir: str, records: str, arm: str = "data_analyst") -> None:
         chosen = rec["chosen_experiments"].split(",")
         steps: list[list[dict[str, str]]] = []
         for e in events:
-            if e["event"] == "purchase":
+            if e["event"] == "purchase" or not steps:
                 steps.append([])
             steps[-1].append(e)
         if len(steps) != 30 or len(chosen) != 30 or len(set(chosen)) != 30:
             problems.append(f"{seed}: steps {len(steps)} chosen {len(chosen)}/{len(set(chosen))}")
         for i, step in enumerate(steps[: len(chosen)]):
-            prompt = step[0]["prompt"]
+            picked = [e for e in step if e["event"] == "pick"]
+            if pair and len(picked) != 1:
+                problems.append(f"{seed}.{i}: {len(picked)} planner picks")
+                continue
+            prompt = (picked if pair else step)[0]["prompt"]
             left = re.search(r"Purchases left \(including this one\): (\d+)", prompt)
             if not left or int(left.group(1)) != 30 - i:
                 problems.append(f"{seed}.{i}: purchases left {left and left.group(1)}")
-            bought, _, rest = prompt.partition("Your notes:")
+            bought, _, rest = prompt.partition("Your partner's report:" if pair else "Your notes:")
             menu = {
                 ln.strip(" -").split()[0]
-                for ln in rest.partition("Menu:")[2].splitlines()
+                for ln in rest.rpartition("Menu:")[2].splitlines()
                 if ln.strip(" -")
             }
             miss = [c for c in chosen[:i] if c not in bought]
@@ -94,7 +102,26 @@ def main(trace_dir: str, records: str, arm: str = "data_analyst") -> None:
                 problems.append(f"{seed}.{i}: {chosen[i]} not on menu")
             replies = [e.get("text", "") for e in step if e["event"] == "reply"]
             fell = any(e["event"] == "fallback" for e in step)
-            picks = SELECT.findall(replies[-1]) if replies else []
+            if pair:
+                named = parse_selection_response(
+                    {"choices": [{"message": {"content": picked[0]["text"]}}]}, sorted(menu)
+                )
+                picks = [named] if named else []
+                reports = [e["text"] for e in step if e["event"] == "report"]
+                if len(reports) != (i > 0) or any(r not in prompt for r in reports):
+                    problems.append(f"{seed}.{i}: {len(reports)} reports, or not passed on")
+                before = steps[i - 1][-1] if i else {}
+                before = next((e for e in reversed(steps[i - 1]) if e["event"] == "pick"), before)
+                said = before.get("message", "") if i else ""
+                if i and (said or "(none)") not in step[0]["prompt"].partition("Bought so far")[0]:
+                    problems.append(f"{seed}.{i}: the planner's message was not passed on")
+                n["no_message"] += bool(i) and not said
+                n["planner_reminders"] += sum(e["event"] == "planner_reminder" for e in step)
+                n["no_report"] += "(no report)" in reports
+                n["cut_reports"] += any("characters cut]" in r for r in reports)
+                n["report_names_the_pick"] += any(chosen[i] in r for r in reports)
+            else:
+                picks = SELECT.findall(replies[-1]) if replies else []
             if not fell and chosen[i] not in picks:
                 problems.append(f"{seed}.{i}: bought {chosen[i]}, last reply picks {picks}")
             runs = sum(e["event"] == "run" for e in step)

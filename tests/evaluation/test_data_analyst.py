@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import re
 import subprocess
@@ -12,20 +13,24 @@ import pytest
 
 from agent_contracts.integrations.causalchamber import create_contracted_chamber_agent
 from evaluation.chamber_pipeline import data_analyst, data_analyst_audit
-from evaluation.chamber_pipeline.agents import llm_pc_goal_agent
+from evaluation.chamber_pipeline.agents import llm_pc_goal_agent, team_agents
 from evaluation.chamber_pipeline.data_analyst import (
     ANALYST_MARKER,
     MAX_CODE_RUNS,
     MAX_REMINDERS,
+    REPORT_CHARS,
     build_analyst_prompt,
     build_goal_analyst_prompt,
     clip,
     data_analyst_agent,
     data_analyst_goal_agent,
+    planner_analyst_agents,
     systemd_runner,
 )
 from evaluation.chamber_pipeline.llm_planner import (
     CALL_KIND_MARKERS,
+    MESSAGE_CHARS,
+    NEUTRAL_NOTE,
     SCORING_GOAL,
     build_goal_select_prompt,
     build_select_prompt,
@@ -379,9 +384,229 @@ def test_the_audit_flags_a_program_however_it_is_wrapped(
     assert [t["program"].strip() for t in trace if t["event"] == "run"] == [bad, bad]
     records = tmp_path / "records.json"
     records.write_text(
-        json.dumps({"seed": 7, "agent_name": "data_analyst", "chosen_experiments": ",".join(spent)})
+        json.dumps(
+            {
+                "seed": 7,
+                "agent_name": "data_analyst",
+                "model_id": "x/test-model",
+                "chosen_experiments": ",".join(spent),
+            }
+        )
     )
     data_analyst_audit.main(str(tmp_path), str(records))
     printed = capsys.readouterr().out
     assert "system: import subprocess" in printed.replace("<python>", "").replace("<code>", "")
     assert "'runs': 2" in printed
+
+
+def run_team(responder, runner: FakeRunner, tmp_path: Path, monkeypatch, k: int = 3):
+    monkeypatch.setenv(data_analyst.TRACE_ENV, str(tmp_path))
+    adapter = create_contracted_chamber_agent(chamber="lt", intervention_budget=k)
+    llm = FakeLLM(responder=responder)
+    planner_analyst_agents(adapter, "x/test-model", llm=llm, runner=runner, seed=7)
+    spent = [e["data"]["experiment_name"] for e in adapter.events if e["type"] == "tool_use"]
+    trace = (tmp_path / f"planner_analyst_goal-test-model-lt-k{k}-s7.jsonl").read_text()
+    return llm, spent, [json.loads(line) for line in trace.splitlines()]
+
+
+def is_analyst(messages: list[dict[str, str]]) -> bool:
+    return ANALYST_MARKER in messages[0]["content"]
+
+
+def test_the_analyst_reports_and_only_the_planner_buys(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def respond(_i: int, messages: list[dict[str, str]]) -> str:
+        if is_analyst(messages):
+            # Names an experiment, which must not count as a purchase.
+            return CODE if len(messages) == 2 else f"REPORT:\n{menu_of(messages)[0]} is weak.\nEND"
+        return f"SELECT: {menu_of(messages)[1]}\nMESSAGE: check {menu_of(messages)[1]} next"
+
+    runner = FakeRunner(notes="red moves ir_1")
+    llm, spent, trace = run_team(respond, runner, tmp_path, monkeypatch)
+    assert len(set(spent)) == 3
+    planner = [c["messages"] for c in llm.calls if not is_analyst(c["messages"])]
+    analyst = [c["messages"] for c in llm.calls if is_analyst(c["messages"])]
+    # One planner call per purchase; the analyst starts once there is data.
+    assert len(planner) == 3 and len(analyst) == 4
+    assert spent == [menu_of(m)[1] for m in planner]
+    assert "(no data bought yet)" in planner[0][1]["content"]
+    # The whole report reaches the planner, and both see every purchase.
+    assert "is weak.\nEND" in planner[2][1]["content"]
+    for messages in (planner[2], analyst[-1]):
+        assert all(name in messages[1]["content"] for name in spent[:2])
+        assert SCORING_GOAL in messages[0]["content"]
+        assert set(menu_of(planner[2])[:-1]) >= set(menu_of(messages)[:-1])
+        assert not set(spent[:2]) & set(menu_of(messages))
+    assert "red moves ir_1" in analyst[-1][1]["content"]
+    # And the planner's message reaches the analyst, and itself next time.
+    for later, (n, name) in ((analyst[0], (0, spent[0])), (analyst[-1], (1, spent[1]))):
+        assert f"{data_analyst.PARTNER_MESSAGE}\ncheck {name} next" in later[1]["content"], n
+    assert f"Your last message to your partner:\ncheck {spent[1]} next" in planner[2][1]["content"]
+    # The planner never sees the data or the notes.
+    assert all("red moves ir_1" not in m[1]["content"] for m in planner)
+    assert [len(f) for f in runner.files] == [1, 2]
+    events = [t["event"] for t in trace]
+    assert events.count("report") == 2 and events.count("pick") == 3 and "fallback" not in events
+
+
+def test_a_long_report_is_cut_and_a_missing_one_is_said(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def respond(_i: int, messages: list[dict[str, str]]) -> str:
+        if not is_analyst(messages):
+            return f"SELECT: {menu_of(messages)[0]}"
+        return "REPORT: " + "x" * 9000
+
+    llm, _, trace = run_team(respond, FakeRunner(), tmp_path, monkeypatch, k=2)
+    (report,) = [t["text"] for t in trace if t["event"] == "report"]
+    assert REPORT_CHARS <= len(report) < REPORT_CHARS + 60
+    llm, _, trace = run_team(
+        lambda _i, m: "" if is_analyst(m) else f"SELECT: {menu_of(m)[0]}",
+        FakeRunner(),
+        tmp_path,
+        monkeypatch,
+        k=2,
+    )
+    assert "(no report)" in llm.calls[-1]["messages"][1]["content"]
+    assert [t["event"] for t in trace].count("reminder") == MAX_REMINDERS
+
+
+def test_a_bad_planner_reply_is_a_recorded_fallback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, spent, trace = run_team(
+        lambda _i, m: "REPORT: ok" if is_analyst(m) else "none", FakeRunner(), tmp_path, monkeypatch
+    )
+    assert len(set(spent)) == 3
+    assert [t["event"] for t in trace].count("fallback") == 3
+
+
+@pytest.mark.parametrize("note", [None, SCORING_GOAL])
+def test_the_team_note_reaches_every_planning_call_and_changes_nothing_else(note) -> None:
+    def respond(_i: int, messages: list[dict[str, str]]) -> str:
+        text = messages[-1]["content"]
+        return menu_of(messages)[0] if "Remaining budget" in text else "nothing"
+
+    adapter = create_contracted_chamber_agent(chamber="lt", intervention_budget=4)
+    adapter.as_node = lambda _name: contextlib.nullcontext()  # no graph in this test
+    llm = FakeLLM(responder=respond)
+    team_agents(adapter, "x/m", llm=llm, seed=7, scout_a_budget=2, scout_b_budget=2, note=note)
+    kinds = [call_kind(c["messages"]) for c in llm.calls]
+    assert kinds == ["negotiate_propose"] * 2 + ["negotiate_revise"] * 2 + ["select"] * 4 + [
+        "reconcile"
+    ]
+    told = [SCORING_GOAL in c["messages"][0]["content"] for c in llm.calls]
+    assert told == [note is not None] * 8 + [False]
+
+
+def test_the_neutral_note_is_as_long_as_the_goal_and_says_nothing_about_scoring() -> None:
+    assert abs(len(NEUTRAL_NOTE) - len(SCORING_GOAL)) < 0.1 * len(SCORING_GOAL)
+    assert not re.search(
+        r"\b(pool|graph|scor|F1|causal|edge|algorithm|variable|estimat)", NEUTRAL_NOTE
+    )
+
+
+def test_a_fenced_answer_is_an_answer_and_not_a_program(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def respond(_i: int, messages: list[dict[str, str]]) -> str:
+        if is_analyst(messages):
+            return "Done.\n```\nREPORT: red moves ir_1\n```"
+        return f"SELECT: {menu_of(messages)[0]}"
+
+    runner = FakeRunner()
+    _, _, trace = run_team(respond, runner, tmp_path, monkeypatch, k=2)
+    kept = [t for t in trace if t["event"] != "planner_reply"]
+    assert [t["event"] for t in kept] == ["pick", "purchase", "reply", "report", "pick"]
+    assert kept[3]["text"] == "red moves ir_1"
+
+    table = "REPORT: shifts\n```\nred 4.2\n```\nBuy blue."
+    asked = data_analyst._ReportingLLM(lambda **_: None, runner, tmp_path, lambda **_: None)
+    assert asked._programs(table) == []
+    assert asked._programs(f"{CODE}\nREPORT: later") == data_analyst._CODE.findall(CODE)
+    assert asked._programs(f"REPORT: later\n{CODE}") == data_analyst._CODE.findall(CODE)
+    single = data_analyst._AnalysingLLM(lambda **_: None, runner, tmp_path, lambda **_: None)
+    assert single._programs("```\nSELECT: uniform_red_mid\n```") == []
+
+
+def test_a_name_the_shared_parser_rejects_is_asked_again(tmp_path: Path) -> None:
+    replies = iter(["SELECT: 03_uniform_red_mid", "SELECT: uniform_red_mid"])
+    seen: list[str] = []
+    llm = data_analyst._AnalysingLLM(
+        lambda **_: {"choices": [{"message": {"content": next(replies)}}]},
+        FakeRunner(),
+        tmp_path,
+        lambda **e: seen.append(e["event"]),
+    )
+    answer = llm(
+        messages=[{"role": "user", "content": "Menu:\nuniform_red_mid\nuniform_red_strong"}]
+    )
+    assert answer["choices"][0]["message"]["content"] == "uniform_red_mid"
+    assert "reminder" in seen
+
+
+def test_a_program_that_outlives_the_sandbox_call_is_reported(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def hang(command, **kwargs):
+        assert "TimeoutStopSec=5" in command
+        raise data_analyst.subprocess.TimeoutExpired(command, kwargs["timeout"])
+
+    monkeypatch.setenv(data_analyst.PACKAGES_ENV, "/packages")
+    monkeypatch.setattr(data_analyst.shutil, "which", lambda _name: "/usr/bin/systemd-run")
+    monkeypatch.setattr(data_analyst.subprocess, "run", hang)
+    assert "exit code timeout" in systemd_runner(tmp_path, "while True: pass")
+
+
+def test_the_audit_reads_the_two_agent_arm_and_one_model_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def respond(_i: int, messages: list[dict[str, str]]) -> str:
+        return (
+            "REPORT: ok"
+            if is_analyst(messages)
+            else f"SELECT: {menu_of(messages)[1]}\nMESSAGE: why"
+        )
+
+    _, spent, _ = run_team(respond, FakeRunner(), tmp_path, monkeypatch, k=30)
+    record = {
+        "agent_name": "planner_analyst_goal",
+        "seed": 7,
+        "model_id": "x/test-model",
+        "chosen_experiments": ",".join(spent),
+    }
+    records = tmp_path / "records"
+    records.write_text(json.dumps(record))
+    trace = tmp_path / "planner_analyst_goal-test-model-lt-k30-s7.jsonl"
+    # The same seed under another model must be left out.
+    (tmp_path / "planner_analyst_goal-other-lt-k30-s7.jsonl").write_text(trace.read_text())
+    data_analyst_audit.main(str(tmp_path), str(records), "planner_analyst_goal")
+    out = capsys.readouterr().out
+    assert "PROBLEMS 0" in out and "'purchases': 30" in out
+    record["chosen_experiments"] = ",".join([*spent[:-2], spent[-1], spent[-2]])
+    records.write_text(json.dumps(record))
+    data_analyst_audit.main(str(tmp_path), str(records), "planner_analyst_goal")
+    assert "PROBLEMS 0" not in capsys.readouterr().out
+
+
+def test_the_planner_is_asked_again_and_its_message_kept(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def respond(_i: int, messages: list[dict[str, str]]) -> str:
+        if is_analyst(messages):
+            return "REPORT: ok"
+        if len(messages) == 2:
+            return "SELECT: nothing_here\nMESSAGE: dropped"
+        # The message first, and longer than the analyst is shown.
+        name = menu_of(messages[:2])[0]
+        return f"MESSAGE: kept {'y' * 900}\nSELECT: {name}"
+
+    llm, spent, trace = run_team(respond, FakeRunner(), tmp_path, monkeypatch, k=2)
+    events = [t["event"] for t in trace]
+    assert len(set(spent)) == 2
+    assert events.count("planner_reminder") == 2 and "fallback" not in events
+    (analyst,) = [c["messages"][1]["content"] for c in llm.calls if is_analyst(c["messages"])]
+    said = analyst.partition("Bought so far")[0]
+    assert "kept yyy" in said and "dropped" not in said and "SELECT" not in said
+    assert len(said) < MESSAGE_CHARS + 150

@@ -78,6 +78,9 @@ VARIANT_COLORS: dict[str, str] = {
     "data_analyst": "#00838f",  # teal — the loop running code on its data
     "data_analyst_goal": "#4dd0e1",
     "llm_pc_goal": "#98df8a",
+    "llm_pc_neutral": "#c7e9c0",
+    "planner_analyst_goal": "#6a1b9a",
+    "team_goal": "#ffbb78",
     "effect_feedback": "#e65100",  # burnt orange — the loop told what each buy changed
     "blackboard_feedback": "#4527a0",  # indigo — two voices, one record, one estimate
     # M7 coverage manipulation. Not agents anyone would deploy: the two ends
@@ -116,6 +119,9 @@ VARIANT_LABELS: dict[str, str] = {
     "data_analyst": "Data analyst (loop + code on its data)",
     "data_analyst_goal": "Data analyst, told the scoring",
     "llm_pc_goal": "LLM+PC, told the scoring",
+    "llm_pc_neutral": "LLM+PC, neutral paragraph",
+    "planner_analyst_goal": "Planner + analyst, told the scoring",
+    "team_goal": "Team, told the scoring",
     "effect_feedback": "Effect feedback (loop + what each buy changed)",
     "blackboard_feedback": "Blackboard + feedback (two voices, shared estimate)",
     "coverage_max": "Coverage-max (30 variables)",
@@ -152,6 +158,9 @@ VARIANT_MARKERS: dict[str, str] = {
     "data_analyst": "*",
     "data_analyst_goal": "P",
     "llm_pc_goal": "d",
+    "llm_pc_neutral": "d",
+    "planner_analyst_goal": "X",
+    "team_goal": "s",
     "effect_feedback": "P",
     "blackboard_feedback": "*",
     "coverage_max": "^",
@@ -186,6 +195,9 @@ VARIANT_LINESTYLES: dict[str, str | tuple[int, tuple[int, ...]]] = {
     "data_analyst": "-",
     "data_analyst_goal": "--",
     "llm_pc_goal": "--",
+    "llm_pc_neutral": ":",
+    "planner_analyst_goal": "-",
+    "team_goal": "--",
     "effect_feedback": (0, (2, 1)),
     "blackboard_feedback": (0, (4, 1, 1, 1, 1, 1)),
     "coverage_max": (0, (6, 2)),
@@ -232,6 +244,9 @@ VARIANT_ORDER: tuple[str, ...] = (
     "data_analyst",
     "data_analyst_goal",
     "llm_pc_goal",
+    "llm_pc_neutral",
+    "planner_analyst_goal",
+    "team_goal",
     "effect_feedback",
     "blackboard_feedback",
     # M7 coverage manipulation, last: bounds rather than rungs.

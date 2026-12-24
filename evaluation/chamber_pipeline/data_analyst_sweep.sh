@@ -5,6 +5,7 @@
 #
 #   data_analyst_sweep.sh launch
 #   data_analyst_sweep.sh launch-goal   (specs/2026-12-23-scoring-goal-prereg.md)
+#   data_analyst_sweep.sh launch-topology   (specs/2026-12-24-goal-topology-prereg.md)
 #   data_analyst_sweep.sh watch LIMIT IN_FLIGHT RECORDS_PREFIX SESSION...
 set -euo pipefail
 
@@ -20,12 +21,16 @@ watch() {
 import glob, json, sys
 
 limit, in_flight = float(sys.argv[1]), int(sys.argv[2])
-costs = []
+costs, unknown = [], 0
 for path in glob.glob(sys.argv[3] + "*.jsonl"):
     for line in open(path):
         if line.endswith("\n") and line.strip():
-            costs.append(json.loads(line).get("cost_usd") or 0.0)
-done = sum(costs)
+            record = json.loads(line)
+            record = record.get("record", record)
+            costs.append(record.get("cost_usd") or 0.0)
+            # A failed run without a cost is charged as the dearest one.
+            unknown += record.get("status") != "ok" and not record.get("cost_usd")
+done = sum(costs) + unknown * max(costs, default=0.0)
 worst = done + in_flight * max(costs, default=0.0)
 print("STOP" if worst > limit else "ok", f"runs={len(costs)} spent={done:.2f} worst={worst:.2f}")
 PYTHON
@@ -72,5 +77,13 @@ case ${1:-} in
     tmux new -d -s goal-watch "bash $0 watch 15 6 runs/scoring-goal-lt- goal-v41 > runs/scoring-goal-watch.log 2>&1"
     tmux ls
     ;;
-  *) echo "usage: $0 launch | launch-goal | watch LIMIT IN_FLIGHT PREFIX SESSION..." >&2; exit 2 ;;
+  launch-topology)
+    v4=deepseek-v4-flash-0731 v41=deepseek-v4.1-flash-1214
+    a41=llm_pc,llm_pc_neutral,llm_pc_goal,data_analyst_goal,team,team_goal,planner_analyst_goal
+    tmux new -d -s topo-v41 "bash $0 sweep $v41 $a41 goal-topology 30 400 5 > runs/goal-topology-lt-$v41.log 2>&1"
+    tmux new -d -s topo-v4 "bash $0 sweep $v4 llm_pc,llm_pc_goal,team,team_goal goal-topology 30 400 4 > runs/goal-topology-lt-$v4.log 2>&1"
+    tmux new -d -s topo-watch "bash $0 watch 25 9 runs/goal-topology-lt- topo-v4 topo-v41 > runs/goal-topology-watch.log 2>&1"
+    tmux ls
+    ;;
+  *) echo "usage: $0 launch | launch-goal | launch-topology | watch LIMIT IN_FLIGHT PREFIX SESSION..." >&2; exit 2 ;;
 esac

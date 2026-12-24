@@ -13,9 +13,15 @@ from __future__ import annotations
 
 import pytest
 
-from evaluation.chamber_pipeline.data_analyst import build_analyst_prompt, build_goal_analyst_prompt
+from evaluation.chamber_pipeline.data_analyst import (
+    build_analyst_prompt,
+    build_goal_analyst_prompt,
+    build_report_prompt,
+)
 from evaluation.chamber_pipeline.llm_planner import (
     CALL_KIND_MARKERS,
+    NEUTRAL_NOTE,
+    SCORING_GOAL,
     build_adjacency_prompt,
     build_batch_select_prompt,
     build_critique_prompt,
@@ -24,6 +30,7 @@ from evaluation.chamber_pipeline.llm_planner import (
     build_negotiate_propose_prompt,
     build_negotiate_revise_prompt,
     build_planner_select_prompt,
+    build_planner_with_report_prompt,
     build_reasoner_select_prompt,
     build_reconcile_prompt,
     build_revise_after_critique_prompt,
@@ -33,6 +40,7 @@ from evaluation.chamber_pipeline.llm_planner import (
     build_uncontracted_select_prompt,
     call_kind,
     is_negotiation,
+    with_note,
 )
 
 MENU = ["uniform_a", "uniform_b", "uniform_c"]
@@ -55,6 +63,25 @@ ALL_BUILDERS: list[tuple[str, list[dict[str, str]], str]] = [
         "select_uncontracted",
     ),
     ("analyst_goal", build_goal_analyst_prompt(MENU, 3, ["uniform_a"], "notes"), "analyse"),
+    (
+        "team_goal_propose",
+        with_note(build_negotiate_propose_prompt(MENU, 2, "A"), SCORING_GOAL),
+        "negotiate_propose",
+    ),
+    (
+        "team_goal_revise",
+        with_note(
+            build_negotiate_revise_prompt(MENU, 2, ["uniform_a"], ["uniform_b"]), SCORING_GOAL
+        ),
+        "negotiate_revise",
+    ),
+    ("select_neutral", with_note(build_select_prompt(MENU, 3), NEUTRAL_NOTE), "select"),
+    ("report", build_report_prompt(MENU, 3, ["uniform_a"], "notes"), "analyse"),
+    (
+        "plan_with_report",
+        build_planner_with_report_prompt(MENU, 3, ["uniform_a"], "red moves ir_1"),
+        "plan_with_report",
+    ),
     ("select_goal", build_goal_select_prompt(MENU, 3, ["uniform_a"]), "select"),
     ("analyst", build_analyst_prompt(MENU, 3, ["uniform_a"], "notes"), "analyse"),
     ("reconcile", build_reconcile_prompt(["uniform_a"], ["uniform_b"]), "reconcile"),

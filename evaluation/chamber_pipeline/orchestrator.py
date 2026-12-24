@@ -77,8 +77,9 @@ from .agents import (
     wt_coverage_max_agent,
     wt_coverage_min_agent,
 )
-from .data_analyst import data_analyst_agent, data_analyst_goal_agent
+from .data_analyst import data_analyst_agent, data_analyst_goal_agent, planner_analyst_agents
 from .inference import pc_call_defaults, runtime_fingerprint
+from .llm_planner import NEUTRAL_NOTE, SCORING_GOAL
 from .results import RunRecord, now_iso
 from .scoring import f1_edges, shd
 
@@ -351,6 +352,25 @@ AGENT_REGISTRY: tuple[AgentSpec, ...] = (
         accepts_llm=True,
         kind="llm_single",
     ),
+    # `llm_pc` with a true paragraph that says nothing about scoring: the
+    # control for `llm_pc_goal`'s longer prompt.
+    AgentSpec(
+        name="llm_pc_neutral",
+        run=llm_pc_goal_agent,
+        chambers=("lt", "wt"),
+        accepts_llm=True,
+        kind="llm_single",
+        static_kwargs=MappingProxyType({"note": NEUTRAL_NOTE}),
+    ),
+    # Two agents, one undivided budget, both told the scoring: one analyses the
+    # data and reports, the other buys. No `scout_roles`, as for the blackboard.
+    AgentSpec(
+        name="planner_analyst_goal",
+        run=planner_analyst_agents,
+        chambers=("lt", "wt"),
+        accepts_llm=True,
+        kind="llm_multi",
+    ),
     # Executor-evaluator. The only multi-agent shape here where the second
     # agent takes NO share of the budget -- it advises, the proposer decides.
     # Three LLM calls regardless of k, so also the cheapest multi-agent arm by
@@ -428,6 +448,18 @@ AGENT_REGISTRY: tuple[AgentSpec, ...] = (
         extra_kwargs=("scout_a_budget", "scout_b_budget"),
         scout_roles=("plain", "plain"),
         negotiation_rounds=2,
+    ),
+    # `team` told how its purchases will be scored, in every planning call.
+    AgentSpec(
+        name="team_goal",
+        run=team_agents,
+        chambers=("lt", "wt"),
+        accepts_llm=True,
+        kind="llm_multi",
+        extra_kwargs=("scout_a_budget", "scout_b_budget"),
+        scout_roles=("plain", "plain"),
+        negotiation_rounds=2,
+        static_kwargs=MappingProxyType({"note": SCORING_GOAL}),
     ),
     AgentSpec(
         name="team_varsplit",
@@ -2146,6 +2178,10 @@ def run_cell(
             finished_at=now_iso(),
             error_type=type(exc).__name__,
             error_message=_truncate(str(exc), 500),
+            # A failed cell has spent money too; the sweep's cost limit reads it.
+            tokens_in=counting_llm.total_input_tokens if counting_llm else None,
+            tokens_out=counting_llm.total_output_tokens if counting_llm else None,
+            cost_usd=counting_llm.total_cost_usd if counting_llm else None,
             extra={"traceback": _truncate(traceback.format_exc(), 2000)},
         )
     finally:

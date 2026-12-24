@@ -29,14 +29,23 @@ from typing import TYPE_CHECKING, Any
 
 from .agents import (
     _DEFAULT_TEMPERATURE,
+    _SELECTION_MAX_TOKENS,
     _default_llm,
     _empty_adjacency,
     _intervention_budget,
     _llm_select_loop,
     _node_names,
+    selection_reasoning_effort,
 )
 from .inference import pool_experiment_data, run_pc
-from .llm_planner import SCORING_GOAL, _render_menu, _response_text
+from .llm_planner import (
+    MESSAGE_CHARS,
+    SCORING_GOAL,
+    _render_menu,
+    _response_text,
+    build_planner_with_report_prompt,
+    parse_selection_response,
+)
 
 if TYPE_CHECKING:
     import pandas as pd
@@ -62,6 +71,7 @@ OUTPUT_CHARS = 4000  # shown to the model per run
 # Of notes.md, shown at the start of each purchase. V4.1 writes 1,000 to 3,000
 # characters per purchase, so 4000 was cutting its notes by the fourth of 30.
 NOTES_CHARS = 16000
+REPORT_CHARS = 2000  # what the planner sees of its analyst's report
 PACKAGES_ENV = "CHAMBER_SANDBOX_PACKAGES"
 TRACE_ENV = "CHAMBER_TRACE_DIR"
 
@@ -70,6 +80,11 @@ TRACE_ENV = "CHAMBER_TRACE_DIR"
 _CODE = re.compile(
     r"(?:```(?:python|py)?[ \t]*\n|<(?:code|python)>)(.*?)(?:```|</(?:code|python)>)", re.DOTALL
 )
+_MARKED_CODE = re.compile(
+    r"(?:```(?:python|py)[ \t]*\n|<(?:code|python)>)(.*?)(?:```|</(?:code|python)>)", re.DOTALL
+)
+_REPORT = re.compile(r"^[\s*`>#-]*REPORT\s*:[\s*`]*(.+)", re.MULTILINE | re.DOTALL)
+_MESSAGE = re.compile(r"^[\s*`>#-]*MESSAGE\s*:[\s*`]*(.+)", re.MULTILINE | re.DOTALL)
 _SELECT = re.compile(r"^[\s*`>-]*SELECT\s*:\s*(.+?)\s*$", re.MULTILINE)
 
 _PROBE = (
@@ -98,6 +113,17 @@ def build_analyst_prompt(
         "interventional experiments. Your task is to pick ONE experiment "
         "to query next. The names encode "
         "what each experiment perturbs and how strongly.\n\n"
+        + _tools_text()
+        + "When you have decided, reply with one line:\nSELECT: <exact experiment name>"
+    )
+    return [
+        {"role": "system", "content": system},
+        {"role": "user", "content": _workspace_text(menu, purchases_left, chosen, feedback)},
+    ]
+
+
+def _tools_text() -> str:
+    return (
         f"{ANALYST_MARKER}. Each bought experiment is a CSV file in /work/data, "
         "numbered in purchase order: one row per measurement, one column per "
         "variable. To run a program, reply with one ```python code block and "
@@ -110,15 +136,49 @@ def build_analyst_prompt(
         "write what you want to remember to /work/notes.md, which is shown to "
         f"you each time (up to {NOTES_CHARS} characters; the middle of a longer "
         "file is cut, so rewrite it when it gets long).\n\n"
-        "When you have decided, reply with one line:\nSELECT: <exact experiment name>"
     )
+
+
+def _workspace_text(
+    menu: list[str], purchases_left: int, chosen: list[str], notes: str | None
+) -> str:
     files = [f"{i:02d}_{name}.csv" for i, name in enumerate(chosen, 1)]
     bought = "\n".join(files) if files else "(none yet)"
-    user = (
+    return (
         f"Bought so far, in /work/data (no longer on the menu):\n{bought}\n\n"
-        f"Your notes:\n{(feedback or '').strip() or '(empty)'}\n\n"
+        f"Your notes:\n{(notes or '').strip() or '(empty)'}\n\n"
         f"Purchases left (including this one): {purchases_left}\n\n"
         f"Menu:\n{_render_menu(menu)}"
+    )
+
+
+PARTNER_MESSAGE = "Your partner's message with the last purchase:"
+
+
+def build_report_prompt(
+    menu: list[str],
+    purchases_left: int,
+    already_chosen: list[str],
+    notes: str | None,
+    message: str = "",
+) -> list[dict[str, str]]:
+    """The analyst of the two-agent team: it studies the data, its partner buys."""
+    system = (
+        "You are the data analyst of a two-agent team that designs "
+        "causal-discovery experiments on a physical chamber. Your partner, the "
+        "planner, picks ONE experiment at a time from a menu of pre-recorded "
+        "interventional experiments. The planner sees the menu and the list of "
+        "purchases but not the data. Your task is to study the data and report "
+        "what should inform the next pick. With each purchase the planner sends "
+        "you a message, and reads your report before the next one. The names encode what each "
+        "experiment perturbs and how strongly.\n\n"
+        f"{SCORING_GOAL}\n\n"
+        + _tools_text()
+        + "When you are done, reply with your report, at most "
+        f"{REPORT_CHARS} characters, in this form:\nREPORT: <your report>"
+    )
+    user = f"{PARTNER_MESSAGE}\n{message or '(none)'}\n\n" + _workspace_text(
+        menu, purchases_left, already_chosen, notes
     )
     return [{"role": "system", "content": system}, {"role": "user", "content": user}]
 
@@ -169,6 +229,9 @@ def systemd_runner(cell: Path, code: str) -> str:
         "TasksMax": "64",
         "LimitFSIZE": "50M",
         "RuntimeMaxSec": str(CODE_TIMEOUT_SECONDS),
+        # Else a program that ignores SIGTERM runs 90 s longer, past the
+        # timeout of the call below.
+        "TimeoutStopSec": "5",
         "WorkingDirectory": "/work",
         "BindPaths": f"{cell / 'work'}:/work",
         "BindReadOnlyPaths": (
@@ -189,23 +252,31 @@ def systemd_runner(cell: Path, code: str) -> str:
     command += ["/usr/bin/python3.12", "/program.py"]
     # A file, not a pipe: LimitFSIZE then bounds what a runaway print can cost.
     with tempfile.TemporaryFile() as out:
-        done = subprocess.run(
-            command,
-            stdin=subprocess.DEVNULL,
-            stdout=out,
-            stderr=subprocess.STDOUT,
-            timeout=CODE_TIMEOUT_SECONDS + 60,
-            check=False,
-        )
+        status: int | str
+        try:
+            status = subprocess.run(
+                command,
+                stdin=subprocess.DEVNULL,
+                stdout=out,
+                stderr=subprocess.STDOUT,
+                timeout=CODE_TIMEOUT_SECONDS + 60,
+                check=False,
+            ).returncode
+        except subprocess.TimeoutExpired:  # one program must not end the cell
+            status = "timeout"
         out.seek(0)
         printed = out.read().decode(errors="replace").strip()
-    if done.returncode != 0:
-        printed += f"\n[exit code {done.returncode}; the limit is {CODE_TIMEOUT_SECONDS} s, 600 MB]"
+    if status != 0:
+        printed += f"\n[exit code {status}; the limit is {CODE_TIMEOUT_SECONDS} s, 600 MB]"
     return printed or "[no output]"
 
 
 class _AnalysingLLM:
     """Turns one selection call into a code-and-output dialogue."""
+
+    # How a dialogue ends: the line that holds the answer, what the reminders
+    # call it, and whether it must name a menu entry.
+    final, final_name, picks_from_menu = _SELECT, "the SELECT line", True
 
     def __init__(
         self, llm: LLMCallable, run: CodeRunner, cell: Path, trace: Callable[..., None]
@@ -218,6 +289,10 @@ class _AnalysingLLM:
         if recorder is not None:
             recorder()
 
+    def _programs(self, text: str) -> list[str]:
+        """The code blocks of a reply, less a final answer put in a fence."""
+        return [block for block in _CODE.findall(text) if not self.final.match(block)]
+
     def __call__(self, *, messages: list[dict[str, str]], **kwargs: Any) -> Any:
         dialogue = list(messages)
         self._trace(event="purchase", prompt=messages[-1]["content"])
@@ -227,8 +302,8 @@ class _AnalysingLLM:
         while True:
             text = _response_text(self._llm(messages=dialogue, **kwargs))
             self._trace(event="reply", text=text)
-            blocks = _CODE.findall(text)
-            picks = _SELECT.findall(text)
+            blocks = self._programs(text)
+            picks = self.final.findall(text)
             if blocks and runs < MAX_CODE_RUNS:
                 runs += 1
                 # All of them: a later block often corrects or extends the
@@ -242,7 +317,7 @@ class _AnalysingLLM:
                     if left
                     else "No runs left for this purchase. You may send one last program to "
                     "save notes or files; its output will not be shown. Then reply with "
-                    "the SELECT line."
+                    f"{self.final_name}."
                 )
             elif blocks and not saved:
                 # The pilots' V4.1 runs kept trying to save their notes right
@@ -251,12 +326,16 @@ class _AnalysingLLM:
                 program = "\n\n".join(blocks)
                 self._run(self._cell, program)
                 self._trace(event="save", program=program)
-                ask = "Your program was run. Reply now with the SELECT line."
+                ask = f"Your program was run. Reply now with {self.final_name}."
             elif picks:
                 # The shared parser takes the LONGEST menu name in a reply, so
                 # a reply that weighs several is cut to its answer.
                 answer = picks[-1]
-                if reminders >= MAX_REMINDERS or any(name in answer for name in names):
+                if (
+                    not self.picks_from_menu
+                    or reminders >= MAX_REMINDERS
+                    or parse_selection_response(_as_response(answer), names)
+                ):
                     break
                 # Usually one it already owns, planned in its notes. Without
                 # this, the shared loop buys a random experiment instead.
@@ -279,9 +358,9 @@ class _AnalysingLLM:
                     else "Your reply was empty: your reasoning is not visible to me. "
                 )
                 ask = problem + (
-                    "Reply with one ```python code block, or with the SELECT line."
+                    f"Reply with one ```python code block, or with {self.final_name}."
                     if runs < MAX_CODE_RUNS
-                    else "You have no runs left. Reply with the SELECT line."
+                    else f"You have no runs left. Reply with {self.final_name}."
                 )
             else:
                 break
@@ -290,7 +369,71 @@ class _AnalysingLLM:
                 {"role": "assistant", "content": text or "(empty)"},
                 {"role": "user", "content": ask},
             ]
-        return {"choices": [{"message": {"content": answer}}]}
+        return _as_response(answer)
+
+
+def _as_response(answer: str) -> dict[str, Any]:
+    return {"choices": [{"message": {"content": answer}}]}
+
+
+class _ReportingLLM(_AnalysingLLM):
+    """The same dialogue, ending in a report to the planner."""
+
+    final, final_name, picks_from_menu = _REPORT, "your report, starting with REPORT:", False
+
+    def _programs(self, text: str) -> list[str]:
+        # A report may hold a table in a plain fence. After the REPORT line only
+        # a block marked as Python is a program.
+        report = _REPORT.search(text)
+        if report is None:
+            return super()._programs(text)
+        # The match may start on the closing fence of the block above it.
+        start = text.index("REPORT", report.start())
+        return super()._programs(text[:start]) + _MARKED_CODE.findall(text[start:])
+
+
+class _MessagingPlanner:
+    """The planner's calls: a pick for the shared loop, a message for the analyst.
+
+    A reply without a valid pick is asked again, as often as the single data
+    analyst's is.
+    """
+
+    def __init__(self, llm: LLMCallable, trace: Callable[..., None]) -> None:
+        self._llm, self._trace = llm, trace
+        self.message = ""
+
+    def record_selection_fallback(self) -> None:
+        self._trace(event="fallback")
+        recorder = getattr(self._llm, "record_selection_fallback", None)
+        if recorder is not None:
+            recorder()
+
+    def __call__(self, *, messages: list[dict[str, str]], **kwargs: Any) -> Any:
+        prompt = messages[-1]["content"]
+        names = [n.strip() for n in prompt.rpartition("Menu:\n")[2].splitlines() if n.strip()]
+        dialogue = list(messages)
+        for asked in range(MAX_REMINDERS + 1):
+            text = _response_text(self._llm(messages=dialogue, **kwargs))
+            self._trace(event="planner_reply", text=text)
+            answer = (_SELECT.findall(text) or [""])[-1]
+            if asked == MAX_REMINDERS or parse_selection_response(_as_response(answer), names):
+                break
+            self._trace(event="planner_reminder", invalid_pick=answer)
+            dialogue = [
+                *dialogue,
+                {"role": "assistant", "content": text or "(empty)"},
+                {
+                    "role": "user",
+                    "content": "That did not name an experiment from the menu (it may be "
+                    "bought already). Reply with the SELECT line, naming one from the "
+                    "menu, and the MESSAGE line.",
+                },
+            ]
+        said = _MESSAGE.search(_SELECT.sub("", text))
+        self.message = clip(said.group(1).strip("`\n "), MESSAGE_CHARS) if said else ""
+        self._trace(event="pick", prompt=prompt, text=answer, message=self.message)
+        return _as_response(answer)
 
 
 def data_analyst_agent(
@@ -341,6 +484,38 @@ def data_analyst_goal_agent(
     )
 
 
+def planner_analyst_agents(
+    adapter: ContractedChamberAgent,
+    model: str = "openrouter/deepseek/deepseek-v4-flash",
+    seed: int = 0,
+    pc_alpha: float = 0.05,
+    *,
+    llm: LLMCallable | None = None,
+    temperature: float | None = _DEFAULT_TEMPERATURE,
+    runner: CodeRunner = systemd_runner,
+) -> pd.DataFrame:
+    """Two agents, one budget: an analyst reports on the data, a planner buys.
+
+    They talk both ways: a report before each purchase, a message with it.
+
+    The planner is the told loop plus the report; the analyst is the told data
+    analyst minus the choice. Nothing is split and both see every purchase, so
+    against `data_analyst_goal` only the division of labour differs.
+    """
+    return _analyse_and_buy(
+        adapter,
+        model,
+        seed,
+        pc_alpha,
+        llm,
+        temperature,
+        runner,
+        arm="planner_analyst_goal",
+        prompt_builder=build_planner_with_report_prompt,
+        separate_planner=True,
+    )
+
+
 def _analyse_and_buy(
     adapter: ContractedChamberAgent,
     model: str,
@@ -352,6 +527,7 @@ def _analyse_and_buy(
     *,
     arm: str,
     prompt_builder: Callable[..., list[dict[str, str]]],
+    separate_planner: bool = False,
 ) -> pd.DataFrame:
     nodes = _node_names(adapter)
     budget = _intervention_budget(adapter)
@@ -392,14 +568,38 @@ def _analyse_and_buy(
                 return None
             return clip(file.read_text(errors="replace"), NOTES_CHARS)
 
+        base = llm or _default_llm()
+        analyst = _ReportingLLM(base, runner, cell, trace)
+        planner = _MessagingPlanner(base, trace)
+        menu = list(adapter.available_experiments())
+
+        def report(chosen: list[str], dfs: list[pd.DataFrame]) -> str | None:
+            remembered = notes(chosen, dfs)
+            if not dfs:  # nothing to analyse yet
+                return None
+            extra: dict[str, Any] = {} if temperature is None else {"temperature": temperature}
+            left = [name for name in menu if name not in chosen]
+            response = analyst(
+                model=model,
+                messages=build_report_prompt(
+                    left, budget - len(chosen), chosen, remembered, planner.message
+                ),
+                max_tokens=_SELECTION_MAX_TOKENS,
+                extra_body={"reasoning": {"effort": selection_reasoning_effort()}},
+                **extra,
+            )
+            text = clip(_response_text(response).strip("`\n "), REPORT_CHARS) or "(no report)"
+            trace(event="report", text=text)
+            return f"{text}\n\nYour last message to your partner:\n{planner.message or '(none)'}"
+
         _chosen, dfs = _llm_select_loop(
             adapter,
-            _AnalysingLLM(llm or _default_llm(), runner, cell, trace),
+            planner if separate_planner else _AnalysingLLM(base, runner, cell, trace),
             model,
             seed,
             prompt_builder=prompt_builder,
             temperature=temperature,
-            feedback_fn=notes,
+            feedback_fn=report if separate_planner else notes,
         )
     if not dfs:
         return _empty_adjacency(nodes)
