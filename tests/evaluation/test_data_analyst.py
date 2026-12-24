@@ -521,13 +521,49 @@ def test_a_fenced_answer_is_an_answer_and_not_a_program(
     assert [t["event"] for t in kept] == ["pick", "purchase", "reply", "report", "pick"]
     assert kept[3]["text"] == "red moves ir_1"
 
-    table = "REPORT: shifts\n```\nred 4.2\n```\nBuy blue."
-    asked = data_analyst._ReportingLLM(lambda **_: None, runner, tmp_path, lambda **_: None)
-    assert asked._programs(table) == []
-    assert asked._programs(f"{CODE}\nREPORT: later") == data_analyst._CODE.findall(CODE)
-    assert asked._programs(f"REPORT: later\n{CODE}") == data_analyst._CODE.findall(CODE)
-    single = data_analyst._AnalysingLLM(lambda **_: None, runner, tmp_path, lambda **_: None)
-    assert single._programs("```\nSELECT: uniform_red_mid\n```") == []
+
+REPORT, SELECT = data_analyst._REPORT, data_analyst._SELECT
+
+
+@pytest.mark.parametrize(
+    ("text", "final", "programs", "answer"),
+    [
+        ("REPORT: shifts\n```\nred 4.2\n```\nBuy blue.", REPORT, [], "Buy blue."),
+        ("```python\nx = 1\n```\nREPORT: later", REPORT, ["x = 1\n"], "later"),
+        ("REPORT: later\n```python\nx = 1\n```", REPORT, ["x = 1\n"], "later"),
+        # A comment or a string in a program is not the report.
+        ("```python\nx = 1\n# REPORT: shifts\n```", REPORT, ["x = 1\n# REPORT: shifts\n"], None),
+        ("```python\n# REPORT: shifts\nx = 1\n```", REPORT, ["# REPORT: shifts\nx = 1\n"], None),
+        ("```\nx = 1\n```\nREPORT: later", REPORT, ["x = 1\n"], "later"),
+        ("```\nSELECT: uniform_red_mid\n```", SELECT, [], "uniform_red_mid"),
+        ('```python\ns = """\nSELECT: a\n"""\n```', SELECT, ['s = """\nSELECT: a\n"""\n'], None),
+    ],
+)
+def test_programs_and_answers_are_told_apart(text, final, programs, answer) -> None:
+    got, prose = data_analyst.split_reply(text, final)
+    assert got == programs
+    found = final.findall(prose)
+    assert (answer in found[-1]) if answer else not found
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "SELECT: {0} MESSAGE: chosen over {1}, check ir_1",
+        "**SELECT:** {0}\n**MESSAGE:** chosen over {1}, check ir_1",
+        "SELECT: {0} (not {1})\nMESSAGE: chosen over {1}, check ir_1",
+        "MESSAGE: chosen over {1}, check ir_1\nSELECT: {0}",
+    ],
+)
+def test_the_planner_buys_what_it_selected_not_what_it_mentioned(reply: str) -> None:
+    pair = "uniform_red_mid", "uniform_red_strong"
+    planner = data_analyst._MessagingPlanner(
+        lambda **_: {"choices": [{"message": {"content": reply.format(*pair)}}]}, lambda **_: None
+    )
+    prompt = "Menu:\n" + "\n".join(pair) + "\nReply in this form:"
+    answer = planner(messages=[{"role": "user", "content": prompt}])
+    assert answer["choices"][0]["message"]["content"] == pair[0]
+    assert planner.message == f"chosen over {pair[1]}, check ir_1"
 
 
 def test_a_name_the_shared_parser_rejects_is_asked_again(tmp_path: Path) -> None:

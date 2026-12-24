@@ -44,7 +44,6 @@ from .llm_planner import (
     _render_menu,
     _response_text,
     build_planner_with_report_prompt,
-    parse_selection_response,
 )
 
 if TYPE_CHECKING:
@@ -79,9 +78,6 @@ TRACE_ENV = "CHAMBER_TRACE_DIR"
 # asked for.
 _CODE = re.compile(
     r"(?:```(?:python|py)?[ \t]*\n|<(?:code|python)>)(.*?)(?:```|</(?:code|python)>)", re.DOTALL
-)
-_MARKED_CODE = re.compile(
-    r"(?:```(?:python|py)[ \t]*\n|<(?:code|python)>)(.*?)(?:```|</(?:code|python)>)", re.DOTALL
 )
 _REPORT = re.compile(r"^[\s*`>#-]*REPORT\s*:[\s*`]*(.+)", re.MULTILINE | re.DOTALL)
 _MESSAGE = re.compile(r"^[\s*`>#-]*MESSAGE\s*:[\s*`]*(.+)", re.MULTILINE | re.DOTALL)
@@ -271,6 +267,42 @@ def systemd_runner(cell: Path, code: str) -> str:
     return printed or "[no output]"
 
 
+def split_reply(text: str, final: re.Pattern[str]) -> tuple[list[str], str]:
+    """The programs in a reply, and the reply without them.
+
+    `final` is read from the second part only, so a comment inside a program is
+    never taken for an answer. Two kinds of fence are not programs: one around
+    the answer itself, and a plain one after it, such as a table in a report.
+    """
+    programs: list[str] = []
+    prose, end = "", 0
+    for block in _CODE.finditer(text):
+        prose += text[end : block.start()]
+        end = block.end()
+        plain = re.match(r"```[ \t]*\n", block.group())
+        answer = re.match(r"\s*(?:SELECT|REPORT)\s*:", block.group(1))
+        if answer or (plain and final.search(prose)):
+            prose += block.group()
+        else:
+            programs.append(block.group(1))
+            prose += "\n"
+    return programs, prose + text[end:]
+
+
+def first_named(answer: str, names: list[str]) -> str:
+    """The menu name that comes first in `answer`, else `answer` as it is.
+
+    The shared parser takes the longest one, which is wrong for a pick that goes
+    on to explain itself ("a, rather than b").
+    """
+    found = [
+        (match.start(), -len(name), name)
+        for name in names
+        if (match := re.search(rf"(?<![\w-]){re.escape(name)}(?![\w-])", answer))
+    ]
+    return min(found)[2] if found else answer
+
+
 class _AnalysingLLM:
     """Turns one selection call into a code-and-output dialogue."""
 
@@ -289,10 +321,6 @@ class _AnalysingLLM:
         if recorder is not None:
             recorder()
 
-    def _programs(self, text: str) -> list[str]:
-        """The code blocks of a reply, less a final answer put in a fence."""
-        return [block for block in _CODE.findall(text) if not self.final.match(block)]
-
     def __call__(self, *, messages: list[dict[str, str]], **kwargs: Any) -> Any:
         dialogue = list(messages)
         self._trace(event="purchase", prompt=messages[-1]["content"])
@@ -302,8 +330,8 @@ class _AnalysingLLM:
         while True:
             text = _response_text(self._llm(messages=dialogue, **kwargs))
             self._trace(event="reply", text=text)
-            blocks = self._programs(text)
-            picks = self.final.findall(text)
+            blocks, prose = split_reply(text, self.final)
+            picks = self.final.findall(prose)
             if blocks and runs < MAX_CODE_RUNS:
                 runs += 1
                 # All of them: a later block often corrects or extends the
@@ -328,14 +356,10 @@ class _AnalysingLLM:
                 self._trace(event="save", program=program)
                 ask = f"Your program was run. Reply now with {self.final_name}."
             elif picks:
-                # The shared parser takes the LONGEST menu name in a reply, so
-                # a reply that weighs several is cut to its answer.
                 answer = picks[-1]
-                if (
-                    not self.picks_from_menu
-                    or reminders >= MAX_REMINDERS
-                    or parse_selection_response(_as_response(answer), names)
-                ):
+                if self.picks_from_menu:
+                    answer = first_named(answer, names)
+                if not self.picks_from_menu or reminders >= MAX_REMINDERS or answer in names:
                     break
                 # Usually one it already owns, planned in its notes. Without
                 # this, the shared loop buys a random experiment instead.
@@ -381,16 +405,6 @@ class _ReportingLLM(_AnalysingLLM):
 
     final, final_name, picks_from_menu = _REPORT, "your report, starting with REPORT:", False
 
-    def _programs(self, text: str) -> list[str]:
-        # A report may hold a table in a plain fence. After the REPORT line only
-        # a block marked as Python is a program.
-        report = _REPORT.search(text)
-        if report is None:
-            return super()._programs(text)
-        # The match may start on the closing fence of the block above it.
-        start = text.index("REPORT", report.start())
-        return super()._programs(text[:start]) + _MARKED_CODE.findall(text[start:])
-
 
 class _MessagingPlanner:
     """The planner's calls: a pick for the shared loop, a message for the analyst.
@@ -416,8 +430,10 @@ class _MessagingPlanner:
         for asked in range(MAX_REMINDERS + 1):
             text = _response_text(self._llm(messages=dialogue, **kwargs))
             self._trace(event="planner_reply", text=text)
-            answer = (_SELECT.findall(text) or [""])[-1]
-            if asked == MAX_REMINDERS or parse_selection_response(_as_response(answer), names):
+            # The two lines may come as one.
+            lines = re.sub(r"(?<=\S)[ \t]+(?=[*`]*MESSAGE\s*:)", "\n", text)
+            answer = first_named((_SELECT.findall(lines) or [""])[-1], names)
+            if asked == MAX_REMINDERS or answer in names:
                 break
             self._trace(event="planner_reminder", invalid_pick=answer)
             dialogue = [
@@ -430,7 +446,7 @@ class _MessagingPlanner:
                     "menu, and the MESSAGE line.",
                 },
             ]
-        said = _MESSAGE.search(_SELECT.sub("", text))
+        said = _MESSAGE.search(_SELECT.sub("", lines))
         self.message = clip(said.group(1).strip("`\n "), MESSAGE_CHARS) if said else ""
         self._trace(event="pick", prompt=prompt, text=answer, message=self.message)
         return _as_response(answer)

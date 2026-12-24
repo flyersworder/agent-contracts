@@ -1,7 +1,7 @@
-# DRAFT, not registered: with the goal stated, does a second agent help?
+# Pre-registration: with the goal stated, does a second agent help?
 
-Drafted 2026-12-24. The arms exist and are being piloted; no registered cell has
-run and no pilot score has been read.
+Registered 2026-12-24, before launch. The arms have been piloted; no registered
+cell has run and no pilot score has been read.
 
 ## Question
 
@@ -109,6 +109,11 @@ name was not asked again (never happened). Both are fixed, for every arm that
 runs code. Coverage intervals are clustered by design here; recomputed that way,
 the coverage results of the scoring-goal sweep keep their sign and stay clear
 of 0.
+
+A second review, after the pilots, fixed two more ways to misread a reply: a
+comment line starting `REPORT:` inside a program ended the analysis, and a pick
+and message on one line could buy an experiment the message only mentioned.
+Neither occurs in the 16,203 replies recorded so far.
 
 ## Known limits
 
