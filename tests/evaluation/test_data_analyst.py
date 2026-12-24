@@ -11,7 +11,7 @@ import pandas as pd
 import pytest
 
 from agent_contracts.integrations.causalchamber import create_contracted_chamber_agent
-from evaluation.chamber_pipeline import data_analyst
+from evaluation.chamber_pipeline import data_analyst, data_analyst_audit
 from evaluation.chamber_pipeline.agents import llm_pc_goal_agent
 from evaluation.chamber_pipeline.data_analyst import (
     ANALYST_MARKER,
@@ -364,3 +364,24 @@ def test_the_goal_loop_sees_the_goal_and_spends_the_same_budget() -> None:
     spent = [e for e in adapter.events if e["type"] == "tool_use"]
     assert len(spent) == len(llm.calls) == 3
     assert all(SCORING_GOAL in c["messages"][0]["content"] for c in llm.calls)
+
+
+@pytest.mark.parametrize("fence", ["```python\n{}\n```", "<python>{}</python>", "<code>{}</code>"])
+def test_the_audit_flags_a_program_however_it_is_wrapped(
+    fence: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    bad = "import subprocess"
+
+    def reply(_i: int, messages: list[dict[str, str]]) -> str:
+        return fence.format(bad) if len(messages) == 2 else f"SELECT: {menu_of(messages)[0]}"
+
+    _, _, _, spent, trace = run("lt", 2, reply, FakeRunner(), tmp_path, monkeypatch)
+    assert [t["program"].strip() for t in trace if t["event"] == "run"] == [bad, bad]
+    records = tmp_path / "records.json"
+    records.write_text(
+        json.dumps({"seed": 7, "agent_name": "data_analyst", "chosen_experiments": ",".join(spent)})
+    )
+    data_analyst_audit.main(str(tmp_path), str(records))
+    printed = capsys.readouterr().out
+    assert "system: import subprocess" in printed.replace("<python>", "").replace("<code>", "")
+    assert "'runs': 2" in printed

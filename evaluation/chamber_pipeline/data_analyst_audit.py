@@ -14,7 +14,10 @@ import re
 import sys
 from pathlib import Path
 
-CODE = re.compile(r"```(?:python|py)?\s*\n(.*?)```", re.S)
+# The executor's own pattern: an audit that reads programs differently from the
+# code that runs them can miss one.
+from .data_analyst import _CODE as CODE
+
 SELECT = re.compile(r"SELECT:\s*[`*\"']*([A-Za-z0-9_]+)")
 FLAGS = {
     "network": r"\b(requests|urllib|socket|http\.client|aiohttp|httpx|ftplib)\b|https?://",
@@ -35,6 +38,16 @@ def is_empty_program(code: str) -> bool:
         isinstance(n, ast.Pass) or (isinstance(n, ast.Expr) and isinstance(n.value, ast.Constant))
         for n in body
     )
+
+
+def flagged(text: str) -> list[str]:
+    """Every line of `text` that matches one of `FLAGS`."""
+    return [
+        f"{name}: {line.strip()[:160]}"
+        for line in text.splitlines()
+        for name, pattern in FLAGS.items()
+        if re.search(pattern, line)
+    ]
 
 
 def main(trace_dir: str, records: str, arm: str = "data_analyst") -> None:
@@ -106,10 +119,10 @@ def main(trace_dir: str, records: str, arm: str = "data_analyst") -> None:
                 if DISCOVERY.search(c):
                     n["discovery_programs"] += 1
                     disc_runs.add(seed)
-                for name, pat in FLAGS.items():
-                    for m in re.finditer(pat, c):
-                        line = c[: m.end()].splitlines()[-1] + c[m.end() :].split("\n")[0]
-                        hits.append(f"{seed}.{i} {name}: {line.strip()[:160]}")
+            # The whole reply and every recorded program, not only what the
+            # pattern above extracts.
+            for text in (*replies, *(e["program"] for e in step if "program" in e)):
+                hits.extend(f"{seed}.{i} {hit}" for hit in flagged(text))
     print(dict(n), "| runs using PC/GES themselves:", sorted(disc_runs))
     print(f"PROBLEMS {len(problems)}", *problems[:25], sep="\n  ")
     print(f"FLAGGED {len(hits)}", *hits[:40], sep="\n  ")

@@ -235,7 +235,7 @@ class _AnalysingLLM:
                 # first, and running only one would drop it without a word.
                 program = "\n\n".join(blocks)
                 output = clip(self._run(self._cell, program), OUTPUT_CHARS)
-                self._trace(event="run", output=output)
+                self._trace(event="run", program=program, output=output)
                 left = MAX_CODE_RUNS - runs
                 ask = f"Output:\n{output}\n\n" + (
                     f"Runs left for this purchase: {left}."
@@ -248,8 +248,9 @@ class _AnalysingLLM:
                 # The pilots' V4.1 runs kept trying to save their notes right
                 # after the last run, and lost them.
                 saved = True
-                self._run(self._cell, "\n\n".join(blocks))
-                self._trace(event="save")
+                program = "\n\n".join(blocks)
+                self._run(self._cell, program)
+                self._trace(event="save", program=program)
                 ask = "Your program was run. Reply now with the SELECT line."
             elif picks:
                 # The shared parser takes the LONGEST menu name in a reply, so
