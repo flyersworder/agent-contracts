@@ -36,7 +36,7 @@ from .agents import (
     _node_names,
 )
 from .inference import pool_experiment_data, run_pc
-from .llm_planner import _render_menu, _response_text
+from .llm_planner import SCORING_GOAL, _render_menu, _response_text
 
 if TYPE_CHECKING:
     import pandas as pd
@@ -121,6 +121,18 @@ def build_analyst_prompt(
         f"Menu:\n{_render_menu(menu)}"
     )
     return [{"role": "system", "content": system}, {"role": "user", "content": user}]
+
+
+def build_goal_analyst_prompt(
+    menu: list[str],
+    purchases_left: int,
+    already_chosen: list[str] | None = None,
+    feedback: str | None = None,
+) -> list[dict[str, str]]:
+    """`build_analyst_prompt` plus `SCORING_GOAL`, placed as in the loop's."""
+    system, user = build_analyst_prompt(menu, purchases_left, already_chosen, feedback)
+    task, rest = system["content"].split("\n\n", 1)
+    return [{**system, "content": f"{task}\n\n{SCORING_GOAL}\n\n{rest}"}, user]
 
 
 def clip(text: str, limit: int) -> str:
@@ -291,6 +303,55 @@ def data_analyst_agent(
     runner: CodeRunner = systemd_runner,
 ) -> pd.DataFrame:
     """The loop with full access to its data. See the module docstring."""
+    return _analyse_and_buy(
+        adapter,
+        model,
+        seed,
+        pc_alpha,
+        llm,
+        temperature,
+        runner,
+        arm="data_analyst",
+        prompt_builder=build_analyst_prompt,
+    )
+
+
+def data_analyst_goal_agent(
+    adapter: ContractedChamberAgent,
+    model: str = "openrouter/deepseek/deepseek-v4-flash",
+    seed: int = 0,
+    pc_alpha: float = 0.05,
+    *,
+    llm: LLMCallable | None = None,
+    temperature: float | None = _DEFAULT_TEMPERATURE,
+    runner: CodeRunner = systemd_runner,
+) -> pd.DataFrame:
+    """`data_analyst`, told how its purchases will be scored (`SCORING_GOAL`)."""
+    return _analyse_and_buy(
+        adapter,
+        model,
+        seed,
+        pc_alpha,
+        llm,
+        temperature,
+        runner,
+        arm="data_analyst_goal",
+        prompt_builder=build_goal_analyst_prompt,
+    )
+
+
+def _analyse_and_buy(
+    adapter: ContractedChamberAgent,
+    model: str,
+    seed: int,
+    pc_alpha: float,
+    llm: LLMCallable | None,
+    temperature: float | None,
+    runner: CodeRunner,
+    *,
+    arm: str,
+    prompt_builder: Callable[..., list[dict[str, str]]],
+) -> pd.DataFrame:
     nodes = _node_names(adapter)
     budget = _intervention_budget(adapter)
     if budget <= 0 or not adapter.available_experiments():
@@ -299,7 +360,7 @@ def data_analyst_agent(
     trace_dir = Path(os.environ.get(TRACE_ENV, "runs/traces"))
     trace_dir.mkdir(parents=True, exist_ok=True)
     tag = model.rsplit("/", 1)[-1]
-    trace_file = trace_dir / f"data_analyst-{tag}-{adapter.chamber}-k{budget}-s{seed}.jsonl"
+    trace_file = trace_dir / f"{arm}-{tag}-{adapter.chamber}-k{budget}-s{seed}.jsonl"
     trace_file.unlink(missing_ok=True)  # a retried cell starts its trace again
 
     def trace(**record: Any) -> None:
@@ -335,7 +396,7 @@ def data_analyst_agent(
             _AnalysingLLM(llm or _default_llm(), runner, cell, trace),
             model,
             seed,
-            prompt_builder=build_analyst_prompt,
+            prompt_builder=prompt_builder,
             temperature=temperature,
             feedback_fn=notes,
         )

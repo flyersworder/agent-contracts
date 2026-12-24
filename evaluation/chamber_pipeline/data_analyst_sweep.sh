@@ -4,6 +4,7 @@
 # before the total cost can pass the limit. Run from the checkout on the VPS.
 #
 #   data_analyst_sweep.sh launch
+#   data_analyst_sweep.sh launch-goal   (specs/2026-12-23-scoring-goal-prereg.md)
 #   data_analyst_sweep.sh watch LIMIT IN_FLIGHT RECORDS_PREFIX SESSION...
 set -euo pipefail
 
@@ -44,14 +45,15 @@ PYTHON
   done
 }
 
-sweep() { # model variants
-  export PYTHONPATH=src:. CHAMBER_TRACE_DIR=runs/traces-data-analyst
+sweep() { # model variants [name seeds seed-start workers budget]
+  local name=${3:-data-analyst}
+  export PYTHONPATH=src:. CHAMBER_TRACE_DIR=runs/traces-$name
   export CHAMBER_SANDBOX_PACKAGES=$PWD/sandbox-pkgs
   exec "$PY" -m evaluation.chamber_pipeline.run_experiment \
-    --chambers lt --budgets 0.5 --variants "$2" \
+    --chambers lt --budgets "${7:-0.5}" --variants "$2" \
     --model "openrouter/deepseek/$1" --selection-effort low --coordination-effort low \
-    --max-workers 3 --cell-timeout-seconds 14400 --seeds 30 --seed-start 300 \
-    --out "runs/data-analyst-lt-$1.parquet"
+    --max-workers "${6:-3}" --cell-timeout-seconds 14400 --seeds "${4:-30}" --seed-start "${5:-300}" \
+    --out "runs/$name-lt-$1.parquet"
 }
 
 case ${1:-} in
@@ -64,5 +66,11 @@ case ${1:-} in
     tmux new -d -s analyst-watch "bash $0 watch 25 6 runs/data-analyst-lt- analyst-v4 analyst-v41 > runs/data-analyst-watch.log 2>&1"
     tmux ls
     ;;
-  *) echo "usage: $0 launch | watch LIMIT IN_FLIGHT PREFIX SESSION..." >&2; exit 2 ;;
+  launch-goal)
+    v41=deepseek-v4.1-flash-1214 arms=llm_pc,llm_pc_goal,data_analyst,data_analyst_goal
+    tmux new -d -s goal-v41 "bash $0 sweep $v41 $arms scoring-goal 30 330 6 > runs/scoring-goal-lt-$v41.log 2>&1"
+    tmux new -d -s goal-watch "bash $0 watch 15 6 runs/scoring-goal-lt- goal-v41 > runs/scoring-goal-watch.log 2>&1"
+    tmux ls
+    ;;
+  *) echo "usage: $0 launch | launch-goal | watch LIMIT IN_FLIGHT PREFIX SESSION..." >&2; exit 2 ;;
 esac

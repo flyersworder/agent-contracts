@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 from typing import TYPE_CHECKING
 
@@ -11,17 +12,22 @@ import pytest
 
 from agent_contracts.integrations.causalchamber import create_contracted_chamber_agent
 from evaluation.chamber_pipeline import data_analyst
+from evaluation.chamber_pipeline.agents import llm_pc_goal_agent
 from evaluation.chamber_pipeline.data_analyst import (
     ANALYST_MARKER,
     MAX_CODE_RUNS,
     MAX_REMINDERS,
     build_analyst_prompt,
+    build_goal_analyst_prompt,
     clip,
     data_analyst_agent,
+    data_analyst_goal_agent,
     systemd_runner,
 )
 from evaluation.chamber_pipeline.llm_planner import (
     CALL_KIND_MARKERS,
+    SCORING_GOAL,
+    build_goal_select_prompt,
     build_select_prompt,
     call_kind,
 )
@@ -315,3 +321,46 @@ def test_a_broken_sandbox_stops_the_cell(tmp_path: Path, monkeypatch: pytest.Mon
     adapter = create_contracted_chamber_agent(chamber="lt", intervention_budget=1)
     with pytest.raises(RuntimeError, match="not usable"):
         data_analyst_agent(adapter, llm=FakeLLM(lambda *_: CODE), runner=lambda *_: "Traceback")
+
+
+def test_the_goal_arms_differ_from_theirs_only_by_the_same_paragraph() -> None:
+    menu = ["uniform_a", "uniform_b"]
+    pairs = [
+        (build_select_prompt(menu, 3, ["x"]), build_goal_select_prompt(menu, 3, ["x"])),
+        (build_analyst_prompt(menu, 3, ["x"], "n"), build_goal_analyst_prompt(menu, 3, ["x"], "n")),
+    ]
+    for plain, goal in pairs:
+        assert goal[1] == plain[1]
+        assert goal[0]["content"].replace(f"\n\n{SCORING_GOAL}", "") == plain[0]["content"]
+        assert goal[0]["content"].split("\n\n")[1] == SCORING_GOAL
+
+
+def test_the_goal_names_no_estimator_and_no_strategy() -> None:
+    assert not re.search(
+        r"\b(PC|GES|score-based|independence|cover|coverage|variety|strong|weak)\b", SCORING_GOAL
+    )
+
+
+def test_the_goal_arm_sees_the_goal_and_keeps_its_own_trace(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(data_analyst.TRACE_ENV, str(tmp_path))
+    for agent in (data_analyst_agent, data_analyst_goal_agent):
+        adapter = create_contracted_chamber_agent(chamber="lt", intervention_budget=2)
+        llm = FakeLLM(responder=analyse_then_pick)
+        agent(adapter, "x/test-model", llm=llm, runner=FakeRunner(), seed=7)
+        told = [SCORING_GOAL in c["messages"][0]["content"] for c in llm.calls]
+        assert told and all(t is (agent is data_analyst_goal_agent) for t in told)
+    assert {p.name for p in tmp_path.iterdir()} == {
+        "data_analyst-test-model-lt-k2-s7.jsonl",
+        "data_analyst_goal-test-model-lt-k2-s7.jsonl",
+    }
+
+
+def test_the_goal_loop_sees_the_goal_and_spends_the_same_budget() -> None:
+    adapter = create_contracted_chamber_agent(chamber="lt", intervention_budget=3)
+    llm = FakeLLM(responder=lambda _i, messages: menu_of(messages)[0])
+    llm_pc_goal_agent(adapter, "x/test-model", llm=llm, seed=7)
+    spent = [e for e in adapter.events if e["type"] == "tool_use"]
+    assert len(spent) == len(llm.calls) == 3
+    assert all(SCORING_GOAL in c["messages"][0]["content"] for c in llm.calls)

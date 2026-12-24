@@ -66,6 +66,7 @@ from .agents import (
     greedy_ig_lite_agent,
     llm_only_agent,
     llm_pc_agent,
+    llm_pc_goal_agent,
     one_shot_agent,
     planner_reasoner_agents,
     random_agent,
@@ -76,7 +77,7 @@ from .agents import (
     wt_coverage_max_agent,
     wt_coverage_min_agent,
 )
-from .data_analyst import data_analyst_agent
+from .data_analyst import data_analyst_agent, data_analyst_goal_agent
 from .inference import pc_call_defaults, runtime_fingerprint
 from .results import RunRecord, now_iso
 from .scoring import f1_edges, shd
@@ -331,6 +332,21 @@ AGENT_REGISTRY: tuple[AgentSpec, ...] = (
     AgentSpec(
         name="data_analyst",
         run=data_analyst_agent,
+        chambers=("lt", "wt"),
+        accepts_llm=True,
+        kind="llm_single",
+    ),
+    # The analyst and the loop, each told how its purchases will be scored.
+    AgentSpec(
+        name="data_analyst_goal",
+        run=data_analyst_goal_agent,
+        chambers=("lt", "wt"),
+        accepts_llm=True,
+        kind="llm_single",
+    ),
+    AgentSpec(
+        name="llm_pc_goal",
+        run=llm_pc_goal_agent,
         chambers=("lt", "wt"),
         accepts_llm=True,
         kind="llm_single",

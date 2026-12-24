@@ -47,6 +47,7 @@ from .inference import pool_experiment_data, run_pc
 from .llm_planner import (
     build_adjacency_prompt,
     build_feedback_select_prompt,
+    build_goal_select_prompt,
     build_planner_select_prompt,
     build_reasoner_select_prompt,
     build_select_prompt,
@@ -1020,6 +1021,32 @@ def llm_pc_agent(
 
     pooled = pool_experiment_data(dfs, nodes)
     return run_pc(pooled, nodes, alpha=pc_alpha, seed=seed)
+
+
+def llm_pc_goal_agent(
+    adapter: ContractedChamberAgent,
+    model: str = "openrouter/deepseek/deepseek-v4-flash",
+    seed: int = 0,
+    pc_alpha: float = 0.05,
+    *,
+    llm: LLMCallable | None = None,
+    temperature: float | None = _DEFAULT_TEMPERATURE,
+) -> pd.DataFrame:
+    """`llm_pc`, told how its purchases will be scored (`SCORING_GOAL`)."""
+    nodes = _node_names(adapter)
+    if _intervention_budget(adapter) <= 0 or not adapter.available_experiments():
+        return _empty_adjacency(nodes)
+    _chosen, dfs = _llm_select_loop(
+        adapter,
+        llm or _default_llm(),
+        model,
+        seed,
+        prompt_builder=build_goal_select_prompt,
+        temperature=temperature,
+    )
+    if not dfs:
+        return _empty_adjacency(nodes)
+    return run_pc(pool_experiment_data(dfs, nodes), nodes, alpha=pc_alpha, seed=seed)
 
 
 def _experiment_target(name: str, nodes: list[str]) -> str | None:
@@ -2536,6 +2563,7 @@ __all__ = [
     "greedy_ig_lite_agent",
     "llm_only_agent",
     "llm_pc_agent",
+    "llm_pc_goal_agent",
     "one_shot_agent",
     "planner_reasoner_agents",
     "random_agent",

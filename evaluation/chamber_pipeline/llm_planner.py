@@ -194,6 +194,30 @@ def build_select_prompt(
     ]
 
 
+# How a list of purchases is scored, for the two `*_goal` arms. It names neither
+# the estimator nor a strategy: "vary many variables" would hand over the
+# coverage rule. Every other arm is told only to pick experiments.
+SCORING_GOAL = (
+    "How your purchases are scored: once the budget is spent, the tables of "
+    "all bought experiments are pooled, a fixed number of rows is drawn from "
+    "the pool, and a standard causal-discovery algorithm estimates a directed "
+    "graph over all measured variables from those rows. The settings that the "
+    "experiments perturb are variables of that graph too. The score is the F1 "
+    "of the estimated edges against the true causal graph, every edge counting "
+    "equally. Nothing else you conclude is scored."
+)
+
+
+def build_goal_select_prompt(
+    menu: list[str],
+    remaining_budget: int,
+    already_chosen: list[str] | None = None,
+) -> list[dict[str, str]]:
+    """`build_select_prompt` plus `SCORING_GOAL`; nothing else differs."""
+    system, user = build_select_prompt(menu, remaining_budget, already_chosen)
+    return [{**system, "content": f"{system['content']}\n\n{SCORING_GOAL}"}, user]
+
+
 FEEDBACK_HEADER = "Current estimate from the data bought so far"
 
 
