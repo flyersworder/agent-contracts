@@ -102,6 +102,67 @@ collinearity threshold 0.999. MDE = 2.8 * sd * sqrt(2/n) throughout.
 
 ---
 
+## WITH THE GOAL STATED, A SECOND AGENT SHOWS NO GAIN: A TWO-WAY PLANNER + ANALYST TEAM DOES NOT BEAT THE SINGLE AGENTS, AND THE PAPER'S TEAM LOSES TO THE LOOP ON V4.1; THE LIFT COMES FROM THE GOAL, NOT FROM A LONGER PROMPT (2026-12-24/25, V4.1 and V4 Flash, LT k=30, `runs/goal-topology-sweep/`, $14.82)
+
+Pre-registered in `docs/superpowers/specs/2026-12-24-goal-topology-prereg.md`
+(committed before launch). 330 runs, 30 per arm, fresh seeds, none failed. GES on
+local/Accelerate, PC + exo and plain PC on VPS/OpenBLAS; 9 seeds, clustered by
+design, 95% Welch intervals, directed F1, 1500 rows primary. Script:
+`goal_topology_analysis.py`. The traces of both arms that run code were audited
+before any score was read: every purchase matched a reply except one recorded
+fallback, and no access to the network or the chamber package was found.
+R = beyond the MDE.
+
+| F1, V4.1, 1500 rows | loop | neutral paragraph | told loop | told analyst | team | told team | planner + analyst | rule |
+|---|---|---|---|---|---|---|---|---|
+| GES | 0.606 | 0.595 | 0.666 | 0.613 | 0.577 | 0.596 | 0.583 | 0.649 |
+| PC + exo | 0.530 | 0.541 | 0.570 | 0.589 | 0.518 | 0.548 | 0.577 | 0.562 |
+| variables covered, per run | 26.5 | 26.4 | 28.6 | 22.0 | 22.3 | 23.9 | 21.2 | 29 |
+| distinct sets | 30 | 30 | 14 | 29 | 30 | 30 | 30 | |
+
+| Contrast | GES 1500 | PC + exo 1500 | GES 300 | PC + exo 300 |
+|---|---|---|---|---|
+| **primary: planner + analyst − told loop** | −0.083 [−0.127, −0.039] | +0.007 [−0.013, +0.026] | −0.046 R | +0.004 |
+| **primary: planner + analyst − told analyst** | −0.030 [−0.080, +0.019] | −0.013 [−0.034, +0.008] | −0.019 | −0.020 |
+| second: told team − told loop, V4.1 | −0.070 [−0.103, −0.037] R | −0.023 [−0.034, −0.011] R | −0.023 | −0.036 R |
+| second: told team − told loop, V4 | −0.018 [−0.066, +0.029] | −0.024 [−0.036, −0.011] | −0.020 | −0.029 |
+| told loop − neutral paragraph | +0.071 [+0.042, +0.099] R | +0.029 [+0.017, +0.042] R | +0.027 | +0.026 R |
+| neutral paragraph − loop | −0.011 [−0.040, +0.019] | +0.010 [−0.004, +0.025] | +0.000 | −0.001 |
+| goal effect on the V4.1 loop | +0.060 R | +0.040 R | +0.028 | +0.024 R |
+| goal effect on the V4.1 team | +0.019 [−0.016, +0.054] | +0.030 R | +0.036 R | +0.025 R |
+| team − loop, untold, V4 | −0.040 R | −0.023 R | −0.023 R | −0.035 R |
+| team − loop, untold, V4.1 | −0.028 [−0.058, +0.001] | −0.012 [−0.027, +0.002] | −0.031 R | −0.036 R |
+| told loop − rule, V4.1 | +0.017 [−0.005, +0.038] | +0.008 [−0.000, +0.016] | −0.001 | +0.002 |
+| told analyst − rule, V4.1 | −0.036 [−0.068, −0.004] | +0.027 R | −0.028 R | +0.026 R |
+
+Registered readings: the primary is **no gain shown**; the told team **loses** on
+V4.1 and shows **no gain** on V4; **the goal matters**. P1 and P3 to P6 held. P2
+failed: the planner + analyst team covers no more variables than the told analyst
+(−0.6 [−1.9, +0.8]).
+
+**Two arms against the rule, measured twice.** The told loop's lead did not clear
+zero again (+0.019 and +0.019 on 23 December, +0.017 and +0.008 here), so it is
+level with the rule, not above it. The told analyst leads under PC + exo both
+times (+0.029, +0.027) and never under GES.
+
+**Cost.** The planner + analyst team cost $0.21 per run against $0.08 for the told
+analyst and ran 183 programs against 64. More analysis did not buy a gain.
+
+**Checks.** StepFun served part of 23 of the 30 planner + analyst runs. Without
+StepFun runs its deficits under GES are larger, on 7 runs. Leaving out runs with a
+fallback changes no reading.
+
+**Exploratory.** Within the planner + analyst arm, GES F1 rises with the number of
+variables covered (r = 0.65). In both sweeps the V4.1 arms that see data cover
+fewer variables than the loop with the same goal wording.
+
+**Limits.** One chamber, one budget, two models of one family, one goal wording,
+low effort. On V4 the told loop bought 4 distinct sets in 30 runs, so contrasts
+with it are weak. The planner + analyst design was chosen after the sweep of
+23 December. Both of its agents run the same model.
+
+---
+
 ## TELLING THE AGENT HOW ITS PURCHASES ARE SCORED LIFTS THE LOOP AND THE DATA ANALYST UNDER BOTH ESTIMATORS; ACCESS TO THE DATA ALONE SHOWS NO GAIN (2026-12-23/24, V4.1 Flash, LT k=30, `runs/data-analyst-sweep/`, `runs/scoring-goal-sweep/`, $12.96)
 
 Two pre-registered sweeps: `docs/superpowers/specs/2026-12-22-data-analyst-prereg.md`
@@ -158,8 +219,8 @@ Registered readings: the primary **depends on the estimator**; the goal effect
 so under PC + exo only. All five predictions held.
 
 **Read the told loop's lead over the rule with care.** The GES interval clears
-zero by 0.0005 and is below its MDE, and at 300 rows both estimators tie. One
-model, one chamber, one budget. None of the feedback and analyst arms run or
+zero by 0.0005 and is below its MDE, and at 300 rows both estimators tie. It did
+not clear zero in the sweep of 24 December (section above). One model, one chamber, one budget. None of the feedback and analyst arms run or
 re-scored since 21 December leads the rule under both estimators on this chamber.
 
 **What the paragraph changed (descriptive).** The told loop covers nearly every
@@ -170,7 +231,7 @@ one of them bought 20 times. Its n in every contrast above is therefore 11.
 **Consequence for older results.** Every LLM arm before this was told only to
 pick experiments. That no arm is above the rule at LT k=30 and 45 or on the
 wind tunnel (all-`low` sweep, 29 September) was measured under that wording.
-Whether the topology contrasts survive a stated goal is untested. `team`'s
+The topology contrasts with a stated goal are in the section above. `team`'s
 negotiation prompt already asks for a plan "that covers as much as possible",
 which the loop was never told.
 
