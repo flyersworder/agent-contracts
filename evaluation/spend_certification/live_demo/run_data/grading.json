@@ -1,0 +1,63 @@
+{
+ "stock": {
+  "submitted": 20,
+  "resolved": [
+   "django__django-11163",
+   "django__django-11477",
+   "django__django-13821",
+   "django__django-15851",
+   "django__django-16082",
+   "django__django-16801",
+   "django__django-17029",
+   "matplotlib__matplotlib-20859",
+   "matplotlib__matplotlib-22865",
+   "scikit-learn__scikit-learn-10844",
+   "scikit-learn__scikit-learn-13439",
+   "sphinx-doc__sphinx-9711",
+   "sympy__sympy-13372",
+   "sympy__sympy-16766",
+   "sympy__sympy-24066"
+  ],
+  "resolved_within_limit": [
+   "django__django-11163",
+   "django__django-15851",
+   "django__django-16801",
+   "django__django-17029",
+   "matplotlib__matplotlib-20859",
+   "scikit-learn__scikit-learn-10844",
+   "scikit-learn__scikit-learn-13439",
+   "sphinx-doc__sphinx-9711",
+   "sympy__sympy-13372",
+   "sympy__sympy-16766",
+   "sympy__sympy-24066"
+  ],
+  "resolved_over_limit": [
+   "django__django-11477",
+   "django__django-13821",
+   "django__django-16082",
+   "matplotlib__matplotlib-22865"
+  ]
+ },
+ "bounded": {
+  "submitted": 9,
+  "resolved": [
+   "astropy__astropy-8707",
+   "django__django-13807",
+   "django__django-14787",
+   "django__django-15851",
+   "scikit-learn__scikit-learn-10844",
+   "scikit-learn__scikit-learn-13439",
+   "sympy__sympy-16766"
+  ],
+  "resolved_within_limit": [
+   "astropy__astropy-8707",
+   "django__django-13807",
+   "django__django-14787",
+   "django__django-15851",
+   "scikit-learn__scikit-learn-10844",
+   "scikit-learn__scikit-learn-13439",
+   "sympy__sympy-16766"
+  ],
+  "resolved_over_limit": []
+ }
+}
