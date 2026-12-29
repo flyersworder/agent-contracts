@@ -12,6 +12,7 @@ that return (path, key) pairs, so no test frame holds a secret on purpose.
 
 from __future__ import annotations
 
+import itertools
 import json
 import os
 import re
@@ -42,6 +43,9 @@ def timeouts(commit: str = COMMIT, **tasks: float) -> dict[str, Any]:
         "commit": commit,
         "tasks": {n: {"agent_timeout_sec": v, "difficulty": "medium"} for n, v in tasks.items()},
     }
+
+
+_MINUTES = itertools.count()
 
 
 def _stamp(seconds: float) -> str:
@@ -86,7 +90,12 @@ def write_trial(
     if agent_span is not None:
         result["agent_execution"] = agent_span
     elif agent_sec is not None:
-        result["agent_execution"] = {"started_at": _stamp(0), "finished_at": _stamp(agent_sec)}
+        # Real trials never share an agent phase, so each starts a minute later.
+        begin = 60.0 * next(_MINUTES)
+        result["agent_execution"] = {
+            "started_at": _stamp(begin),
+            "finished_at": _stamp(begin + agent_sec),
+        }
     if exception:
         result["exception_info"] = {"exception_type": exception, "exception_message": SECRET}
     if reward is not None:
@@ -305,6 +314,11 @@ def test_agreeing_sibling_config_no_issue(tmp_path: Path) -> None:
         {"started_at": "2026-01-01T00:00:00", "finished_at": "2026-01-01T00:10:00Z"},
         {"started_at": "2026-01-01T00:00:00Z", "finished_at": "2026-01-01T00:10:00"},
         {"started_at": "2026-01-01T00:10:00", "finished_at": "2026-01-01T00:00:00"},
+        {"started_at": "2026-01-01", "finished_at": "2026-01-02"},
+        # Clocks change: Europe 25 October and 29 March 2026, United States 8 March.
+        {"started_at": "2026-10-25T02:50:00", "finished_at": "2026-10-25T03:10:00"},
+        {"started_at": "2026-03-29T01:55:00", "finished_at": "2026-03-29T03:05:00"},
+        {"started_at": "2026-03-08T01:55:00", "finished_at": "2026-03-08T03:05:00"},
         {"started_at": "2026-01-01T00:10:00Z", "finished_at": "2026-01-01T00:00:00Z"},
     ],
 )
@@ -326,6 +340,35 @@ def test_two_timestamps_without_timezone_give_a_duration(tmp_path: Path) -> None
     marks = {r.run_id.rsplit("/", 1)[1]: r.provenance.get("timestamps") for r in data.records}
     assert sorted(marks.values(), key=str) == [None, harbor.NO_TIMEZONE]
     assert marks["zoned"] is None
+
+
+def test_clock_change_does_not_affect_times_with_a_timezone(tmp_path: Path) -> None:
+    span = {"started_at": "2026-10-25T00:50:00Z", "finished_at": "2026-10-25T02:10:00Z"}
+    write_trial(tmp_path, agent_span=span)
+    data = load(tmp_path)
+    assert data.issues == () and data.records[0].consumption.elapsed_s == 4800.0
+
+
+def test_shared_agent_times_are_unverifiable(tmp_path: Path) -> None:
+    span = {"started_at": "2026-01-01T00:00:00Z", "finished_at": "2026-01-01T00:10:00Z"}
+    for arm, trial in (("sub-a", "t1"), ("sub-a", "t2"), ("sub-b", "t1")):
+        write_trial(tmp_path, arm=arm, trial=trial, agent_span=span)
+    data = load(tmp_path)
+    got = {r.run_id: r.consumption.elapsed_s for r in data.records}
+    assert sorted(v is None for v in got.values()) == [False, True, True]
+    assert all(v is None for k, v in got.items() if k.startswith("sub-a"))
+    assert len(data.issues) == 2 and all("shared" in i.message for i in data.issues)
+
+
+def test_agent_times_outside_the_trial_are_unverifiable(tmp_path: Path) -> None:
+    span = {"started_at": "2026-01-01T00:00:00Z", "finished_at": "2026-01-01T00:10:00Z"}
+    for trial, last in (("in", "2026-01-01T00:11:00Z"), ("out", "2026-01-01T00:09:00Z")):
+        extra = {"started_at": "2025-12-31T23:59:00Z", "finished_at": last}
+        write_trial(tmp_path, arm=f"sub-{trial}", trial=trial, agent_span=span, extra=extra)
+    data = load(tmp_path)
+    got = {r.arm: r.consumption.elapsed_s for r in data.records}
+    assert got == {"sub-in": 600.0, "sub-out": None}
+    assert [i.message for i in data.issues] == ["agent_execution lies outside its own trial"]
 
 
 def test_job_level_and_missing_timing(tmp_path: Path) -> None:

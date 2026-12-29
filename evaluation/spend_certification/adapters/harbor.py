@@ -41,10 +41,12 @@ from __future__ import annotations
 
 import json
 import math
-from collections import defaultdict
-from datetime import UTC, datetime
+import re
+from collections import Counter, defaultdict
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+from zoneinfo import ZoneInfo
 
 from agent_contracts.certification import (
     Bound,
@@ -68,7 +70,7 @@ from evaluation.spend_certification.adapters._fields import FieldCheck
 if TYPE_CHECKING:
     from collections.abc import Collection, Mapping
 
-HARBOR_ADAPTER = ("harbor", "2")  # 2: a span without timezones has a duration
+HARBOR_ADAPTER = ("harbor", "2")  # 2: times without a timezone accepted, copied ones not
 TIME_TOLERANCE_S = 60.0
 HARBOR_SOURCE = (
     "harbor-framework/harbor",
@@ -234,8 +236,12 @@ def _timeouts_by_key(timeouts: Mapping[str, Any]) -> tuple[str, dict[str, float]
     return commit, out
 
 
+_TIME_OF_DAY = re.compile(r"\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}")
+
+
 def _parse_ts(value: Any) -> datetime | None:
-    if not isinstance(value, str):
+    # A bare date would parse as midnight and give a made-up duration.
+    if not isinstance(value, str) or not _TIME_OF_DAY.match(value):
         return None
     try:
         return datetime.fromisoformat(value.replace("Z", "+00:00"))
@@ -247,11 +253,46 @@ def _zoned(ts: datetime) -> bool:
     return ts.tzinfo is not None
 
 
+# One zone per clock-change rule: the United States changes at 02:00 local time,
+# Europe at 01:00 UTC, which falls at a different local time in each of its zones.
+_CLOCK_CHANGE_ZONES = tuple(
+    ZoneInfo(z) for z in ("America/New_York", "Europe/London", "Europe/Berlin", "Europe/Athens")
+)
+_CLOCK_MARGIN = timedelta(hours=2)
+
+
+def _near_clock_change(start: datetime, end: datetime) -> bool:
+    """Whether local times this close to a US or EU clock change may be an hour out."""
+    a, b = start - _CLOCK_MARGIN, end + _CLOCK_MARGIN
+    return any(
+        a.replace(tzinfo=z).utcoffset() != b.replace(tzinfo=z).utcoffset()
+        for z in _CLOCK_CHANGE_ZONES
+    )
+
+
+def _outside_trial(span: Any, trial: Mapping[str, Any]) -> bool:
+    """Whether the agent phase starts before, or ends after, the trial it belongs to."""
+    start, end = _parse_ts(span["started_at"]), _parse_ts(span["finished_at"])
+    first, last = _parse_ts(trial.get("started_at")), _parse_ts(trial.get("finished_at"))
+    if start is None or end is None or first is None or last is None:
+        return False
+    if len({_zoned(t) for t in (start, end, first, last)}) > 1:
+        return False
+    return start < first or end > last
+
+
+def _span_key(span: Any) -> tuple[str, str] | None:
+    if not isinstance(span, dict) or not span.get("started_at") or not span.get("finished_at"):
+        return None
+    return str(span["started_at"]), str(span["finished_at"])
+
+
 def _elapsed(span: Any) -> tuple[float | None, str | None]:
     """(seconds, problem). Missing timing is not a problem; bad timing is.
 
     Only the duration matters, so two stamps without a timezone are fine: they
-    come from one clock. One with and one without cannot be subtracted.
+    come from one clock, unless that clock was changed in between. One with and
+    one without cannot be subtracted.
     """
     if not isinstance(span, dict) or not span.get("started_at") or not span.get("finished_at"):
         return None, None
@@ -264,6 +305,8 @@ def _elapsed(span: Any) -> tuple[float | None, str | None]:
     seconds = (end - start).total_seconds()
     if seconds < 0:
         return None, "agent_execution finished before it started"
+    if not _zoned(start) and _near_clock_change(start, end):
+        return None, "agent_execution has no timezone and lies near a clock change"
     return seconds, None
 
 
@@ -422,6 +465,14 @@ def load(
     for lst in ranks.values():
         lst.sort()
 
+    # Two trials cannot share an agent phase, so a shared span is a copy in at
+    # least one of them, and nothing says in which.
+    spans = Counter(
+        (arm, key)
+        for arm, _rel, _task, _ts, _p, r in raw
+        if (key := _span_key(r.get("agent_execution"))) is not None
+    )
+
     records: list[RunRecord] = []
     issues: list[IngestionIssue] = list(unattributable)
     version_seen: set[str] = set()
@@ -462,7 +513,12 @@ def load(
         n_out = as_count(ar.get("n_output_tokens"), field="n_output_tokens")
         tokens = n_in + n_out if n_in is not None and n_out is not None and n_out > 0 else None
         cost, cost_problem = _cost(ar.get("cost_usd"))
-        elapsed, problem = _elapsed(r.get("agent_execution"))
+        span = r.get("agent_execution")
+        elapsed, problem = _elapsed(span)
+        if elapsed is not None and spans[(arm, _span_key(span))] > 1:
+            elapsed, problem = None, "agent_execution times are shared with another trial"
+        elif elapsed is not None and _outside_trial(span, r):
+            elapsed, problem = None, "agent_execution lies outside its own trial"
 
         exc = r.get("exception_info")
         exc_type = exc.get("exception_type") if isinstance(exc, dict) else None
