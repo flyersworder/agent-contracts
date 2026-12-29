@@ -1,0 +1,90 @@
+{
+ "cost_limit": 0.0045,
+ "arms": {
+  "stock": {
+   "runs": 50,
+   "unreadable": 0,
+   "exit_status": {
+    "LimitsExceeded": 30,
+    "Submitted": 20
+   },
+   "verdicts": {
+    "certified": 15,
+    "violated: no stop recorded": 5,
+    "violated: stopped late": 30
+   },
+   "over_limit": 35,
+   "excess_share_of_limit": {
+    "min": 0.0006281999999999677,
+    "median": 0.0885996,
+    "max": 0.3690490000000002
+   },
+   "limit_stopped": 30,
+   "limit_stopped_spend_share": {
+    "min": 1.0006282,
+    "median": 1.0938520999999999,
+    "max": 1.3690490000000002
+   },
+   "spend_share": {
+    "min": 0.34747680000000003,
+    "median": 1.0256719,
+    "max": 1.3690490000000002
+   },
+   "model_calls": 440,
+   "format_errors": 1,
+   "failed_attempts": 0,
+   "assumed_cost_usd": 0.0,
+   "recorded_call_cost_usd": 0.22298165009999998,
+   "bounds": {
+    "calls": 440,
+    "prompt_bound_failures": 0,
+    "price_failures": 0,
+    "cap_failures": 0,
+    "max_prompt_tokens_over_bound": 0.9838746832527068
+   }
+  },
+  "bounded": {
+   "runs": 50,
+   "unreadable": 0,
+   "exit_status": {
+    "LimitsExceeded": 41,
+    "Submitted": 9
+   },
+   "verdicts": {
+    "certified": 50
+   },
+   "over_limit": 0,
+   "excess_share_of_limit": null,
+   "limit_stopped": 41,
+   "limit_stopped_spend_share": {
+    "min": 0.468864,
+    "median": 0.7253224,
+    "max": 0.9999296444444445
+   },
+   "spend_share": {
+    "min": 0.3888478,
+    "median": 0.7199500000000001,
+    "max": 0.9999296444444445
+   },
+   "model_calls": 321,
+   "format_errors": 0,
+   "failed_attempts": 3,
+   "assumed_cost_usd": 0.00753525,
+   "recorded_call_cost_usd": 0.1538740269,
+   "bounds": {
+    "calls": 318,
+    "prompt_bound_failures": 0,
+    "price_failures": 0,
+    "cap_failures": 0,
+    "max_prompt_tokens_over_bound": 0.9738253942448383
+   }
+  }
+ },
+ "recorded_call_cost_usd": 0.376855677,
+ "assumed_cost_usd": 0.00753525,
+ "billing": {
+  "account_rise_usd": 0.378552558,
+  "billed_but_not_recorded_usd": 0.0016968809999999834,
+  "covered_by_worst_case_charges": true
+ }
+}
