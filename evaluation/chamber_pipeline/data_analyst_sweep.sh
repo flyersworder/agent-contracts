@@ -6,6 +6,7 @@
 #   data_analyst_sweep.sh launch
 #   data_analyst_sweep.sh launch-goal   (specs/2026-12-23-scoring-goal-prereg.md)
 #   data_analyst_sweep.sh launch-topology   (specs/2026-12-24-goal-topology-prereg.md)
+#   data_analyst_sweep.sh launch-wind   (specs/2026-12-28-goal-wind-tunnel-prereg.md)
 #   data_analyst_sweep.sh watch LIMIT IN_FLIGHT RECORDS_PREFIX SESSION...
 set -euo pipefail
 
@@ -50,15 +51,15 @@ PYTHON
   done
 }
 
-sweep() { # model variants [name seeds seed-start workers budget]
-  local name=${3:-data-analyst}
+sweep() { # model variants [name seeds seed-start workers budget chamber]
+  local name=${3:-data-analyst} chamber=${8:-lt}
   export PYTHONPATH=src:. CHAMBER_TRACE_DIR=runs/traces-$name
   export CHAMBER_SANDBOX_PACKAGES=$PWD/sandbox-pkgs
   exec "$PY" -m evaluation.chamber_pipeline.run_experiment \
-    --chambers lt --budgets "${7:-0.5}" --variants "$2" \
+    --chambers "$chamber" --budgets "${7:-0.5}" --variants "$2" \
     --model "openrouter/deepseek/$1" --selection-effort low --coordination-effort low \
     --max-workers "${6:-3}" --cell-timeout-seconds 14400 --seeds "${4:-30}" --seed-start "${5:-300}" \
-    --out "runs/$name-lt-$1.parquet"
+    --out "runs/$name-$chamber-$1.parquet"
 }
 
 case ${1:-} in
@@ -85,5 +86,11 @@ case ${1:-} in
     tmux new -d -s topo-watch "bash $0 watch 25 9 runs/goal-topology-lt- topo-v4 topo-v41 > runs/goal-topology-watch.log 2>&1"
     tmux ls
     ;;
-  *) echo "usage: $0 launch | launch-goal | launch-topology | watch LIMIT IN_FLIGHT PREFIX SESSION..." >&2; exit 2 ;;
+  launch-wind)
+    v41=deepseek-v4.1-flash-1214 arms=llm_pc,llm_pc_neutral,llm_pc_goal,data_analyst_goal,team_goal
+    tmux new -d -s wind-v41 "bash $0 sweep $v41 $arms goal-wind 50 500 6 0.75 wt > runs/goal-wind-wt-$v41.log 2>&1"
+    tmux new -d -s wind-watch "bash $0 watch 15 6 runs/goal-wind-wt- wind-v41 > runs/goal-wind-watch.log 2>&1"
+    tmux ls
+    ;;
+  *) echo "usage: $0 launch | launch-goal | launch-topology | launch-wind | watch LIMIT IN_FLIGHT PREFIX SESSION..." >&2; exit 2 ;;
 esac

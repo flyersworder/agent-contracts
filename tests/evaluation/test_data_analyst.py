@@ -389,12 +389,14 @@ def test_the_audit_flags_a_program_however_it_is_wrapped(
                 "seed": 7,
                 "agent_name": "data_analyst",
                 "model_id": "x/test-model",
+                "budget_k": 2,
                 "chosen_experiments": ",".join(spent),
             }
         )
     )
     data_analyst_audit.main(str(tmp_path), str(records))
     printed = capsys.readouterr().out
+    assert "PROBLEMS 0" in printed  # the budget comes from the record
     assert "system: import subprocess" in printed.replace("<python>", "").replace("<code>", "")
     assert "'runs': 2" in printed
 
@@ -610,6 +612,7 @@ def test_the_audit_reads_the_two_agent_arm_and_one_model_only(
         "agent_name": "planner_analyst_goal",
         "seed": 7,
         "model_id": "x/test-model",
+        "budget_k": 30,
         "chosen_experiments": ",".join(spent),
     }
     records = tmp_path / "records"

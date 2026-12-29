@@ -71,12 +71,13 @@ def main(trace_dir: str, records: str, arm: str = "data_analyst") -> None:
             problems.append(f"{seed}: no record")
             continue
         chosen = rec["chosen_experiments"].split(",")
+        budget = rec["budget_k"]
         steps: list[list[dict[str, str]]] = []
         for e in events:
             if e["event"] == "purchase" or not steps:
                 steps.append([])
             steps[-1].append(e)
-        if len(steps) != 30 or len(chosen) != 30 or len(set(chosen)) != 30:
+        if not len(steps) == len(chosen) == len(set(chosen)) == budget:
             problems.append(f"{seed}: steps {len(steps)} chosen {len(chosen)}/{len(set(chosen))}")
         for i, step in enumerate(steps[: len(chosen)]):
             picked = [e for e in step if e["event"] == "pick"]
@@ -85,7 +86,7 @@ def main(trace_dir: str, records: str, arm: str = "data_analyst") -> None:
                 continue
             prompt = (picked if pair else step)[0]["prompt"]
             left = re.search(r"Purchases left \(including this one\): (\d+)", prompt)
-            if not left or int(left.group(1)) != 30 - i:
+            if not left or int(left.group(1)) != budget - i:
                 problems.append(f"{seed}.{i}: purchases left {left and left.group(1)}")
             bought, _, rest = prompt.partition("Your partner's report:" if pair else "Your notes:")
             menu = {
