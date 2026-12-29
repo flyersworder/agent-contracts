@@ -302,7 +302,9 @@ def test_agreeing_sibling_config_no_issue(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     "span",
     [
-        {"started_at": "2026-01-01T00:00:00", "finished_at": "2026-01-01T00:10:00"},
+        {"started_at": "2026-01-01T00:00:00", "finished_at": "2026-01-01T00:10:00Z"},
+        {"started_at": "2026-01-01T00:00:00Z", "finished_at": "2026-01-01T00:10:00"},
+        {"started_at": "2026-01-01T00:10:00", "finished_at": "2026-01-01T00:00:00"},
         {"started_at": "2026-01-01T00:10:00Z", "finished_at": "2026-01-01T00:00:00Z"},
     ],
 )
@@ -312,6 +314,18 @@ def test_bad_timestamps(tmp_path: Path, span: dict[str, str]) -> None:
     assert data.records[0].consumption.elapsed_s is None
     (issue,) = data.issues
     assert issue.key == data.records[0].key and issue.dimensions == {"time_s"}
+
+
+def test_two_timestamps_without_timezone_give_a_duration(tmp_path: Path) -> None:
+    span = {"started_at": "2026-01-01T00:00:00", "finished_at": "2026-01-01T00:10:00"}
+    write_trial(tmp_path, agent_span=span)
+    write_trial(tmp_path, trial="zoned", started="2026-01-01T00:20:00Z", agent_sec=600.0)
+    data = load(tmp_path)
+    assert data.issues == ()
+    assert [r.consumption.elapsed_s for r in data.records] == [600.0, 600.0]
+    marks = {r.run_id.rsplit("/", 1)[1]: r.provenance.get("timestamps") for r in data.records}
+    assert sorted(marks.values(), key=str) == [None, harbor.NO_TIMEZONE]
+    assert marks["zoned"] is None
 
 
 def test_job_level_and_missing_timing(tmp_path: Path) -> None:
@@ -592,10 +606,10 @@ def test_full_tbench() -> None:
             and any(e.dimension == "time_s" for e in c.excesses)
         )
 
-    # MAYA: naive timestamps make time unverifiable per the spec's Ingestion table,
-    # so the pilot's legacy overruns carry no measured excess.
+    # MAYA: its timestamps have no timezone, which does not affect a duration, so
+    # the pilot's legacy overruns are measured excesses.
     maya = one_arm("maya")
-    assert no_stop_time(maya) == 0
+    assert no_stop_time(maya) == 12
     legacy_overruns = [
         c
         for c in maya
@@ -606,8 +620,7 @@ def test_full_tbench() -> None:
     maya_arm = next(a for a in by_arm if "maya" in a.lower())
     assert len(legacy_overruns) == got[maya_arm]["overran_unstopped"]
     for c in legacy_overruns:
-        assert c.verdict.value == "unverifiable"
-        assert c.unverifiable[("root", "time_s")] == "ingestion issue"
+        assert c.verdict.value == "violated"
 
     kira = one_arm("terminus-kira")
     assert no_stop_time(kira) == 3

@@ -212,15 +212,17 @@ def fan_in() -> None:
 def main(tb: str, timeouts: str) -> None:
     data = load_tbench(Path(tb), Path(timeouts))
     single_run_faults(data)
-    naive_detection()
+    mixed_detection()
     fan_in()
 
 
-def naive_detection() -> None:
-    """The adapter's own rule-3 check on a timezone-less span (not an injected issue)."""
-    aware = {"started_at": "2026-01-01T10:00:00+00:00", "finished_at": "2026-01-01T10:20:00+00:00"}
+def mixed_detection() -> None:
+    """The adapter's own check on a span where only one stamp has a timezone."""
+    zoned = {"started_at": "2026-01-01T10:00:00+00:00", "finished_at": "2026-01-01T10:20:00+00:00"}
     naive = {"started_at": "2026-01-01T10:00:00", "finished_at": "2026-01-01T10:20:00"}
-    print(f"\nadapter rule 3: aware -> {harbor._elapsed(aware)}, naive -> {harbor._elapsed(naive)}")
+    mixed = {**naive, "finished_at": zoned["finished_at"]}
+    for name, span in (("both zoned", zoned), ("neither zoned", naive), ("one zoned", mixed)):
+        print(f"adapter, {name}: {harbor._elapsed(span)}")
 
 
 if __name__ == "__main__":

@@ -139,9 +139,9 @@ headline gap is to it. Spec:
   - **None means NOT RECORDED, never zero.** An unrecorded dimension is
     unverifiable; a run with no checkable dimension is never certified.
     A proven violation stands even when other dimensions are unverifiable.
-  - **Naive (timezone-less) timestamps make time unverifiable**, not clean.
-    This outranked the plan's "MAYA 12" expectation: the 12 trials the pilot
-    flagged are unverifiable.
+  - **Only the duration matters, so two timezone-less timestamps are accepted**; one with
+    and one without make time unverifiable. Reversed 2026-12-29: the old rule made
+    every timezone-less trial unverifiable, so MAYA's 12 are violations again.
   - **Per-tool checks need RECORDED per-scout purchases.** The overlap identity
     does not identify the split, so chamber per-tool is unverifiable; the
     reconstruction survives only in `legacy()`.

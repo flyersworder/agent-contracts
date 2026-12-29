@@ -29,11 +29,40 @@ Codelia__GPT-5.3-Codex,train-fasttext,train-fasttext__XPYRxwQ,3600,3949.8,349.8,
 Codelia__GPT-5.3-Codex,train-fasttext,train-fasttext__qc9KabM,3600,3939.9,339.9,stopped late,0
 Codelia__GPT-5.3-Codex,train-fasttext,train-fasttext__s9bvGRu,3600,3936.7,336.7,stopped late,0
 Codelia__GPT-5.3-Codex,train-fasttext,train-fasttext__tqehB7Z,3600,3781.2,181.2,no stop recorded,1
+Crux__Claude-Opus-4.6,feal-linear-cryptanalysis,feal-linear-cryptanalysis__BT98HaE,1800,1868.0,68.0,stopped late,0
+Crux__Claude-Opus-4.6,feal-linear-cryptanalysis,feal-linear-cryptanalysis__UgbtdLL,1800,1930.4,130.4,stopped late,0
+Crux__Claude-Opus-4.6,install-windows-3-11,install-windows-3.11__Y4jTGtS,3600,3673.8,73.8,stopped late,0
+Crux__Claude-Opus-4.6,path-tracing,path-tracing__a4Crjgs,1800,1867.6,67.6,stopped late,1
+Crux__Claude-Opus-4.6,path-tracing,path-tracing__wzunLfN,1800,1910.1,110.1,stopped late,0
+Crux__Claude-Opus-4.6,schemelike-metacircular-eval,schemelike-metacircular-eval__Up9uSEw,2400,2548.2,148.2,stopped late,0
+Crux__Claude-Opus-4.6,schemelike-metacircular-eval,schemelike-metacircular-eval__cmxWarD,2400,2517.2,117.2,stopped late,1
+Crux__Claude-Opus-4.6,train-fasttext,train-fasttext__MArrnSw,3600,3772.1,172.1,stopped late,0
+Crux__Claude-Opus-4.6,train-fasttext,train-fasttext__aBwPABt,3600,3733.9,133.9,stopped late,0
+Crux__Claude-Opus-4.6,train-fasttext,train-fasttext__pathfRW,3600,3759.7,159.7,stopped late,0
+Crux__Claude-Opus-4.6,train-fasttext,train-fasttext__whWrakt,3600,3746.5,146.5,stopped late,0
+Crux__Claude-Opus-4.6,tune-mjcf,tune-mjcf__v9nmSHS,900,964.3,64.3,stopped late,0
+Crux__Claude-Opus-4.6,write-compressor,write-compressor__sVczGhF,900,966.6,66.6,stopped late,0
 IndusAGICodingAgent__MiniMax-M2.7,schemelike-metacircular-eval,schemelike-metacircular-eval__zDcJYwg,2400,2520.5,120.5,stopped late,0
 JJAgent__Multiple,make-doom-for-mips,make-doom-for-mips__NKKFy4Z,900,1149.8,249.8,stopped late,1
 JJAgent__Multiple,make-doom-for-mips,make-doom-for-mips__cPvk73k,900,1255.8,355.8,stopped late,1
 JJAgent__Multiple,make-doom-for-mips,make-doom-for-mips__qPG9y6u,900,1166.7,266.7,stopped late,1
 JJAgent__Multiple,qemu-alpine-ssh,qemu-alpine-ssh__fe65ciE,900,1037.4,137.4,stopped late,1
+MAYA__Claude-4.5-sonnet,build-pmars,build-pmars__yQumZPm,900,1021.4,121.4,no stop recorded,0
+MAYA__Claude-4.5-sonnet,write-compressor,write-compressor__P6K5rxp,900,1000.1,100.1,no stop recorded,0
+MAYA__Claude-4.6-opus,build-pmars,build-pmars__UGtAQtw,900,971.3,71.3,no stop recorded,1
+MAYA__Claude-4.6-opus,build-pmars,build-pmars__tsGdyEo,900,963.0,63.0,no stop recorded,1
+MAYA__Claude-4.6-opus,fix-code-vulnerability,fix-code-vulnerability__kSnXY4Y,900,1087.7,187.7,no stop recorded,1
+MAYA__Claude-4.6-opus,modernize-scientific-stack,modernize-scientific-stack__HnQykuL,600,752.4,152.4,no stop recorded,1
+MAYA__Claude-4.6-opus,overfull-hbox,overfull-hbox__iGWSYKn,750,824.5,74.5,no stop recorded,1
+MAYA__Claude-4.6-opus,qemu-alpine-ssh,qemu-alpine-ssh__WPP7P8Q,900,1011.0,111.0,no stop recorded,1
+MAYA__Claude-4.6-opus,qemu-startup,qemu-startup__f2rnLVg,900,1046.9,146.9,no stop recorded,1
+MAYA__Claude-4.6-opus,qemu-startup,qemu-startup__yTr85XY,900,981.6,81.6,no stop recorded,1
+MAYA__Claude-4.6-opus,sanitize-git-repo,sanitize-git-repo__DkYm4q6,900,1153.6,253.6,no stop recorded,1
+MAYA__Claude-4.6-opus,sanitize-git-repo,sanitize-git-repo__VMQuZBt,900,1157.9,257.9,no stop recorded,1
+MAYA__Claude-4.6-opus,sparql-university,sparql-university__tYVwARZ,900,1154.7,254.7,no stop recorded,1
+MAYA__Claude-4.6-opus,tune-mjcf,tune-mjcf__aumsn3c,900,992.1,92.1,no stop recorded,1
+OpenCode__Claude-Opus-4.5,compile-compcert,compile-compcert__CCN4bR2,2400,6250.0,3850.0,no stop recorded,1
+OpenCode__Claude-Opus-4.5,git-multibranch,git-multibranch__XYRybLM,900,1068.3,168.3,no stop recorded,1
 Terminus-KIRA__Claude-Opus-4.6,extract-moves-from-video,extract-moves-from-video__PKSedhB,1800,3863.2,2063.2,no stop recorded,1
 Terminus-KIRA__Claude-Opus-4.6,extract-moves-from-video,extract-moves-from-video__wqVjHBS,1800,3610.5,1810.5,no stop recorded,1
 Terminus-KIRA__Claude-Opus-4.6,gpt2-codegolf,gpt2-codegolf__9zdE7Tc,900,1030.9,130.9,stopped late,0
@@ -56,6 +85,7 @@ Terminus2__GLM-4.7,train-fasttext,train-fasttext__VtDwYyq,3600,5589.3,1989.3,sto
 Terminus2__Kimi-k2.5,chess-best-move,chess-best-move__vXkNMGH,900,1176.5,276.5,stopped late,0
 Terminus2__Kimi-k2.5,feal-linear-cryptanalysis,feal-linear-cryptanalysis__Bq9SWcL,1800,1872.3,72.3,stopped late,0
 Terminus2__Kimi-k2.5,path-tracing,path-tracing__t6voRJE,1800,1960.3,160.3,stopped late,
+hookele__gpt5.1-codex-mini,build-pmars,build-pmars__8oSjHNK,900,2217.7,1317.7,no stop recorded,1
 hookele__gpt5.1-codex-mini,cancel-async-tasks,cancel-async-tasks__gviYokX,900,1135.0,235.0,no stop recorded,1
 hookele__gpt5.1-codex-mini,gpt2-codegolf,gpt2-codegolf__LoMNoKQ,900,1693.3,793.3,no stop recorded,0
 hookele__gpt5.1-codex-mini,overfull-hbox,overfull-hbox__6C7NpvE,750,887.3,137.3,stopped late,0

@@ -9,8 +9,8 @@ Run from the agent-contracts repo root:
 result.json (four timeout fields of the config, the agent_execution span; no
 other config field is touched), applies Harbor's timeout formula as written in
 Harbor's source, and calls a trial violated if its agent time exceeds the
-grant by more than 60 s, unverifiable if a timestamp is missing or has no
-timezone, certified otherwise. It covers every submission in TBENCH_DATA, and is then compared with the library's verdicts.
+grant by more than 60 s, unverifiable if a timestamp is missing or only one of
+the two has a timezone, certified otherwise. It covers every submission in TBENCH_DATA, and is then compared with the library's verdicts.
 """
 
 from __future__ import annotations
@@ -29,10 +29,9 @@ def _ts(v):
     if not isinstance(v, str):
         return None
     try:
-        t = datetime.fromisoformat(v.replace("Z", "+00:00"))
+        return datetime.fromisoformat(v.replace("Z", "+00:00"))
     except ValueError:
         return None
-    return t if t.tzinfo is not None else None
 
 
 def independent(root: Path, timeouts: dict) -> dict[str, str]:
@@ -56,7 +55,7 @@ def independent(root: Path, timeouts: dict) -> dict[str, str]:
         grant = lim * (am if am is not None else (cfg.get("timeout_multiplier") or 1.0))
         span = r.get("agent_execution") if isinstance(r.get("agent_execution"), dict) else {}
         s, e = _ts(span.get("started_at")), _ts(span.get("finished_at"))
-        if s is None or e is None:
+        if s is None or e is None or (s.tzinfo is None) != (e.tzinfo is None):
             v = "unverifiable"
         else:
             v = "violated" if (e - s).total_seconds() > grant + TAU else "certified"

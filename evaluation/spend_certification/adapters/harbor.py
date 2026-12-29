@@ -68,7 +68,7 @@ from evaluation.spend_certification.adapters._fields import FieldCheck
 if TYPE_CHECKING:
     from collections.abc import Collection, Mapping
 
-HARBOR_ADAPTER = ("harbor", "1")
+HARBOR_ADAPTER = ("harbor", "2")  # 2: a span without timezones has a duration
 TIME_TOLERANCE_S = 60.0
 HARBOR_SOURCE = (
     "harbor-framework/harbor",
@@ -238,20 +238,29 @@ def _parse_ts(value: Any) -> datetime | None:
     if not isinstance(value, str):
         return None
     try:
-        ts = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        return datetime.fromisoformat(value.replace("Z", "+00:00"))
     except ValueError:
         return None
-    return ts if ts.tzinfo is not None else None
+
+
+def _zoned(ts: datetime) -> bool:
+    return ts.tzinfo is not None
 
 
 def _elapsed(span: Any) -> tuple[float | None, str | None]:
-    """(seconds, problem). Missing timing is not a problem; bad timing is."""
+    """(seconds, problem). Missing timing is not a problem; bad timing is.
+
+    Only the duration matters, so two stamps without a timezone are fine: they
+    come from one clock. One with and one without cannot be subtracted.
+    """
     if not isinstance(span, dict) or not span.get("started_at") or not span.get("finished_at"):
         return None, None
     start = _parse_ts(span["started_at"])
     end = _parse_ts(span["finished_at"])
     if start is None or end is None:
-        return None, "agent_execution timestamps are naive or unparseable"
+        return None, "agent_execution timestamps are unparseable"
+    if _zoned(start) != _zoned(end):
+        return None, "only one agent_execution timestamp has a timezone"
     seconds = (end - start).total_seconds()
     if seconds < 0:
         return None, "agent_execution finished before it started"
@@ -566,8 +575,13 @@ def _provenance(exc_type: str | None, span: Any, check: FieldCheck) -> dict[str,
     legacy_s = _pilot_seconds(span)
     if legacy_s is not None:
         out["legacy_elapsed_s"] = repr(legacy_s)  # for legacy() only
+        if not _zoned(datetime.fromisoformat(str(span["started_at"]).replace("Z", "+00:00"))):
+            out["timestamps"] = NO_TIMEZONE
     return out
 
+
+# Provenance of a trial whose agent span has no timezone, on either stamp.
+NO_TIMEZONE = "no timezone"
 
 _UNUSABLE_TS = datetime.min.replace(tzinfo=UTC)
 
@@ -580,13 +594,8 @@ def _order_ts(r: dict[str, Any]) -> datetime:
     """
     ts = _parse_ts(r.get("started_at"))
     if ts is None:
-        raw = r.get("started_at")
-        if isinstance(raw, str):
-            try:
-                ts = datetime.fromisoformat(raw.replace("Z", "+00:00")).replace(tzinfo=UTC)
-            except ValueError:
-                ts = None
-    return ts or _UNUSABLE_TS
+        return _UNUSABLE_TS
+    return ts if _zoned(ts) else ts.replace(tzinfo=UTC)
 
 
 def _sibling_differs(path: Path, embedded: dict[str, Any]) -> str | None:

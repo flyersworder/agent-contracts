@@ -1,4 +1,4 @@
-"""Sensitivity of the Terminal-Bench verdicts to the time tolerance and to rule 3.
+"""Sensitivity of the Terminal-Bench verdicts to the time tolerance and to timezones.
 
 Run from the agent-contracts repo root:
 
@@ -7,10 +7,9 @@ Run from the agent-contracts repo root:
 
 (a) Tolerance tau in {0, 30, 60, 120} s: violated trials per submission and the
     top entry's re-scored rank at the standard limit (C5b).
-(b) Rule 3 relaxed: timestamps without a timezone read as one zone, i.e. the
-    elapsed time the earlier pilot computed (naive stamps taken as UTC), for
-    trials whose time is otherwise unverifiable. Reports the resulting verdicts
-    for the submissions that record naive stamps.
+(b) Timezones required: trials whose timestamps have no timezone are given no
+    time, which makes them unverifiable. This was the rule until 29 December
+    2026. Reports the resulting verdicts for the submissions concerned.
 (c) How pessimistic the worst case is: how often the other submissions with
     checkable times solved a trial that was stopped at its limit, the top
     entry's score if its over-limit trials were solved at that rate, and its
@@ -20,7 +19,6 @@ Run from the agent-contracts repo root:
 from __future__ import annotations
 
 import dataclasses
-import math
 import sys
 from collections import Counter
 from pathlib import Path
@@ -42,26 +40,17 @@ def verdicts(data, tau):
     return by_arm, std
 
 
-def same_zone(data):
-    """Fill elapsed time from the pilot's naive-as-UTC reading where it is missing."""
-    out, filled, keys = [], Counter(), set()
+def zones_required(data):
+    """Drop the elapsed time of every trial whose timestamps have no timezone."""
+    out, dropped = [], Counter()
     for r in data.records:
-        raw = r.provenance.get("legacy_elapsed_s")
-        if r.consumption.elapsed_s is None and raw not in (None, "None"):
-            s = float(raw)
-            if math.isfinite(s) and s >= 0:
-                r = dataclasses.replace(
-                    r, consumption=dataclasses.replace(r.consumption, elapsed_s=s)
-                )
-                filled[r.arm] += 1
-                keys.add(r.key)
+        if r.provenance.get("timestamps") == harbor.NO_TIMEZONE:
+            r = dataclasses.replace(
+                r, consumption=dataclasses.replace(r.consumption, elapsed_s=None)
+            )
+            dropped[r.arm] += 1
         out.append(r)
-    # The adapter flags each naive stamp as an ingestion issue on time; drop
-    # exactly those flags for the trials just given a time.
-    issues = tuple(i for i in data.issues if not (i.key in keys and "naive" in i.message))
-    dropped = len(data.issues) - len(issues)
-    print(f"  ingestion issues dropped: {dropped}")
-    return dataclasses.replace(data, records=tuple(out), issues=issues), filled
+    return dataclasses.replace(data, records=tuple(out)), dropped
 
 
 def rank(scores, arm, value=None):
@@ -112,13 +101,13 @@ def main(tb: str, timeouts: str) -> None:
             f"  tau={tau:5.0f}s violated={viol} top standard rank={std.ranks.get(TOP)}"
             f" ({std.scores.get(TOP, float('nan')):.4f})"
         )
-    print("(b) rule 3 relaxed (naive stamps read as one zone), tau=60 s")
-    relaxed, filled = same_zone(data)
-    print(f"  trials given a time: {dict(filled)}")
-    by_arm, std = verdicts(relaxed, harbor.TIME_TOLERANCE_S)
-    for arm in sorted(filled):
+    print("(b) timezones required, tau=60 s")
+    strict, dropped = zones_required(data)
+    print(f"  trials without a timezone: {dict(dropped)}")
+    by_arm, std = verdicts(strict, harbor.TIME_TOLERANCE_S)
+    for arm in sorted(dropped):
         print(f"  {arm}: {dict(by_arm[arm])}, standard rank {std.ranks.get(arm)}")
-    print(f"  top standard rank={std.ranks.get(TOP)}")
+    print(f"  top standard rank={std.ranks.get(TOP)} ({std.scores.get(TOP, float('nan')):.4f})")
     print("(c) how pessimistic the worst case is")
     m = middle_estimate(data)
     print(
