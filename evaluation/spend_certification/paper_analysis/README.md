@@ -68,9 +68,9 @@ PYTHONPATH=. uv run python evaluation/spend_certification/paper_analysis/<script
 
 | Script | Submissions | Produces |
 |---|---|---|
-| `tbench_all.py` | all 75 | verdicts per submission, non-standard grants, the derived limit checked against the one Harbor states, violations by tolerance and with timezone-less timestamps read as one zone; third argument is the violations CSV |
+| `tbench_all.py` | all 75 | verdicts per submission, non-standard grants, the derived limit checked against the one Harbor states, violations by tolerance and when trials without a timezone count as unverifiable; third argument is the violations CSV |
 | `independent.py` | all 75 | a standard-library reimplementation of the verdicts, compared with the library |
-| `sensitivity.py` | ranking set | verdicts and re-scored ranks at tolerance 0/30/60/120 s, and with timezone-less timestamps read as one zone; how often a stopped trial was still solved, and the top entry's score at that rate |
+| `sensitivity.py` | ranking set | verdicts and re-scored ranks at tolerance 0/30/60/120 s, and when trials without a timezone count as unverifiable; how often a stopped trial was still solved, and the top entry's score at that rate |
 | `bootstrap.py` | ranking set | task-bootstrap 95% intervals for scores, ranks and the top entry's re-scored drop |
 | `seeded.py` | ranking set | seeded-fault validation: single-run faults on 100 clean trials, and the fan-in graph case |
 | `tbench_elapsed.py` | ranking set | elapsed-time figure (agent time / standard limit); third argument is the output PDF |
@@ -85,8 +85,8 @@ compares an entry's published outcomes with its evaluation reports).
 
 ## Violations on Terminal-Bench
 
-[`tbench_violations.csv`](tbench_violations.csv) lists the 74 trials, of 32,803, whose agent
+[`tbench_violations.csv`](tbench_violations.csv) lists the 104 trials, of 32,803, whose agent
 time exceeded the limit by more than the 60 s tolerance. "Violated" means that the time
-exceeded the grant as derived by the Harbor adapter. It does not establish a cause: 62 of
-the 74 were stopped by the harness, only late, and nothing here shows that a submitter
+exceeded the grant as derived by the Harbor adapter. It does not establish a cause: 75 of
+the 104 were stopped by the harness, only late, and nothing here shows that a submitter
 changed a limit or intended to exceed it.

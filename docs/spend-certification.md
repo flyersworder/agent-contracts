@@ -60,8 +60,14 @@ status unknown > stopped late. The label informs; it never excuses.
 - **A floor above its limit is a proven violation**; a floor within its limit
   is unverifiable. Floors are never used as a measured amount.
 - **Time** is checked per run as `elapsed_s <= time_s + time_tolerance_s`.
-  Timestamps must be present, timezone-aware and ordered; naive (timezone-less)
-  timestamps make time unverifiable. `time_tolerance_s` is the only tolerance
+  Start and end must be present, ordered, and recorded the same way: both with a
+  timezone or both without. Two stamps without one are accepted, because only the
+  duration matters and both come from one clock. The Harbor adapter calls time
+  unverifiable when only one stamp has a timezone, a stamp has no time of day,
+  the times have no timezone and lie within two hours of a US or EU clock
+  change, another trial of the submission has the same times, or the agent phase
+  lies outside its own trial. (Until 2026-12-29 any stamp without a timezone
+  made time unverifiable.) `time_tolerance_s` is the only tolerance
   (default 0; the Harbor adapter recommends 60 s). Counts are compared exactly,
   int against int, cost with a fixed 1e-9 epsilon.
 - **Cost and time inputs are exactly representable as binary64.** Every cost
@@ -265,18 +271,21 @@ why they differ.
 
 - *Historical:* `legacy()` equals the pilot on all 14 arms.
 - *Revised:*
-  - MAYA: 445 of 445 UNVERIFIABLE. 418 trials carry naive (timezone-less)
-    timestamps, which the Ingestion rule makes time-unverifiable, and 27 have
-    no timing. The 12 trials the pilot flagged are therefore unverifiable,
-    not violations. This is a ruling: the naive-timestamp rule outranks the plan's
-    earlier "MAYA 12" expectation.
+  - MAYA: 406 certified, 12 VIOLATED (no stop recorded), 27 unverifiable. Its 418 trials with timing have no timezone on either stamp,
+    and 27 have no timing. Until 2026-12-29 all 445 were unverifiable, by a rule
+    that required timezones. The rule was dropped after checking all 4,802 such
+    trials in the 75 submissions: no trial mixes the two kinds of stamp and no span
+    lies within 30 hours of a US or EU clock change. Where Harbor's message states the
+    limit (465 trials), the fit is looser than for the others (11.0% more than 5 s
+    off, against 4.8%), but no duration is more than 172 s off, so none is an hour
+    out.
   - Terminus-KIRA: 5 VIOLATED, of which 3 have no stop recorded and 2 stopped
     late.
   - pilot-real: R7 (applied grant differs from the standard grant) on 445 of
     445. No time excess beyond tolerance on the applied grant. The legacy
     beyond-standard count is 69.
-  - C5 "standard" re-scoring of pilot-real gives score 0.7011, rank 8. The
-    pilot said rank 7.
+  - C5 "standard" re-scoring of pilot-real gives score 0.7011, rank 7, as the
+    pilot said. (Rank 8 until 2026-12-29.)
 
 **DABStep (four models x four arms)**
 
