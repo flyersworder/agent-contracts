@@ -11,7 +11,7 @@ paper. Run everything from the repository root, after `uv sync --all-extras`.
 | Terminal-Bench task timeouts | yes | `tbench_timeouts.py`, below |
 | SWE-bench Verified bash-only runs | yes | `swebench_fetch`, below |
 | DABstep results | yes | [`agentic-data-contracts`](https://github.com/flyersworder/agentic-data-contracts), `experiments/dabstep-contract-eval/` (the adapter reads `results/` and the `traces/` beside it) |
-| Multi-agent (chamber) archives | no | on request from the authors |
+| Multi-agent (chamber) token records | yes | [`multi_agent_runs/`](../multi_agent_runs/README.md), which recomputes the verdicts; the full archives are not public |
 
 **Terminal-Bench trials.** The leaderboard is a Hugging Face dataset. This takes only the
 result, config and metadata files (about 66,000 files, 313 MB) at the revision we used:
