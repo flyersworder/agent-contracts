@@ -733,14 +733,17 @@ _FLASH_PROVIDER_ORDER: tuple[str, ...] = (
 # unprobed for throughput.
 # Re-pinned 2026-12-29: GMICloud and Novita no longer list the model. Ten fp8
 # endpoints probed on this pipeline's prompts (loop, told loop, analyst; four
-# calls each, effort `low`): every reply valid. These are the four cheapest, at
-# $0.20 to $0.385/M output and 0.5 to 4.2 s per call. Left out: Parasail, which
-# also serves an fp4 endpoint under the same name.
+# calls each, effort `low`): every reply valid. Left out: Parasail, which also
+# serves an fp4 endpoint under the same name.
+# Re-pinned again 2026-12-30. The cheapest two failed overnight: Ornn dropped the
+# model and KT took 7 to 40 s per reply. These four answered in 0.4 to 4 s (one
+# reply of 16 s from Near AI), at $0.385 to $0.50/M output. Also slow then:
+# Inceptron (two of twelve replies took 31 s).
 _GLM_PROVIDER_ORDER: tuple[str, ...] = (
-    "Ornn",
-    "KT",
-    "StreamLake",
     "BaseTen",
+    "Mistral",
+    "Z.AI",
+    "Near AI",
 )
 
 # DeepSeek V4.1 Flash, 14 December 2026 snapshot. Probed 2026-12-22 on this

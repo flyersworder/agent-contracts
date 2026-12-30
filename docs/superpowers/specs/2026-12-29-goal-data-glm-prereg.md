@@ -41,9 +41,14 @@ question 2 would partly compare the two harnesses. Here the loops are asked agai
 (`--selection-reminders 2`), with a random pick only after that. The option is off by default and
 was off in every earlier sweep.
 
-**Providers.** Ornn, KT, StreamLake and BaseTen, in that order, all fp8. Two of the three earlier
-ones no longer serve the model. Ten fp8 providers were probed on this pipeline's prompts on 29
-December, and all 120 replies were valid; these are the four cheapest.
+**Providers.** BaseTen, Mistral, Z.AI and Near AI, in that order, all fp8. Ten fp8 providers were
+probed on this pipeline's prompts on 29 December, and all 120 replies were valid.
+
+*Amended 30 December, before any registered run finished.* The sweep was registered and launched
+with the four cheapest: Ornn, KT, StreamLake and BaseTen. Ornn had dropped the model overnight and KT
+took 7 to 40 s per reply. The sweep was stopped after six minutes with no finished run and no score,
+and relaunched from the first seed with the providers above, which had answered 48 of 48 probes. The
+pilot ran on Ornn and KT.
 
 ## Effort
 
@@ -147,7 +152,8 @@ comparison is read as confounded and reported so.
 ## Cost and time
 
 From the pilot, per arm: $0.001 to $0.012 per run on LT, $0.0004 to $0.006 on WT. In all, about
-**$1.70** and **3 to 5 hours** with eight runs at a time. Hard stop at $5. Scoring costs nothing.
+**$1.70** and **3 to 5 hours** with eight runs at a time; the amended providers cost about twice as
+much, so about **$3.30**. Hard stop at $5. Scoring costs nothing.
 
 ## Known limits
 
