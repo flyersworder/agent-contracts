@@ -84,6 +84,11 @@ class RunRecord:
             was partly random; equal to `n_llm_calls` means it was entirely
             random. None for non-LLM variants and for cells recorded before
             this field existed (the M4b pilot).
+        n_selection_reminders: How many replies of the shared loop were asked
+            again because they named nothing on the menu. Always 0 unless
+            `--selection-reminders` is set; None for cells recorded before
+            this field existed. The data analyst's own reminders are in its
+            trace, not here.
         overlap_frac: Fraction of the smaller scout selection also chosen by
             the other scout. None when either scout selected nothing --
             undefined, not zero, since zero is the perfectly-disjoint success
@@ -241,6 +246,7 @@ class RunRecord:
     wall_time_seconds: float | None = None
     n_llm_calls: int | None = None
     n_selection_fallbacks: int | None = None
+    n_selection_reminders: int | None = None
     overlap_frac: float | None = None
     n_experiments_distinct: int | None = None
     n_contested: int | None = None

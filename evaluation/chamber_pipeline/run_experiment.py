@@ -82,6 +82,7 @@ if TYPE_CHECKING:
 from .agents import (  # noqa: E402 (intentional: after socket.setdefaulttimeout)
     COORDINATION_EFFORT_ENV,
     SELECTION_EFFORT_ENV,
+    SELECTION_REMINDERS_ENV,
 )
 from .checkpoint import (  # noqa: E402 (intentional: after socket.setdefaulttimeout)
     append_record_jsonl,
@@ -328,6 +329,17 @@ def build_arg_parser() -> argparse.ArgumentParser:
             "(the loop, the single call, the scouts). The corpus ran at 'low'; "
             "coordination calls are set separately by --coordination-effort. "
             "Recorded per cell in `reasoning_effort`."
+        ),
+    )
+    parser.add_argument(
+        "--selection-reminders",
+        type=int,
+        choices=range(6),
+        default=0,
+        help=(
+            "Ask the shared loop again, up to this often, when a reply names "
+            "nothing on the menu, before a random pick. The corpus ran at 0; "
+            "the data analyst always asks again, twice."
         ),
     )
     parser.add_argument(
@@ -676,6 +688,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     apply_selection_effort(args.selection_effort)
     apply_coordination_effort(args.coordination_effort)
+    os.environ[SELECTION_REMINDERS_ENV] = str(args.selection_reminders)
     new_records = run_sweep(
         sweep,
         llm=llm,

@@ -46,6 +46,7 @@ from .ges import run_ges
 from .inference import pool_experiment_data, run_pc
 from .llm_planner import (
     SCORING_GOAL,
+    _response_text,
     build_adjacency_prompt,
     build_feedback_select_prompt,
     build_planner_select_prompt,
@@ -152,6 +153,22 @@ def selection_reasoning_effort() -> str:
             f"{SELECTION_EFFORT_ENV}={value!r} is not one of {'/'.join(_REASONING_EFFORTS)}"
         )
     return value
+
+
+# How often the shared loop asks again when a reply names nothing on the menu,
+# before it buys a random entry. Off for every sweep up to December 2026. The
+# data analyst always asks again (`data_analyst.MAX_REMINDERS`), and GLM at
+# `low` had a random pick in a third of its loop runs against 1% for V4.1, so
+# without this a GLM loop-vs-analyst contrast would partly compare harnesses.
+SELECTION_REMINDERS_ENV = "CHAMBER_SELECTION_REMINDERS"
+
+
+def selection_reminders() -> int:
+    """How often a selection without a valid pick is asked again."""
+    value = os.environ.get(SELECTION_REMINDERS_ENV, "0")
+    if not value.isdecimal():
+        raise ValueError(f"{SELECTION_REMINDERS_ENV}={value!r} is not a whole number")
+    return int(value)
 
 
 # Per-LLM-call output cap for the adjacency-emission step in
@@ -737,6 +754,12 @@ def _says_stop(response: Any, stop_token: str) -> bool:
 FeedbackFn = Callable[[list[str], list[pd.DataFrame]], str | None]
 
 
+_REMINDER = (
+    "That names no experiment on the menu (it may be bought already). "
+    "Reply with the name of one experiment from the menu."
+)
+
+
 def _llm_select_loop(
     adapter: ContractedChamberAgent,
     llm: LLMCallable,
@@ -819,6 +842,8 @@ def _llm_select_loop(
     if actual_spend <= 0:
         return [], []
 
+    # An arm that asks again itself is not asked a second time from here.
+    reminders = 0 if getattr(llm, "asks_again", False) else selection_reminders()
     rng = _random.Random(seed)
     chosen: list[str] = []
     dfs: list[pd.DataFrame] = []
@@ -854,17 +879,32 @@ def _llm_select_loop(
         }
         if temperature is not None:
             extra["temperature"] = temperature
-        response = llm(
-            model=model,
-            messages=messages,
-            max_tokens=_SELECTION_MAX_TOKENS,
-            **extra,
-        )
-        # Validate against the SAME list the model was shown. Parsing against
-        # the full menu would accept a spent name as well-formed and then
-        # discard it one line later as a duplicate -- the failure this change
-        # removes.
-        name = parse_selection_response(response, selectable)
+        asked = 0
+        while True:
+            response = llm(
+                model=model,
+                messages=messages,
+                max_tokens=_SELECTION_MAX_TOKENS,
+                **extra,
+            )
+            # Validate against the SAME list the model was shown. Parsing against
+            # the full menu would accept a spent name as well-formed and then
+            # discard it one line later as a duplicate -- the failure this change
+            # removes.
+            name = parse_selection_response(response, selectable)
+            if name is not None or asked >= reminders:
+                break
+            if stop_token is not None and _says_stop(response, stop_token):
+                break
+            asked += 1
+            reminded = getattr(llm, "record_selection_reminder", None)
+            if reminded is not None:
+                reminded()
+            messages = [
+                *messages,
+                {"role": "assistant", "content": _response_text(response) or "(empty)"},
+                {"role": "user", "content": _REMINDER},
+            ]
 
         # Checked AFTER the parse (a named experiment wins over a stop
         # token) but BEFORE the fallback below. `DONE` is not a menu name,

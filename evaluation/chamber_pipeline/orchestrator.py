@@ -731,10 +731,16 @@ _FLASH_PROVIDER_ORDER: tuple[str, ...] = (
 # was keyed by provider alone when this was written; the table is now
 # (provider, model)-keyed and Reka reads fp8 for GLM, but it stays out as
 # unprobed for throughput.
+# Re-pinned 2026-12-29: GMICloud and Novita no longer list the model. Ten fp8
+# endpoints probed on this pipeline's prompts (loop, told loop, analyst; four
+# calls each, effort `low`): every reply valid. These are the four cheapest, at
+# $0.20 to $0.385/M output and 0.5 to 4.2 s per call. Left out: Parasail, which
+# also serves an fp4 endpoint under the same name.
 _GLM_PROVIDER_ORDER: tuple[str, ...] = (
-    "GMICloud",
-    "Novita",
-    "Z.AI",
+    "Ornn",
+    "KT",
+    "StreamLake",
+    "BaseTen",
 )
 
 # DeepSeek V4.1 Flash, 14 December 2026 snapshot. Probed 2026-12-22 on this
@@ -800,6 +806,8 @@ class _CountingLLM:
         # per cell so a degraded run is visible in the results rather than
         # indistinguishable from a healthy one.
         self.selection_fallbacks: int = 0
+        # Selections the shared loop asked again (`selection_reminders`).
+        self.selection_reminders: int = 0
         # Token spend split by the KIND of prompt that produced it, so a
         # calibration constant can be measured from a live run. A node
         # monitor gives a scout's TOTAL, but that total is selection plus
@@ -933,22 +941,24 @@ class _CountingLLM:
             "Venice": "unknown",
             "Azure": "unknown",
         },
+        # Read again 2026-12-29. GMICloud, Novita, Phala, Io Net, NextBit, Relace,
+        # Venice and Cloudflare no longer list it; their last known class is kept.
         "glm-5.3-flash": {
-            "Morph": "fp8",
+            "Morph": "nvfp4",
             "StreamLake": "fp8",
             "GMICloud": "fp8",
-            "Reka": "fp8",
+            "Reka": "unknown",
             "Novita": "fp8",
-            "CoreWeave": "fp8",
-            "Sail Research": "fp8",
+            "CoreWeave": "nvfp4",
+            "Sail Research": "fp4",
             "Phala": "fp8",
             "SiliconFlow": "fp8",
-            "Parasail": "fp8",
+            "Parasail": "fp8 and fp4",
             "BaseTen": "fp8",
             "Io Net": "fp8",
             "Z.AI": "fp8",
             "NextBit": "fp8",
-            "Modal": "fp8",
+            "Modal": "fp4",
             "DeepInfra": "fp4",
             "Crusoe": "fp4",
             "Relace": "unknown",
@@ -960,6 +970,12 @@ class _CountingLLM:
             "Together": "unknown",
             "Venice": "unknown",
             "Cloudflare": "unknown",
+            "Ornn": "fp8",
+            "KT": "fp8",
+            "Near AI": "fp8",
+            "Baidu": "fp8",
+            "Mistral": "fp8",
+            "Inceptron": "fp8",
         },
     }
 
@@ -1278,6 +1294,10 @@ class _CountingLLM:
     def record_selection_fallback(self) -> None:
         """Note that one selection call degraded to a random pick."""
         self.selection_fallbacks += 1
+
+    def record_selection_reminder(self) -> None:
+        """Note that one selection reply was asked again."""
+        self.selection_reminders += 1
 
     def _accumulate_usage(self, response: Any) -> None:
         """Best-effort usage / cost extraction; tolerant of all response shapes.
@@ -2073,6 +2093,7 @@ def run_cell(
             n_llm_calls=n_llm_calls_for_cell,
             n_llm_attempts=n_llm_attempts,
             n_selection_fallbacks=n_selection_fallbacks,
+            n_selection_reminders=counting_llm.selection_reminders if counting_llm else None,
             temperature=temperature,
             model_id=model_id,
             reasoning_effort=reasoning_effort,

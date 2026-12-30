@@ -309,6 +309,7 @@ class _AnalysingLLM:
     # How a dialogue ends: the line that holds the answer, what the reminders
     # call it, and whether it must name a menu entry.
     final, final_name, picks_from_menu = _SELECT, "the SELECT line", True
+    asks_again = True  # so the shared loop does not
 
     def __init__(
         self, llm: LLMCallable, run: CodeRunner, cell: Path, trace: Callable[..., None]
@@ -412,6 +413,8 @@ class _MessagingPlanner:
     A reply without a valid pick is asked again, as often as the single data
     analyst's is.
     """
+
+    asks_again = True  # so the shared loop does not
 
     def __init__(self, llm: LLMCallable, trace: Callable[..., None]) -> None:
         self._llm, self._trace = llm, trace
