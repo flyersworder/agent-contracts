@@ -102,6 +102,77 @@ collinearity threshold 0.999. MDE = 2.8 * sd * sqrt(2/n) throughout.
 
 ---
 
+## ON A SECOND MODEL, STATING THE GOAL AGAIN HELPS ON THE LIGHT TUNNEL; THE DATA ANALYST'S WIND-TUNNEL GAIN IS SMALL, SHOWS UNDER ONE ESTIMATOR ONLY AND VANISHES WITH EQUAL ROWS (2026-12-30, GLM 5.3 Flash at `low`, LT k=30 and WT k=21, `runs/goal-data-sweep/`, $5.71)
+
+Pre-registered in `docs/superpowers/specs/2026-12-29-goal-data-glm-prereg.md`
+(committed before launch; providers and cost limit amended during it, before any score
+was read). 560 runs, 60 per arm on LT and 80 on WT, fresh seeds, none failed, no random
+pick. GES on local/Accelerate, PC + exo and plain PC on VPS/OpenBLAS; 9 seeds,
+clustered by design, 95% Welch intervals, directed F1, 1500 rows and uniform sampling
+primary. Script: `goal_data_glm_analysis.py`. R = beyond the MDE.
+
+| F1, 1500 rows | loop | neutral paragraph | told loop | told analyst | rule |
+|---|---|---|---|---|---|
+| LT, GES | 0.624 | 0.602 | 0.649 | 0.657 | 0.649 |
+| LT, PC + exo | 0.562 | 0.548 | 0.567 | 0.569 | 0.562 |
+| LT, plain PC (descriptive) | 0.405 | 0.387 | 0.424 | 0.428 | 0.447 |
+| WT, GES | 0.273 | 0.270 | 0.275 | 0.278 | 0.294 |
+| WT, PC + exo | 0.412 | 0.409 | 0.421 | 0.438 | 0.495 |
+| WT, plain PC (descriptive) | 0.209 | 0.206 | 0.218 | 0.229 | 0.246 |
+| WT, GES, equal rows | 0.266 | 0.261 | 0.272 | 0.270 | 0.254 |
+| WT, PC + exo, equal rows | 0.453 | 0.438 | 0.453 | 0.450 | 0.482 |
+| variables covered per run, LT / WT | 25.2 / 17.9 | 24.3 / 18.1 | 27.1 / 17.7 | 25.6 / 18.0 | |
+| output tokens per purchase, median, LT / WT | 47 / 22 | 2,073 / 1,054 | 77 / 43 | 687 / 631 | |
+
+| Contrast, 1500 rows | LT, GES | LT, PC + exo | WT, GES | WT, PC + exo |
+|---|---|---|---|---|
+| **told loop − neutral paragraph** (primary on LT) | +0.047 [+0.031, +0.064] R | +0.019 [+0.009, +0.030] R | +0.005 [−0.004, +0.014] | +0.012 [−0.003, +0.027] |
+| **told analyst − told loop** (primary on WT) | +0.008 [−0.010, +0.026] | +0.002 [−0.007, +0.012] | +0.003 [−0.005, +0.012] | +0.018 [+0.003, +0.033] |
+| neutral paragraph − loop | −0.023 [−0.041, −0.004] | −0.014 [−0.024, −0.003] | −0.003 [−0.012, +0.005] | −0.003 [−0.019, +0.012] |
+| told loop − loop | +0.025 [+0.008, +0.042] R | +0.005 [−0.005, +0.015] | +0.001 [−0.008, +0.011] | +0.009 [−0.005, +0.023] |
+| told loop − rule | +0.000 [−0.015, +0.016] | +0.005 [−0.004, +0.014] | −0.019 [−0.027, −0.011] R | −0.075 [−0.098, −0.051] R |
+| told analyst − rule | +0.008 [−0.011, +0.027] | +0.007 [−0.001, +0.016] | −0.016 [−0.022, −0.009] R | −0.057 [−0.081, −0.032] R |
+
+Registered readings: the goal effect on LT **holds**; the data effect on WT **depends on
+the estimator**, and is **not shown** with equal rows (GES −0.002 [−0.011, +0.008], PC +
+exo −0.003 [−0.012, +0.007]). P1 to P4 held: the goal holds, the data does not hold, no
+arm beats the rule under both estimators on either testbed, and the goal raises LT
+coverage (+2.85 [+2.24, +3.46]).
+
+**At 300 rows** the LT goal effect is +0.028 [+0.016, +0.040] R under GES and +0.028
+[+0.018, +0.037] R under PC + exo. The WT data effect is +0.005 [−0.004, +0.014] and
++0.013 [+0.001, +0.026].
+
+**Part of the goal effect is the neutral paragraph hurting.** On GLM it lowers the loop
+under both estimators, so against the plain loop the goal gains under GES only. On V4.1
+the neutral paragraph made no clear difference and the told loop beat the plain loop
+under both (+0.060 [+0.033, +0.087] R and +0.040 [+0.028, +0.052] R). Report both
+comparisons. The neutral arm also wrote 25 to 48 times as many tokens per purchase as
+the plain and told loops.
+
+**Beside V4.1.** V4.1's data effect on WT was +0.014 and +0.079 R, and +0.045 R under PC
++ exo with equal rows. GLM's is smaller and does not survive equal rows. The models ran on
+different days and GLM wrote far less at the same setting, so this does not say whether
+ability or amount of reasoning explains the difference.
+
+**Against the rule with equal rows (WT).** Under GES the loop, told loop and told analyst
+lead it (+0.012 to +0.018); under PC + exo all four arms trail it (−0.028 to −0.044 R).
+V4.1 showed the same split.
+
+**Checks.** The loops were asked again after an unreadable reply in 78 of 420 runs; the
+analyst always had this. All 3,480 analyst purchases match a reply. No access to the
+network, system files or the chamber package was found. The analyst ran PC or GES itself
+in 19 of 140 runs, and bought 64% of its later experiments without running a program. The
+server rebooted during the PC scoring; that pass was restarted, and 18 scores repeated
+after the reboot were identical.
+
+**Limits.** One budget per testbed, one goal wording, `low` effort only. In 50 older runs
+at `high`, GLM's plain loop led the rule on LT (+0.015 [−0.001, +0.032] under GES, +0.014
+[+0.005, +0.023] under PC + exo; found after the fact, `runs/glm-room-2026-12-29/`).
+"No agent beats the rule" is therefore claimed at `low` effort only.
+
+---
+
 ## STATING THE GOAL DOES NOT HELP ON THE WIND TUNNEL, AND A SECOND AGENT AGAIN SHOWS NO GAIN; HOW THE AGENTS COMPARE WITH THE RULE DEPENDS ON THE ESTIMATOR AND ON THE ROW SAMPLING (2026-12-29, V4.1 Flash, WT k=21, `runs/goal-wind-sweep/`, $5.07)
 
 Pre-registered in `docs/superpowers/specs/2026-12-28-goal-wind-tunnel-prereg.md`

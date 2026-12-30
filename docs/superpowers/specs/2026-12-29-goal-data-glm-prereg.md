@@ -153,7 +153,8 @@ comparison is read as confounded and reported so.
 
 From the pilot, per arm: $0.001 to $0.012 per run on LT, $0.0004 to $0.006 on WT. In all, about
 **$1.70** and **3 to 5 hours** with eight runs at a time; the amended providers cost about twice as
-much, so about **$3.30**. Hard stop at $5. Scoring costs nothing.
+much, so about **$3.30**. Hard stop at $5, raised to $8 on 30 December after 58 runs, no score read:
+the neutral arm wrote more than in the pilot, which put the estimate at $4.30. Scoring costs nothing.
 
 ## Known limits
 
