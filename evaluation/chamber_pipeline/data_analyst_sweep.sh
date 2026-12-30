@@ -8,6 +8,7 @@
 #   data_analyst_sweep.sh launch-topology   (specs/2026-12-24-goal-topology-prereg.md)
 #   data_analyst_sweep.sh launch-wind   (specs/2026-12-28-goal-wind-tunnel-prereg.md)
 #   data_analyst_sweep.sh pilot-glm | launch-glm   (specs/2026-12-29-goal-data-glm-prereg.md)
+#   data_analyst_sweep.sh launch-glm-high   (specs/2026-12-30-glm-high-effort-prereg.md)
 #   data_analyst_sweep.sh watch LIMIT IN_FLIGHT RECORDS_PREFIX SESSION...
 set -euo pipefail
 
@@ -59,7 +60,7 @@ sweep() { # model variants [name seeds seed-start workers budget chamber]
   export CHAMBER_SANDBOX_PACKAGES=$PWD/sandbox-pkgs
   exec "$PY" -m evaluation.chamber_pipeline.run_experiment \
     --chambers "$chamber" --budgets "${7:-0.5}" --variants "$2" \
-    --model "openrouter/$vendor/$1" --selection-effort low --coordination-effort low \
+    --model "openrouter/$vendor/$1" --selection-effort "${EFFORT:-low}" --coordination-effort low \
     --selection-reminders "${REMINDERS:-0}" \
     --max-workers "${6:-3}" --cell-timeout-seconds 14400 --seeds "${4:-30}" --seed-start "${5:-300}" \
     --out "runs/$name-$chamber-$1.parquet"
@@ -95,6 +96,12 @@ case ${1:-} in
     tmux new -d -s wind-watch "bash $0 watch 15 6 runs/goal-wind-wt- wind-v41 > runs/goal-wind-watch.log 2>&1"
     tmux ls
     ;;
+  launch-glm-high)
+    glm=glm-5.3-flash arms=llm_pc,llm_pc_goal,coverage_max_ms
+    tmux new -d -s glm-high "EFFORT=high REMINDERS=2 bash $0 sweep $glm $arms glm-high 100 1000 8 0.5 lt > runs/glm-high-lt-$glm.log 2>&1"
+    tmux new -d -s glm-high-watch "bash $0 watch 5 8 runs/glm-high-lt- glm-high > runs/glm-high-watch.log 2>&1"
+    tmux ls
+    ;;
   launch-glm)
     glm=glm-5.3-flash arms=llm_pc,llm_pc_neutral,llm_pc_goal,data_analyst_goal
     tmux new -d -s glm-lt "REMINDERS=2 bash $0 sweep $glm $arms goal-data 60 700 4 0.5 lt > runs/goal-data-lt-$glm.log 2>&1"
@@ -110,5 +117,5 @@ case ${1:-} in
     tmux new -d -s glm-watch "INTERVAL=20 bash $0 watch 5 8 runs/glm-pilot- glm-lt glm-wt > runs/glm-pilot-watch.log 2>&1"
     tmux ls
     ;;
-  *) echo "usage: $0 launch | launch-goal | launch-topology | launch-wind | pilot-glm | launch-glm | watch LIMIT IN_FLIGHT PREFIX SESSION..." >&2; exit 2 ;;
+  *) echo "usage: $0 launch | launch-goal | launch-topology | launch-wind | pilot-glm | launch-glm | launch-glm-high | watch LIMIT IN_FLIGHT PREFIX SESSION..." >&2; exit 2 ;;
 esac
