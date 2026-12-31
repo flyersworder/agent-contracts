@@ -1,6 +1,6 @@
 # Survey results, 2026-12-17 (draft)
 
-**Current state (2026-12-18, protocol 3.1, 39 benchmarks):** checkable 2 (ProgramBench, FrontierSWE), partly checkable 21, not checkable 11, no stated limit 5, could not determine 0. Without HAL's eight: 2, 13, 11, 5, 0 of 31. The table below is the first round (37); the changes since are in "Extension", "Opened by hand" and "For the author": APEX-Agents (not checkable) and BioMysteryBench (partly) joined, FrontierSWE became checkable, Harvey LAB became not checkable.
+**Current state (2026-12-31, protocol 3.1, 39 benchmarks):** checkable 1 (ProgramBench), partly checkable 22, not checkable 11, no stated limit 5, could not determine 0. Without HAL's eight: 1, 14, 11, 5, 0 of 31. Until 2026-12-31 FrontierSWE counted as checkable; see "Corrections after an independent review". The table below is the first round (37); the changes since are in "Extension", "Opened by hand" and "For the author": APEX-Agents (not checkable) and BioMysteryBench (partly) joined, FrontierSWE became checkable (partly since 2026-12-31), Harvey LAB became not checkable.
 
 Protocol version 3. 37 benchmarks, each answered twice; the raw answers are in `answers/` (`a_*` first pass, `b_*` second pass). Both passes were done by AI assistants working from the same brief, without seeing each other's answers. Not yet reviewed by the author.
 
@@ -121,7 +121,7 @@ Sample: checkable 4, partly 6, not checkable 4, no stated limit 1, could not det
 
 Both sites bar automated clients from the pages below (FrontierSWE: `/traces` for all agents; DeepSWE: ClaudeBot by name). At the author's request they were opened in the author's browser: FrontierSWE's home page, its trace index and five run pages; DeepSWE's home page and its trial table. Only limit, time, step, cost, outcome and error fields were read. Rated by one reader, not by two passes. No file from either site is kept here.
 
-- **FrontierSWE v2: checkable** (was could not determine). The trace index lists 4,741 runs for the 28 entries on the board (165 to 170 each; 28 x 34 x 5 = 4,760 expected, 19 absent), each with time, steps, cost and tokens. The limit is on the board ("5 trials per task with a 20-hour budget"), on the trace index, and in each run's own record, whose task instruction states the budget the run was given.
+- **FrontierSWE v2: checkable** (was could not determine; partly checkable since 2026-12-31). The trace index lists 4,741 runs for the 28 entries on the board (165 to 170 each; 28 x 34 x 5 = 4,760 expected, 19 absent), each with time, steps, cost and tokens. The limit is on the board ("5 trials per task with a 20-hour budget"), on the trace index, and in each run's own record, whose task instruction states the budget the run was given.
   - Against 20 h (times shown to the minute): 149 of 4,741 runs are above; 100 by one to three minutes, 26 between 20 h 4 min and 20 h 30 min, and 23 between 20 h 31 min and 21 h 0 min. None is above 21 h. By entry: Qwen3.8-Max-0902 65 of 170, Gemini 4 Argon 25, Kimi K3 24, eleven others 1 to 8.
   - **The 23 longest are all Gemini 4 Argon, and the two Argon runs opened (on two tasks, one of them 2 h 33 min long) were told "a total time budget of 21h".** The three runs of other models opened (Claude Opus 5.5, Qwen3.8-Max-0902, Muse Spark 1.3) were told 20 h. Five runs is not a count; whether every Argon run had 21 h, and why, is not established. The board lists Argon under the same 20-hour statement.
   - Reconnaissance Blind Chess Recovery: the task file says 15 h (both passes). The run opened there was told 20 h; 12 of its 140 runs are longer than 15 h, the longest 19 h 7 min.
@@ -215,3 +215,49 @@ the answers needed correcting or adding:
   at pins 864807bd, 9e3b7783 and 0b3196d3). The first pass had it right; the
   second pass had the two swapped. Unlike the generalist agent, this agent's
   limits are the same for every entry.
+
+### Corrections after an independent review, 2026-12-31
+
+A review of the paper by another AI system (OpenAI Codex, `gpt-6.3-astra`), given
+only the paper and this repository, questioned several ratings. Checked against
+the answers and records here:
+
+- **FrontierSWE: partly checkable, no longer checkable.** Five of its 4,741 runs
+  were opened, and the budget they were told was 20 hours in three and 21 hours in
+  two. The run index states 20 hours for all of them. So the limit that applied is
+  known for five runs, not for every run. This changes the totals to 1, 22, 11, 5.
+- **Terminal-Bench-Science and SWE-Marathon: still partly checkable, with a
+  caveat.** The limit of the first covers the agent's phase, and both passes found
+  only the whole trial's duration. The second does not say which its durations
+  cover. A whole-trial duration within the limit shows that the agent kept to it;
+  one above the limit shows nothing.
+- **BioMysteryBench: still partly checkable.** No run record holds the limit. It is
+  stated once on the results page, whose publisher runs every entry itself.
+- **L1-L2 Bench 2.0 (sample): still checkable.** One of its 1,260 trials
+  (`t00815`) failed on a network error before the agent started, so there is no
+  agent time to check.
+- **SWE-bench Verified (bash-only): 29 of 41 entries, not 27.** The two entries of
+  20 July 2025 ran in SWE-agent, not mini-SWE-agent. Their trajectories are in
+  another file format, which the first download did not look for, and they do
+  record their limits (250 calls, $3). All 20,441 trajectories have now been read:
+  the other 12 entries record none. The verdicts become 13,860 certified, 129
+  violated and 6,452 unverifiable (before: 12,893, 96 and 7,452).
+
+**Agreement between the two passes, by question** (`scripts/agreement.py`; same
+answer, of 39 and of the sample's 16):
+
+| Question | Main survey | Sample |
+|---|---|---|
+| Outcome | 37 (Cohen's kappa 0.93) | 12 (0.67) |
+| Q1 limit stated | 39 | 15 |
+| Q2 records public | 36 | 14 |
+| Q3 applied limit recorded | 30 | 12 |
+| Q4 spend recorded | 34 | 15 |
+| Q5 stop reason | 34 | 15 |
+| Q6 code public | 36 | 13 |
+| Q7 spend by agent | 35 | 15 |
+
+Ten of the 37 agreements are "could not determine", settled only later. Both
+passes used the same AI model and brief, so agreement does not rule out an error
+they share: both answered yes on SWE-Marathon's durations, for example, while
+noting that their phase is not stated.

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+import gzip
 import http.client
 import io
 import json
@@ -54,11 +55,9 @@ def write_swebench(data: Path, limits: list[dict[str, Any]]) -> None:
         "a-2": {"cost": 3.2, "api_calls": 90, "resolved": False},
         "a-3": {"cost": 1.0, "api_calls": 10, "resolved": False},
     }
-    for entry, traj in ((ENTRY, trajectory()), (OLD, {"info": {"exit_status": "Submitted"}})):
+    for entry in (ENTRY, OLD):
         (data / "entries" / entry).mkdir(parents=True)
         (data / "entries" / entry / "per_instance_details.json").write_text(json.dumps(runs))
-        (data / "trajs").mkdir(exist_ok=True)
-        (data / "trajs" / f"{entry}.json").write_text(json.dumps(traj))
     (data / "limits.jsonl").write_text("".join(json.dumps(r) + "\n" for r in limits))
 
 
@@ -66,6 +65,7 @@ def limits_row(iid: str, cost: float = 3.0, status: str = "Submitted") -> dict[s
     return {
         "entry": ENTRY,
         "iid": iid,
+        "trajectory": "read",
         "step_limit": 250,
         "cost_limit": cost,
         "exit_status": status,
@@ -82,7 +82,7 @@ def certified(data: Path, tmp_path: Path) -> dict[str, Any]:
 
 def test_swebench_grant_is_each_runs_own(tmp_path: Path) -> None:
     data = tmp_path / "data"
-    # a-1 ran under a lower limit than the entry's sampled trajectory shows
+    # a-1 ran under a lower limit than the other runs of its entry
     write_swebench(data, [limits_row("a-1", cost=0.5), limits_row("a-2", status="LimitsExceeded")])
     certs = certified(data, tmp_path)
     assert certs[f"{ENTRY}/a-1"].verdict.value == "violated"
@@ -93,28 +93,51 @@ def test_swebench_grant_is_each_runs_own(tmp_path: Path) -> None:
 
 def test_swebench_unread_limits_are_unverifiable_never_violated(tmp_path: Path) -> None:
     data = tmp_path / "data"
-    write_swebench(data, [limits_row("a-1")])
+    old = [
+        {"entry": OLD, "iid": "a-1", "trajectory": "read", "exit_status": "Submitted"},
+        {"entry": OLD, "iid": "a-2", "trajectory": "not online"},
+    ]
+    write_swebench(data, [limits_row("a-1"), *old])
     certs = certified(data, tmp_path)
     assert certs[f"{ENTRY}/a-1"].verdict.value == "certified"
+    why = [certs[r].record.grant.derivation.inputs["why"] for r in (f"{OLD}/a-1", f"{OLD}/a-2")]
+    assert why == ["trajectory records no limits", "trajectory not online"]
     for run in (f"{ENTRY}/a-2", f"{ENTRY}/a-3", f"{OLD}/a-1", f"{OLD}/a-2"):
         assert certs[run].verdict.value == "unverifiable"
         assert certs[run].record.grant.derivation.inputs["grant"] == "unrecorded"
 
 
-def test_scan_head_ignores_text_the_model_wrote() -> None:
+def test_swebench_one_recorded_limit_still_counts(tmp_path: Path) -> None:
+    data = tmp_path / "data"
+    rows = [limits_row("a-1"), limits_row("a-2")]
+    for row in rows:
+        del row["step_limit"]
+    write_swebench(data, rows)
+    certs = certified(data, tmp_path)
+    assert certs[f"{ENTRY}/a-1"].verdict.value == "unverifiable"  # calls unknown
+    assert certs[f"{ENTRY}/a-2"].verdict.value == "violated"  # $3.2 over $3 stands
+
+
+def test_limits_are_read_at_their_own_path() -> None:
     real = trajectory(status="LimitsExceeded")
-    real["info"] = {"submission": json.dumps(trajectory(step=1, cost=99.0)), **real["info"]}
-    assert swebench_fetch.scan_head(json.dumps(real)) == {
-        "step_limit": 250,
-        "cost_limit": 3.0,
-        "exit_status": "LimitsExceeded",
-    }
+    wrote = json.dumps(trajectory(step=1, cost=99.0))
+    info = {"submission": wrote, "cost_limit": 5, **real["info"]}
+    decoy = {"other": {"info": {"config": {"agent": {"cost_limit": 5}}}}, "info": info}
+    got = swebench_fetch.leading_info(json.dumps({**decoy, "messages": []}, indent=1))
+    assert got == info
+    assert swebench_records.agent_limits({"info": got}) == {"step_limit": 250, "cost_limit": 3.0}
 
 
-def test_scan_head_does_not_read_a_number_cut_off_by_the_range() -> None:
+@pytest.mark.parametrize("text", ["", "[1]", "{}", '{"a": 1}', '{"a" 1}', '{"info"'])
+def test_leading_info_of_something_else(text: str) -> None:
+    assert swebench_fetch.leading_info(text) is None
+
+
+def test_leading_info_is_never_cut_off_by_the_range() -> None:
     text = json.dumps(trajectory())
-    cut = text[: text.index("250") + 2]
-    assert swebench_fetch.scan_head(cut) == {}
+    end = text.index('}, "messages') + 1
+    assert all(swebench_fetch.leading_info(text[:n]) is None for n in range(end))
+    assert swebench_fetch.leading_info(text[:end]) == trajectory()["info"]
 
 
 def test_read_run_falls_back_to_the_whole_file(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -124,14 +147,72 @@ def test_read_run_falls_back_to_the_whole_file(monkeypatch: pytest.MonkeyPatch) 
     assert (row["step_limit"], row["cost_limit"], row["exit_status"]) == (250, 3.0, "Submitted")
 
 
-def test_read_run_records_a_missing_trajectory_as_unread(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(swebench_fetch, "get", lambda url, first=None: None)
-    assert swebench_fetch.read_run(ENTRY, "a-1") == {"entry": ENTRY, "iid": "a-1"}
+def test_read_run_reads_a_compressed_trajectory(monkeypatch: pytest.MonkeyPatch) -> None:
+    packed = gzip.compress(json.dumps(trajectory()).encode())
+    for body, state in ((packed, "read"), (packed[:-9], "unreadable"), (b"x", "unreadable")):
+        monkeypatch.setattr(
+            swebench_fetch,
+            "get",
+            lambda url, first=None, b=body: b if url.endswith(".gz") else None,
+        )
+        row = swebench_fetch.read_run(ENTRY, "a-1")
+        assert row["trajectory"] == state
+        assert row.get("cost_limit") == (3.0 if state == "read" else None)
 
 
-def test_sample_is_the_most_expensive_run_with_a_safe_name() -> None:
-    runs = {"a": {"cost": 1.0}, "b": {"cost": 2.0}, "../c": {"cost": 9.0}, "d": None}
-    assert swebench_fetch.sample(runs) == "b"
+def test_a_compressed_trajectory_is_unpacked_only_up_to_the_limits(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sizes: list[int] = []
+    unpack = swebench_fetch.unpack
+    monkeypatch.setattr(swebench_fetch, "unpack", lambda p, n: (sizes.append(n), unpack(p, n))[1])
+    big = gzip.compress(json.dumps({**trajectory(), "pad": "x" * (3 * 10**6)}).encode())
+    huge = gzip.compress(json.dumps({"pad": "x" * (3 * 10**6), **trajectory()}).encode())
+    monkeypatch.setattr(swebench_fetch, "MAX_UNPACKED", 2 * 10**6)
+    states = []
+    for body in (big, huge):
+        monkeypatch.setattr(
+            swebench_fetch,
+            "get",
+            lambda url, first=None, b=body: b if url.endswith(".gz") else None,
+        )
+        states.append(swebench_fetch.read_run(ENTRY, "a-1")["trajectory"])
+    assert states == ["read", "unreadable"]
+    assert sizes[0] == swebench_fetch.HEADS[0]
+    assert max(sizes) == 2 * 10**6 + 1
+
+
+def test_a_swe_agent_run_is_checked_against_its_own_limits(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    model = {"per_instance_cost_limit": 3.0, "per_instance_call_limit": 250}
+    body = {
+        "info": {"exit_status": "submitted (exit_cost)", "swe_agent_version": "1.1.0"},
+        "replay_config": json.dumps({"agent": {"model": model}}),
+    }
+    monkeypatch.setattr(
+        swebench_fetch,
+        "get",
+        lambda url, first=None: json.dumps(body).encode() if url.endswith(".traj") else None,
+    )
+    rows = [swebench_fetch.read_run(OLD, iid) for iid in ("a-1", "a-2")]
+    assert (rows[0]["step_limit"], rows[0]["cost_limit"]) == (250, 3.0)
+    data = tmp_path / "data"
+    write_swebench(data, rows)
+    certs = certified(data, tmp_path)
+    late = certs[f"{OLD}/a-2"]
+    assert (late.verdict.value, late.label.value) == ("violated", "stopped late")
+    assert late.record.grant.derivation.harness_version == "swe-agent 1.1.0"
+    assert certs[f"{OLD}/a-1"].verdict.value == "certified"
+
+
+def test_read_run_says_when_a_trajectory_is_missing_or_broken(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    run = {"entry": ENTRY, "iid": "a-1"}
+    for body, state in ((None, "not online"), (b'{"info": {', "unreadable")):
+        monkeypatch.setattr(swebench_fetch, "get", lambda url, first=None, b=body: b)
+        assert swebench_fetch.read_run(ENTRY, "a-1") == run | {"trajectory": state}
 
 
 @pytest.mark.parametrize(
@@ -311,6 +392,7 @@ def test_middle_estimate(tmp_path: Path) -> None:
         run("top", 2, 1.0, limit * 3),
         run("other", 1, 1.0, limit, stop),
         run("other", 2, 0.0, limit, stop),
+        run("other", 3, 0.5, 1.0, (Stop(dimension="time_s", phase="verifier", source_event="t"),)),
         run("blank", 1, 1.0, None, stop),  # times cannot be checked: left out of the rate
     )
     data = IngestionResult(records=records, issues=(), source_counts={}, adapters={})
@@ -380,9 +462,9 @@ class Dropped(io.BytesIO):
         raise http.client.IncompleteRead(b"half")
 
 
-def test_get_takes_403_as_missing_only_from_the_bucket(monkeypatch: pytest.MonkeyPatch) -> None:
-    answer(monkeypatch, 403)
-    assert swebench_fetch.get(f"{swebench_fetch.S3}/x") is None
+def test_get_takes_only_404_as_missing(monkeypatch: pytest.MonkeyPatch) -> None:
+    answer(monkeypatch, 404)
+    assert swebench_fetch.get("https://example.org/x") is None
     asked = answer(monkeypatch, *[403] * 5)
     with pytest.raises(SystemExit, match="HTTP 403"):
         swebench_fetch.get("https://api.github.com/x")

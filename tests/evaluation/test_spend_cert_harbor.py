@@ -96,8 +96,9 @@ def write_trial(
             "started_at": _stamp(begin),
             "finished_at": _stamp(begin + agent_sec),
         }
-    if exception:
-        result["exception_info"] = {"exception_type": exception, "exception_message": SECRET}
+    result["exception_info"] = (
+        {"exception_type": exception, "exception_message": SECRET} if exception else None
+    )
     if reward is not None:
         result["verifier_result"] = {"rewards": {"reward": reward}}
     result.update(extra or {})
@@ -297,6 +298,29 @@ def test_config_precedence(tmp_path: Path) -> None:
     assert data.records[0].grant.limits["time_s"].value == 8100
     (issue,) = data.issues
     assert issue.key == data.records[0].key and issue.dimensions == {"time_s"}
+
+
+def test_missing_configuration_is_unknown_not_the_default(tmp_path: Path) -> None:
+    write_trial(tmp_path, trial="none", extra={"config": None})
+    write_trial(tmp_path, trial="default", cfg={"timeout_multiplier": None})
+    data = load(tmp_path)
+    by_run = {c.record.run_id: c for c in certify_runs(data, cfg()).certificates}
+    none, default = by_run["sub-a/job1/none"], by_run["sub-a/job1/default"]
+    assert none.record.grant.limits["time_s"].bound is Bound.UNKNOWN
+    assert none.record.grant.derivation.inputs["timeout_multiplier"] is None
+    assert none.verdict.value == "unverifiable"
+    assert [i.source for i in data.issues] == ["harbor:sub-a/job1/none/result.json"]
+    assert default.verdict.value == "certified"
+    assert harbor.legacy(data)["sub-a"]["trials"] == 2
+
+
+def test_stop_status_needs_the_exception_field(tmp_path: Path) -> None:
+    path = write_trial(tmp_path) / "result.json"
+    assert load(tmp_path).records[0].stop_status is StopStatus.OBSERVED
+    result = json.loads(path.read_text())
+    del result["exception_info"]
+    path.write_text(json.dumps(result))
+    assert load(tmp_path).records[0].stop_status is StopStatus.NOT_REPORTED
 
 
 def test_agreeing_sibling_config_no_issue(tmp_path: Path) -> None:

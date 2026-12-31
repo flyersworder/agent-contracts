@@ -64,7 +64,12 @@ def middle_estimate(data, top=TOP, tau=harbor.TIME_TOLERANCE_S):
     cfg = dataclasses.replace(tbench_config(data), time_tolerance_s=tau)
     by_arm, std = verdicts(data, tau)
     checkable = {a for a, v in by_arm.items() if v["unverifiable"] < sum(v.values())}
-    stopped = [r for r in data.records if r.arm in checkable - {top} and r.stops]
+    # stops of the setup or the verifier are not stops at the agent's limit
+    stopped = [
+        r
+        for r in data.records
+        if r.arm in checkable - {top} and any(s.phase == "agent" for s in r.stops)
+    ]
     solved = sum(r.score == 1 for r in stopped)
     rate = solved / len(stopped)
     # A task's score is the mean of its trials, so each trial weighs 1/(its task's trials).

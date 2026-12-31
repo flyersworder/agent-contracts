@@ -286,6 +286,14 @@ why they differ.
     beyond-standard count is 69.
   - C5 "standard" re-scoring of pilot-real gives score 0.7011, rank 7, as the
     pilot said. (Rank 8 until 2026-12-29.)
+  - These two figures use the pilot's settings: `legacy()` leaves timed-out
+    trials out of the 69, and `missing="exclude"` drops the trials without a
+    score. The paper counts every trial past the standard grant (70) and uses
+    `missing="as_failure"`, as Harbor's own summaries do: 0.692, joint rank 7.
+  - Adapter version 3 (2026-12-31): a trial that records no configuration has an
+    unknown grant, where version 2 assumed Harbor's default multiplier of 1, and
+    a trial without the `exception_info` field has an unknown stop status. All
+    32,803 trials record both, so no verdict changed.
 
 **DABStep (four models x four arms)**
 

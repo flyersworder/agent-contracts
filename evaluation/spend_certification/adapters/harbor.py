@@ -70,7 +70,9 @@ from evaluation.spend_certification.adapters._fields import FieldCheck
 if TYPE_CHECKING:
     from collections.abc import Collection, Mapping
 
-HARBOR_ADAPTER = ("harbor", "2")  # 2: times without a timezone accepted, copied ones not
+# 2: times without a timezone accepted, copied ones not
+# 3: a trial without its configuration has an unknown grant, not the default one
+HARBOR_ADAPTER = ("harbor", "3")
 TIME_TOLERANCE_S = 60.0
 HARBOR_SOURCE = (
     "harbor-framework/harbor",
@@ -356,7 +358,7 @@ def _grant(base: float, inputs: dict[str, Any], commit: str, version: str) -> Gr
 
 
 def _unknown_time(inputs: dict[str, Any], base: Any, commit: str, version: str) -> Grant:
-    """The grant when a raw timeout input is out of range: time is unknown, not rounded."""
+    """The grant when the timeout inputs are missing or out of range: time is unknown."""
     return Grant(
         limits={
             **{d: Limit(bound=Bound.UNBOUNDED) for d in _UNBOUNDED},
@@ -499,10 +501,13 @@ def load(
         inputs = {
             name: value if name in wide else _number(value, name) for name, value in wl.items()
         }
-        if inputs["timeout_multiplier"] is None:
+        # Harbor's default is 1 where a recorded configuration leaves the field
+        # out; a trial with no configuration says nothing about its multiplier.
+        configured = isinstance(r.get("config"), dict)
+        if configured and inputs["timeout_multiplier"] is None:
             inputs["timeout_multiplier"] = 1.0
-        applied_wide = not wide and not _applied_in_range(base, inputs)
-        if wide or applied_wide:
+        applied_wide = configured and not wide and not _applied_in_range(base, inputs)
+        if not configured or wide or applied_wide:
             grant = _unknown_time(inputs, base, commit, version)
         else:
             grant = _grant(base, inputs, commit, version)
@@ -546,11 +551,22 @@ def load(
             consumption=Consumption(tokens=tokens, cost_usd=cost, elapsed_s=elapsed),
             score=None if score is None else float(score),
             stops=stops,
-            stop_status=StopStatus.OBSERVED,
+            # Harbor writes the field, null if nothing was raised; without it, no
+            # stop is known, not even that there was none.
+            stop_status=StopStatus.OBSERVED if "exception_info" in r else StopStatus.NOT_REPORTED,
             provenance=_provenance(exc_type, r.get("agent_execution"), check),
             source=source,
         )
         records.append(record)
+        if not configured:
+            issues.append(
+                IngestionIssue(
+                    source=source,
+                    message="the trial records no configuration, so its limit is unknown",
+                    key=key,
+                    dimensions=frozenset({"time_s"}),
+                )
+            )
         if wide:
             issues.append(
                 IngestionIssue(
@@ -705,6 +721,8 @@ def legacy(data: IngestionResult) -> dict[str, dict[str, int]]:
         mult = inp["agent_timeout_multiplier"]
         if mult is None:
             mult = inp["timeout_multiplier"]
+        if mult is None:  # no configuration recorded; the pilot took the default
+            mult = 1.0
         limit = override if override is not None else base
         if cap is not None:
             limit = min(limit, cap)

@@ -39,8 +39,10 @@ PYTHONPATH=. uv run python evaluation/spend_certification/paper_analysis/tbench_
 export TBENCH_TIMEOUTS=timeouts.json
 ```
 
-**SWE-bench.** The first command reads the limits and exit status in all 13,441 public
-trajectories that record limits, and resumes if interrupted. The second writes the
+**SWE-bench.** The first command reads the limits and exit status in the trajectories of all
+20,441 runs of the 41 entries with per-run results, and resumes if interrupted. It takes about
+12 minutes. SWE-bench moved the trajectories from an S3 bucket to GitHub on 29 December 2026;
+the 13,441 runs read from the bucket before then give the same limits and exit statuses. The second writes the
 generic [record format](../../../docs/spend-certification-record-format.md):
 
 ```bash

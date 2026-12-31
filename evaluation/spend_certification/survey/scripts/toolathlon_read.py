@@ -1,5 +1,10 @@
 # ruff: noqa: C408, SIM115
-# Kept as it ran when the survey's data was read; only reformatted.
+# Kept as it ran when the survey's data was read, reformatted. The last step, which
+# writes the file certify_cases.py reads, was missing here and was added later.
+#
+# Needs toolx/tree.json, the dataset's file list from the Hugging Face API:
+# https://huggingface.co/api/datasets/hkust-nlp/Toolathlon-Verified_Trajectories/tree/main
+import csv
 import json
 import os
 import subprocess
@@ -79,3 +84,12 @@ for f in fs:
     if os.path.exists(p):
         os.remove(p)
     print(f, len(r["runs"]), r.get("error", "ok"), flush=True)
+
+FIELDS = ("lim", "status", "t0", "t1", "req", "at", "turns")
+HEAD = ("limit", "status", "start", "end", "requests", "assistant_turns", "total_turns")
+with open("toolathlon_runs.csv", "w", newline="") as fh:
+    writer = csv.writer(fh, lineterminator="\n")
+    writer.writerow(("archive", "run", *HEAD))
+    for archive in sorted(out):
+        for run in out[archive]["runs"]:
+            writer.writerow((archive, run["p"], *(run[k] for k in FIELDS)))

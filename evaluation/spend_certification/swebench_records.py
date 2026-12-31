@@ -13,22 +13,25 @@ Usage::
 - ``entries/<entry>/per_instance_details.json``: per run ``cost``,
   ``api_calls`` and ``resolved`` (github.com/SWE-bench/experiments,
   ``evaluation/verified/<entry>``);
-- ``trajs/<entry>.json``: one sampled trajectory per entry, which shows whether
-  the entry records its limits at all (``info.config.agent``);
-- ``limits.jsonl``: for every run of the entries that do, the limits and the
-  exit status its own trajectory records.
+- ``limits.jsonl``: for every run, whether its own trajectory is online and the
+  limits (``info.config.agent``) and exit status it records.
 
 The grant follows mini-SWE-agent's ``DefaultAgent``: before each model call it
 stops with ``LimitsExceeded`` once ``0 < step_limit <= n_calls`` or
 ``0 < cost_limit <= cost`` (``src/minisweagent/agents/default.py``, the same
 check in v1.17.2 and v2.0.0). So ``step_limit`` bounds model calls
 (``iterations``) and ``cost_limit`` bounds ``cost_usd``; a limit of 0 means
-none. The agent has no run-level time, token or tool-call limit (only a
+none. Two early entries ran in SWE-agent 1.0.1 and 1.1.0, which stops after a
+call once ``0 < per_instance_call_limit < api_calls`` or
+``0 < per_instance_cost_limit < instance_cost`` (``sweagent/agent/models.py``),
+with an exit status that names ``exit_cost`` for either limit. Both harnesses
+let the call that crosses a limit run. Neither has a run-level time, token or tool-call limit (only a
 per-command timeout), so those three are unbounded.
 
-Each run's grant is read from its OWN trajectory. A run of an entry that records
-no limits, or whose trajectory could not be read, gets ``unknown`` limits, so it
-is unverifiable on cost and calls, never violated. A cost of $0 is not a recorded
+Each run's grant is read from its OWN trajectory, and each limit on its own: a
+limit that is not recorded is ``unknown``, and the other still counts, so an
+excess over it is a violation. A run that records neither limit, or whose
+trajectory could not be read, is unverifiable on cost and calls, never violated. A cost of $0 is not a recorded
 cost (it is written as an issue). A run's stop is ``observed`` only where its exit
 status was read; elsewhere it is ``not_reported``. Entry names and instance ids
 come from downloaded data and are accepted only as plain names.
@@ -43,13 +46,18 @@ import sys
 from pathlib import Path
 from typing import Any, TypeGuard
 
-ADAPTER = "swebench-bash-only@2"
-ADAPTER_VERSION = "2"
+ADAPTER = "swebench-bash-only@3"
+ADAPTER_VERSION = "3"
 COMPARISON = "swebench-verified-bash-only"
 FORMULA = (
     "mini-SWE-agent DefaultAgent: stop before a model call once 0 < step_limit <= "
     "n_calls or 0 < cost_limit <= cost; limits from the run's own trajectory "
     "(info.config.agent); no run-level time, token or tool-call limit"
+)
+SWE_AGENT_FORMULA = (
+    "SWE-agent: stop after a model call once 0 < per_instance_call_limit < api_calls or "
+    "0 < per_instance_cost_limit < instance_cost; limits from the run's own trajectory "
+    "(replay_config.agent.model); no run-level time, token or tool-call limit"
 )
 SAFE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
 VERSION = re.compile(r"mini-(v\d+\.\d+\.\d+)")
@@ -93,22 +101,10 @@ def _limit(value: object, *, count: bool) -> dict[str, Any]:
 UNKNOWN = {"iterations": {"bound": "unknown"}, "cost_usd": {"bound": "unknown"}}
 
 
-def agent_limits(trajectory: object) -> tuple[Any, Any] | None:
-    """(step_limit, cost_limit) of a parsed trajectory, or None unless both are recorded."""
+def agent_limits(trajectory: object) -> dict[str, Any]:
+    """The limits a parsed trajectory records, each only if it is there."""
     agent = _dict(_dict(_dict(_dict(trajectory).get("info")).get("config")).get("agent"))
-    step, cost = agent.get("step_limit"), agent.get("cost_limit")
-    return (step, cost) if _num(step) and _num(cost) else None
-
-
-def _entry_gap(trajs: Path, entry: str) -> str | None:
-    """Why an entry records no limits, or None if its sampled trajectory does."""
-    f = trajs / f"{entry}.json"
-    if not f.exists():
-        return "trajectory not online"
-    traj = _load_object(f)
-    if traj is None:
-        return "trajectory unreadable"
-    return None if agent_limits(traj) else "trajectory records no limits"
+    return {name: agent[name] for name in ("step_limit", "cost_limit") if _num(agent.get(name))}
 
 
 def _read_limits(path: Path) -> dict[tuple[str, str], dict[str, Any]]:
@@ -118,13 +114,13 @@ def _read_limits(path: Path) -> dict[tuple[str, str], dict[str, Any]]:
     }
 
 
-def _grant(gap: str | None, row: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+def _grant(row: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
     """(limits for cost_usd and iterations, derivation inputs) for one run."""
     step, cost = row.get("step_limit"), row.get("cost_limit")
-    if gap is None and not (_num(step) and _num(cost)):  # both recorded, or neither counts
-        gap = "the run's own limits could not be read"
-    if gap is not None:
-        return UNKNOWN, {"grant": "unrecorded", "why": gap}
+    if step is None and cost is None:
+        trajectory = row.get("trajectory", "not read")
+        why = "records no limits" if trajectory == "read" else trajectory
+        return UNKNOWN, {"grant": "unrecorded", "why": f"trajectory {why}"}
     return (
         {"iterations": _limit(step, count=True), "cost_usd": _limit(cost, count=False)},
         {"grant": "recorded", "step_limit": step, "cost_limit": cost},
@@ -168,7 +164,6 @@ def convert(data: Path) -> tuple[list[dict[str, Any]], list[dict[str, Any]], int
             )
             continue
         entry = d.name
-        gap = _entry_gap(data / "trajs", entry)
         version = VERSION.search(entry)
         for iid, v in runs.items():
             if not isinstance(v, dict) or not _safe(iid):
@@ -178,10 +173,18 @@ def convert(data: Path) -> tuple[list[dict[str, Any]], list[dict[str, Any]], int
                 )
                 continue
             row = own.get((entry, iid), {})
-            limits, inputs = _grant(gap, row)
-            derivation: dict[str, Any] = {"adapter": ADAPTER, "formula": FORMULA, "inputs": inputs}
-            if version:
-                derivation["harness_version"] = f"mini-swe-agent {version.group(1)}"
+            limits, inputs = _grant(row)
+            swe_agent = str(row.get("harness", "")).startswith("swe-agent ")
+            harness = row["harness"] if swe_agent else None
+            if harness is None and version:
+                harness = f"mini-swe-agent {version.group(1)}"
+            derivation: dict[str, Any] = {
+                "adapter": ADAPTER,
+                "formula": SWE_AGENT_FORMULA if swe_agent else FORMULA,
+                "inputs": inputs,
+            }
+            if harness:
+                derivation["harness_version"] = harness
             grant = {
                 "limits": {
                     "tokens": {"bound": "unbounded"},
@@ -210,16 +213,16 @@ def convert(data: Path) -> tuple[list[dict[str, Any]], list[dict[str, Any]], int
                 "grant": grant,
                 "consumption": {"cost_usd": cost, "iterations": calls},
             }
-            if status == "LimitsExceeded":
+            if status == "LimitsExceeded" or (swe_agent and "exit_cost" in str(status)):
                 record["stops"] = [
                     {
                         "dimension": _stop_dimension(limits, cost, calls),
                         "phase": "agent",
-                        "source_event": "exit_status=LimitsExceeded",
+                        "source_event": f"exit_status={status}",
                     }
                 ]
-            if version:
-                record["provenance"] = {"harness": f"mini-swe-agent {version.group(1)}"}
+            if harness:
+                record["provenance"] = {"harness": harness}
             records.append({"kind": "record", "record": record})
             if _num(raw_cost) and raw_cost == 0:
                 issues.append(

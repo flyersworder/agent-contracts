@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from evaluation.spend_certification.survey.scripts import certify_cases
+from evaluation.spend_certification.survey.scripts import agreement, certify_cases
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -57,3 +57,21 @@ def test_toolathlon_runs_are_not_published_and_the_case_says_so(tmp_path: Path) 
         certify_cases.main(DATA, tmp_path, ["toolathlon"])
     assert COMMITTED["toolathlon"][0]["verdicts"] == {"unverifiable": 3867}
     assert certify_cases.default_cases(DATA) == PUBLIC_CASES
+
+
+def test_the_logged_agreement_is_what_the_answers_give() -> None:
+    log = (DATA.parent / "results.md").read_text()
+    (main_a, sample_a), (main_b, sample_b) = agreement.load("a"), agreement.load("b")
+    assert (len(main_a), len(sample_a)) == (39, 16)
+    rows = {
+        line.split()[1].lower(): [cell.split()[0] for cell in line.split("|")[2:4]]
+        for line in log[log.index("| Question | Main survey") :].splitlines()[2:]
+        if line.startswith("| ")
+    }
+    assert rows == {
+        q: [
+            str(agreement.agreement(main_a, main_b, q)[0]),
+            str(agreement.agreement(sample_a, sample_b, q)[0]),
+        ]
+        for q in agreement.QUESTIONS
+    }
