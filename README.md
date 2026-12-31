@@ -367,6 +367,11 @@ the JSONL record format. See
 [`docs/spend-certification.md`](./docs/spend-certification.md) and the
 [record format](./docs/spend-certification-record-format.md).
 
+We used it to check 80,225 agent runs from six public benchmarks and two
+experiments of our own. The blog post
+[Can You Trust a Benchmark Score You Can't Check?](https://flyersworder.github.io/can-you-trust-a-benchmark-score/)
+shows what we found.
+
 ## Research: the causal-chamber pillar
 
 Beyond the library, this repository hosts an empirical research pillar that
@@ -380,14 +385,17 @@ parallel roles, relay, negotiating team) on two
 causal graph is known by construction, so a recovered graph can be graded
 objectively rather than by an LLM judge.
 
-**2,221 cells, $94.05, zero errored cells, two chambers, two models.** Of 24
-topology-vs-loop contrasts, 10 resolve and 9 favour a single sequential loop.
+**19,839 runs, $175.27, two chambers, three models** (as of September 2026; one
+run errored, in a pre-launch probe). With every call at the same reasoning
+effort, a two-agent team does worse than a single sequential loop where it covers
+fewer variables. Across 28 comparisons with the loop, no multi-agent advantage
+survives correction for multiple comparisons.
 
 - [`docs/chamber-results.md`](./docs/chamber-results.md) — every experiment and
   what it showed
 - [`docs/chamber-harness-validity-register.md`](./docs/chamber-harness-validity-register.md)
-  — 19 harness defects that each changed, or could have changed, a number.
-  **Read this before trusting any figure**; six of them looked like findings first.
+  — 42 entries on what changed, or could have changed, a number.
+  **Read this before trusting any figure**; several looked like findings first.
 - [`docs/causal_chamber_validation_plan.md`](./docs/causal_chamber_validation_plan.md)
   — the full experiment plan
 
