@@ -160,6 +160,28 @@ def test_read_run_reads_a_compressed_trajectory(monkeypatch: pytest.MonkeyPatch)
         assert row.get("cost_limit") == (3.0 if state == "read" else None)
 
 
+def test_a_compressed_trajectory_is_unpacked_only_up_to_the_limits(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sizes: list[int] = []
+    unpack = swebench_fetch.unpack
+    monkeypatch.setattr(swebench_fetch, "unpack", lambda p, n: (sizes.append(n), unpack(p, n))[1])
+    big = gzip.compress(json.dumps({**trajectory(), "pad": "x" * (3 * 10**6)}).encode())
+    huge = gzip.compress(json.dumps({"pad": "x" * (3 * 10**6), **trajectory()}).encode())
+    monkeypatch.setattr(swebench_fetch, "MAX_UNPACKED", 2 * 10**6)
+    states = []
+    for body in (big, huge):
+        monkeypatch.setattr(
+            swebench_fetch,
+            "get",
+            lambda url, first=None, b=body: b if url.endswith(".gz") else None,
+        )
+        states.append(swebench_fetch.read_run(ENTRY, "a-1")["trajectory"])
+    assert states == ["read", "unreadable"]
+    assert sizes[0] == swebench_fetch.HEADS[0]
+    assert max(sizes) == 2 * 10**6 + 1
+
+
 def test_a_swe_agent_run_is_checked_against_its_own_limits(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

@@ -31,6 +31,7 @@ import http.client
 import io
 import json
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -49,7 +50,8 @@ SUBMISSIONS = "https://raw.githubusercontent.com/SWE-bench-submissions"
 GITHUB_TRAJS = {"20260901_mini-v2.4.2_gemini-3-5-flash": "2f6637a2557da1f7b5f2b583ab7090a077bbeed2"}
 HEADS = (16 * 1024, 128 * 1024, 1024 * 1024)  # then the whole file
 WORKERS = 12
-MAX_UNPACKED = 2 * 1024**3
+MAX_UNPACKED = 512 * 1024**2  # files are packed above 95 MB
+UNPACKING = threading.Lock()  # one whole file in memory at a time
 SPACE = " \t\r\n"
 
 
@@ -125,14 +127,37 @@ def leading_info(text: str) -> dict[str, Any] | None:
             return None
 
 
-def gunzip(packed: bytes) -> bytes:
-    """The unpacked file, or nothing if it is broken or too large to be a trajectory."""
+def unpack(packed: bytes, size: int) -> bytes:
+    """At most the first ``size`` unpacked bytes, or nothing if the file is broken."""
     try:
         with gzip.open(io.BytesIO(packed)) as fh:
-            body = fh.read(MAX_UNPACKED + 1)
+            return fh.read(size)
     except (OSError, EOFError, zlib.error):
         return b""
-    return body if len(body) <= MAX_UNPACKED else b""
+
+
+def recorded(info: object) -> dict[str, Any]:
+    """The limits and exit status in a trajectory's ``info``, each only if it is there."""
+    info = _dict(info)
+    status = info.get("exit_status")
+    found = {"trajectory": "read"} | agent_limits({"info": info})
+    return found | ({"exit_status": status} if isinstance(status, str) else {})
+
+
+def read_packed(packed: bytes) -> dict[str, Any]:
+    """The same from a compressed trajectory, unpacking no more of it than needed."""
+    for size in HEADS:
+        info = leading_info(unpack(packed, size).decode("utf-8", "ignore"))
+        if info is not None:
+            return recorded(info)
+    with UNPACKING:
+        body = unpack(packed, MAX_UNPACKED + 1)
+        try:
+            if len(body) > MAX_UNPACKED:
+                return {"trajectory": "unreadable"}
+            return recorded(_dict(json.loads(body)).get("info"))
+        except ValueError:
+            return {"trajectory": "unreadable"}
 
 
 def read_swe_agent(entry: str, iid: str) -> dict[str, Any]:
@@ -160,30 +185,23 @@ def read_run(entry: str, iid: str) -> dict[str, Any]:
     """What this run's own trajectory records; each field only if it is there."""
     row: dict[str, Any] = {"entry": entry, "iid": iid}
     url = trajectory_url(entry, iid)
-    info = whole = None
+    info: Any = None
     for size in HEADS:
         body = get(url, size)
         if body is None:  # files over 95 MB are stored compressed
             packed = get(f"{url}.gz")
             if packed is None:
                 return row | read_swe_agent(entry, iid)
-            whole = gunzip(packed)
-            break
+            return row | read_packed(packed)
         info = leading_info(body.decode("utf-8", "ignore"))
         if info is not None:
             break
     if info is None:
         try:
-            if whole is None:
-                whole = get(url)
-            info = _dict(json.loads(whole or b"")).get("info")
+            info = _dict(json.loads(get(url) or b"")).get("info")
         except ValueError:
             return row | {"trajectory": "unreadable"}
-    info = _dict(info)
-    row |= {"trajectory": "read"} | agent_limits({"info": info})
-    if isinstance(info.get("exit_status"), str):
-        row["exit_status"] = info["exit_status"]
-    return row
+    return row | recorded(info)
 
 
 def fetch_entries(data: Path) -> dict[str, dict[str, Any]]:
