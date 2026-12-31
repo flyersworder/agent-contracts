@@ -15,7 +15,7 @@ the survey; the changes made for publication are listed below.
 | `answers/` | The raw answers of both passes (`a_*` first pass, `b_*` second pass), one file per group of benchmarks. Both passes were done by AI assistants working from the same protocol without seeing each other's answers. |
 | `results.md` | The results log: outcomes, where the passes disagreed and how each case was settled, what was recounted from the data, the later re-checks, and the slips made on the way. |
 | `run_data/` | Per-run fields extracted from benchmark records: limit, usage, time, stop and score. No transcripts. |
-| `scripts/` | The scripts that read the records, and `certify_cases.py`, which certifies four benchmarks through the generic record format. |
+| `scripts/` | The scripts that read the records, `certify_cases.py`, which certifies four benchmarks through the generic record format, and `agreement.py`, which counts how often the two passes agreed on each question. |
 
 ## Reproducing the verdicts
 
@@ -48,7 +48,7 @@ be downloaded; `tests/evaluation/test_survey_tb41_recount.py` checks the split.
 - **Toolathlon is published as totals.** Its run records are a gated dataset
   whose terms do not allow redistributing them, so `run_data/toolathlon_archives.csv`
   gives counts per archive. `scripts/toolathlon_read.py` writes the per-run
-  file that `certify_cases.py` needs for the Toolathlon case; its summary in
+  file (`toolathlon_runs.csv`, in the folder it is run from) that `certify_cases.py` needs for the Toolathlon case; its summary in
   `run_data/certification_summary.json` was computed from that file.
 - **One local file path** in an answer file reads `<repository>/`.
 - **The data folder is named `run_data/` here.** The documents were written
@@ -57,7 +57,8 @@ be downloaded; `tests/evaluation/test_survey_tb41_recount.py` checks the split.
   part of the survey.
 - **Three large files are gzipped**; the scripts read either form.
 - **The scripts were reformatted** by the repository's formatter. The short
-  ones that read records are otherwise kept as they ran.
+  ones that read records are otherwise kept as they ran, except that the last
+  step of `toolathlon_read.py` was missing until 31 December 2026.
 
 ## Limits
 

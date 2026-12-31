@@ -19,7 +19,7 @@ from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 from pathlib import Path
 
-from evaluation.spend_certification.swebench_fetch import S3, WORKERS, get
+from evaluation.spend_certification.swebench_fetch import WORKERS, get, submission_url
 
 DEFAULT = ("20260226_mini-v2.0.0_gemini-3-pro-high",)
 COST_LIMIT = 3.0
@@ -36,7 +36,7 @@ def resolved(report: object) -> bool | None:
 
 
 def outcome(entry: str, iid: str) -> bool | None:
-    body = get(f"{S3}/{entry}/logs/{iid}/report.json")
+    body = get(f"{submission_url(entry)}/{iid}/report.json")
     return None if body is None else resolved(json.loads(body))
 
 

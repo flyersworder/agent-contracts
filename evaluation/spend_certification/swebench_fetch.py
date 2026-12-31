@@ -8,26 +8,33 @@ Writes the layout ``swebench_records.py`` reads:
 
 - ``entries/<entry>/per_instance_details.json`` for every mini-SWE-agent entry
   in github.com/SWE-bench/experiments, at a pinned commit;
-- ``trajs/<entry>.json``: one whole trajectory per entry, that of its most
-  expensive run (ties broken by model calls, then instance id);
-- ``limits.jsonl``: one line per run of every entry whose sampled trajectory
-  records limits, with the limits and exit status in that run's own trajectory.
+- ``limits.jsonl``: one line per run of every entry, with whether that run's own
+  trajectory is online and, if so, the limits and exit status it records.
+
+The trajectories were in an S3 bucket until 2026-12-29, when SWE-bench moved
+them to one GitHub repository per entry and closed the bucket.
 
 Trajectories are large, so only as much of each is downloaded as is needed to
-reach those three fields. Downloaded files are untrusted data: they are only
-parsed as JSON or searched for the three fields, and entry names and instance
-ids are accepted only as plain names before they reach a path or a URL.
+reach its top-level ``info`` object. The limits are read at their own path in
+that object (``info.config.agent``), never by searching the text for a name.
+Two early entries ran in SWE-agent, whose ``.traj`` files keep the limits in
+``replay_config``; those are read whole.
+Downloaded files are untrusted data: they are only parsed as JSON, and entry
+names and instance ids are accepted only as plain names before they reach a
+path or a URL.
 """
 
 from __future__ import annotations
 
+import gzip
 import http.client
+import io
 import json
-import re
 import sys
 import time
 import urllib.error
 import urllib.request
+import zlib
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -36,14 +43,14 @@ from typing import Any
 from evaluation.spend_certification.swebench_records import _dict, _num, _safe, agent_limits
 
 EXPERIMENTS = "40f164d5b8f1d249bf95a6df8b74b577fd8e519d"
-S3 = "https://swe-bench-submissions.s3.amazonaws.com/bash-only"
-# The one entry whose trajectories are in a GitHub repository, not the S3 bucket.
+# One repository per entry; SWE-bench reads each one's main branch, so no commit is pinned.
+SUBMISSIONS = "https://raw.githubusercontent.com/SWE-bench-submissions"
+# The one entry that was never in the bucket: its own repository, pinned.
 GITHUB_TRAJS = {"20260901_mini-v2.4.2_gemini-3-5-flash": "2f6637a2557da1f7b5f2b583ab7090a077bbeed2"}
 HEADS = (16 * 1024, 128 * 1024, 1024 * 1024)  # then the whole file
-WORKERS = 24
-# A quote inside a JSON string is escaped, so text the model wrote cannot match.
-LIMIT = r'"{}"\s*:\s*(-?\d+(?:\.\d+)?)\s*[,}}]'
-EXIT = re.compile(r'"exit_status"\s*:\s*"([^"\\]*)"')
+WORKERS = 12
+MAX_UNPACKED = 2 * 1024**3
+SPACE = " \t\r\n"
 
 
 def trajectory_url(entry: str, iid: str) -> str:
@@ -52,7 +59,11 @@ def trajectory_url(entry: str, iid: str) -> str:
             f"https://raw.githubusercontent.com/SWE-bench/{entry}/{GITHUB_TRAJS[entry]}"
             f"/trajs/{iid}.traj.json"
         )
-    return f"{S3}/{entry}/trajs/{iid}/{iid}.traj.json"
+    return f"{submission_url(entry)}/{iid}/{iid}.traj.json"
+
+
+def submission_url(entry: str) -> str:
+    return f"{SUBMISSIONS}/verified_{entry}/main"
 
 
 def get(url: str, first: int | None = None) -> bytes | None:
@@ -65,8 +76,7 @@ def get(url: str, first: int | None = None) -> bytes | None:
             with urllib.request.urlopen(request, timeout=60) as response:
                 return response.read() if first is None else response.read(first)
         except urllib.error.HTTPError as exc:
-            # the bucket answers 403 for a missing key; elsewhere 403 is a refusal
-            if exc.code == 404 or (exc.code == 403 and url.startswith(S3)):
+            if exc.code == 404:  # 403 is a refusal, not an absence
                 return None
             error = f"HTTP {exc.code}"
         except (OSError, http.client.HTTPException) as exc:
@@ -83,49 +93,97 @@ def save(path: Path, body: bytes) -> None:
     part.replace(path)
 
 
-def scan_head(text: str) -> dict[str, Any]:
-    """The three fields, as far as the start of a trajectory shows them."""
-    found: dict[str, Any] = {}
-    for name in ("step_limit", "cost_limit"):
-        if m := re.search(LIMIT.format(name), text):
-            found[name] = json.loads(m.group(1))
-    if m := EXIT.search(text):
-        found["exit_status"] = m.group(1)
-    return found
+def leading_info(text: str) -> dict[str, Any] | None:
+    """The top-level ``info`` object, if this start of a trajectory holds all of it.
+
+    Walks the top-level members in order, so a key of the same name deeper in the
+    file, or in text the model wrote, is never taken for it.
+    """
+    decoder = json.JSONDecoder()
+
+    def skip(i: int) -> int:
+        while i < len(text) and text[i] in SPACE:
+            i += 1
+        return i
+
+    at = skip(0)
+    if text[at : at + 1] != "{":
+        return None
+    while True:
+        try:
+            key, at = decoder.raw_decode(text, skip(at + 1))
+            at = skip(at)
+            if not isinstance(key, str) or text[at : at + 1] != ":":
+                return None
+            value, at = decoder.raw_decode(text, skip(at + 1))
+        except ValueError:  # cut off by the range
+            return None
+        if key == "info":
+            return _dict(value)
+        at = skip(at)
+        if text[at : at + 1] != ",":
+            return None
 
 
-def read_run(entry: str, iid: str) -> dict[str, Any]:
-    row: dict[str, Any] = {"entry": entry, "iid": iid}
-    url = trajectory_url(entry, iid)
-    for size in HEADS:
-        body = get(url, size)
-        if body is None:
-            return row
-        found = scan_head(body.decode("utf-8", "replace"))
-        if len(found) == 3:
-            return row | found
+def gunzip(packed: bytes) -> bytes:
+    """The unpacked file, or nothing if it is broken or too large to be a trajectory."""
     try:
-        whole = json.loads(get(url) or b"")
+        with gzip.open(io.BytesIO(packed)) as fh:
+            body = fh.read(MAX_UNPACKED + 1)
+    except (OSError, EOFError, zlib.error):
+        return b""
+    return body if len(body) <= MAX_UNPACKED else b""
+
+
+def read_swe_agent(entry: str, iid: str) -> dict[str, Any]:
+    """The same fields from a SWE-agent trajectory, under the names used for the others."""
+    body = get(f"{submission_url(entry)}/{iid}/{iid}.traj")
+    if body is None:
+        return {"trajectory": "not online"}
+    try:
+        whole = _dict(json.loads(body))
+        config = whole.get("replay_config")
+        config = _dict(json.loads(config) if isinstance(config, str) else config)
     except ValueError:
-        return row
-    limits = agent_limits(whole)
-    if limits:
-        row["step_limit"], row["cost_limit"] = limits
-    status = _dict(_dict(whole).get("info")).get("exit_status")
-    if isinstance(status, str):
-        row["exit_status"] = status
+        return {"trajectory": "unreadable"}
+    info = _dict(whole.get("info"))
+    model = _dict(_dict(config.get("agent")).get("model"))
+    names = {"step_limit": "per_instance_call_limit", "cost_limit": "per_instance_cost_limit"}
+    row = {"trajectory": "read", "harness": f"swe-agent {info.get('swe_agent_version')}"}
+    row |= {ours: model[theirs] for ours, theirs in names.items() if _num(model.get(theirs))}
+    if isinstance(info.get("exit_status"), str):
+        row["exit_status"] = info["exit_status"]
     return row
 
 
-def sample(details: dict[str, Any]) -> str:
-    """The entry's most expensive run."""
-
-    def rank(iid: str) -> tuple[float, float, str]:
-        run = _dict(details[iid])
-        cost, calls = run.get("cost"), run.get("api_calls")
-        return (cost if _num(cost) else 0.0, calls if _num(calls) else 0.0, iid)
-
-    return max((i for i in details if _safe(i)), key=rank)
+def read_run(entry: str, iid: str) -> dict[str, Any]:
+    """What this run's own trajectory records; each field only if it is there."""
+    row: dict[str, Any] = {"entry": entry, "iid": iid}
+    url = trajectory_url(entry, iid)
+    info = whole = None
+    for size in HEADS:
+        body = get(url, size)
+        if body is None:  # files over 95 MB are stored compressed
+            packed = get(f"{url}.gz")
+            if packed is None:
+                return row | read_swe_agent(entry, iid)
+            whole = gunzip(packed)
+            break
+        info = leading_info(body.decode("utf-8", "ignore"))
+        if info is not None:
+            break
+    if info is None:
+        try:
+            if whole is None:
+                whole = get(url)
+            info = _dict(json.loads(whole or b"")).get("info")
+        except ValueError:
+            return row | {"trajectory": "unreadable"}
+    info = _dict(info)
+    row |= {"trajectory": "read"} | agent_limits({"info": info})
+    if isinstance(info.get("exit_status"), str):
+        row["exit_status"] = info["exit_status"]
+    return row
 
 
 def fetch_entries(data: Path) -> dict[str, dict[str, Any]]:
@@ -157,19 +215,7 @@ def main(argv: list[str]) -> int:
         return 2
     data = Path(argv[1])
     entries = fetch_entries(data)
-    jobs: list[tuple[str, str]] = []
-    for entry, details in entries.items():
-        path = data / "trajs" / f"{entry}.json"
-        if not path.exists():
-            body = get(trajectory_url(entry, sample(details)))
-            if body is None:
-                print(f"trajectory not online: {entry}")
-                continue
-            save(path, body)
-        if agent_limits(json.loads(path.read_text())):
-            jobs += [(entry, iid) for iid in details if _safe(iid)]
-        else:
-            print(f"no limits recorded: {entry}")
+    jobs = [(entry, iid) for entry, details in entries.items() for iid in details if _safe(iid)]
     out = data / "limits.jsonl"
     done = set()
     if out.exists():
@@ -178,13 +224,14 @@ def main(argv: list[str]) -> int:
         save(out, "".join(lines).encode())
         done = {(r["entry"], r["iid"]) for r in map(json.loads, lines)}
     todo = [j for j in jobs if j not in done]
-    print(f"reading limits from {len(todo)} trajectories ({len(done)} already read)", flush=True)
+    print(f"reading {len(todo)} trajectories ({len(done)} already read)", flush=True)
     with ThreadPoolExecutor(WORKERS) as pool, out.open("a") as fh:
         for row in pool.map(lambda j: read_run(*j), todo):
             fh.write(json.dumps(row) + "\n")
     rows = [json.loads(line) for line in out.read_text().splitlines()]
     seen = Counter((r.get("step_limit"), r.get("cost_limit")) for r in rows)
-    print(f"{len(rows)} trajectories; (step_limit, cost_limit): {dict(seen)}")
+    print(f"{len(rows)} runs: {dict(Counter(r['trajectory'] for r in rows))}")
+    print(f"(step_limit, cost_limit): {dict(seen)}")
     print(f"exit status: {dict(Counter(r.get('exit_status') for r in rows))}")
     return 0
 
