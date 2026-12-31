@@ -367,6 +367,11 @@ the JSONL record format. See
 [`docs/spend-certification.md`](./docs/spend-certification.md) and the
 [record format](./docs/spend-certification-record-format.md).
 
+We used it to check 80,225 agent runs from six public benchmarks and two
+experiments of our own. The blog post
+[Can You Trust a Benchmark Score You Can't Check?](https://flyersworder.github.io/can-you-trust-a-benchmark-score/)
+shows what we found.
+
 ## Research: the causal-chamber pillar
 
 Beyond the library, this repository hosts an empirical research pillar that
