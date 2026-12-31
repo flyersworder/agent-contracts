@@ -102,6 +102,47 @@ collinearity threshold 0.999. MDE = 2.8 * sd * sqrt(2/n) throughout.
 
 ---
 
+## AT `high` EFFORT GLM'S LOOP BEATS THE COVERAGE RULE ON THE LIGHT TUNNEL UNDER GES AND PC + EXOGENEITY AT 1500 ROWS; IT DOES SO BY BUYING EVERY VARIABLE AT ITS STRONGEST SETTING (2026-12-30/31, GLM 5.3 Flash at `high`, LT k=30, `runs/glm-high-sweep/`, $6.29)
+
+Pre-registered in `docs/superpowers/specs/2026-12-30-glm-high-effort-prereg.md`, to test a lead
+found after the fact in 50 runs of 16 September. 300 runs on new seeds: 100 plain loops, 100 loops
+told the goal, 100 new rule lists. The sweep stopped at its $5 limit after 132 runs and was resumed
+at $11 before any score was read. None failed, no random pick, all on BaseTen. GES on
+local/Accelerate, PC on VPS/OpenBLAS; 9 seeds, clustered by distinct set, 95% Welch, directed F1.
+Script: `glm_high_effort_analysis.py`. R = beyond the MDE.
+
+| F1 | loop (58 sets) | told loop (40 sets) | rule (100 sets) | loop − rule | told loop − rule |
+|---|---|---|---|---|---|
+| GES, 1500 rows | 0.669 | 0.679 | 0.656 | +0.013 [+0.003, +0.024] | +0.023 [+0.014, +0.032] R |
+| PC + exo, 1500 | 0.583 | 0.588 | 0.564 | +0.019 [+0.015, +0.024] R | +0.024 [+0.020, +0.028] R |
+| plain PC, 1500 (descriptive) | 0.439 | 0.444 | 0.453 | −0.014 [−0.020, −0.008] R | −0.009 [−0.015, −0.002] |
+| GES, 300 rows | 0.598 | 0.612 | 0.597 | +0.001 [−0.010, +0.011] | +0.015 [+0.006, +0.024] |
+| PC + exo, 300 | 0.504 | 0.508 | 0.500 | +0.003 [−0.001, +0.008] | +0.007 [+0.002, +0.013] R |
+| plain PC, 300 (descriptive) | 0.430 | 0.437 | 0.428 | +0.002 [−0.003, +0.007] | +0.009 [+0.004, +0.014] R |
+
+**Registered reading: both loops BEAT THE RULE.** P1 and P2 held. P3 failed: the told loop beats the
+plain loop under both estimators, barely (+0.010 [+0.001, +0.018] under GES, +0.005 [+0.000, +0.010]
+under PC + exo). Against the 30 archived rule lists both loops lead by +0.020 to +0.030, all R.
+
+**The lead depends on the setting.** At 300 rows only the told loop keeps it. Under plain PC at 1500
+rows the rule leads both loops.
+
+**What the agents buy (exploratory, seen after the scores).** The most common set, 41 of 100 plain
+and 57 of 100 told runs, is exactly the reference experiment plus each of the other 29 variables once
+at its strongest available setting (20 strong, 9 medium where the menu has no strong one). The rule
+covers the same variables but draws medium or strong at random, 10 strong on average. That set scores
+0.680 under GES and 0.588 under PC + exo in the agents' purchase orders. So the lead is over this
+rule, not over every simple rule; `2026-12-31-full-strength-rule-prereg.md` adds the stronger one.
+
+**Behaviour.** Variables covered per run: loop 29.2, told loop 29.7. The plain loop writes a median of
+2,878 tokens per purchase and costs $0.049 per run, the told loop 440 and $0.014. Loops were asked
+again after an unreadable reply in 45 and 36 of 100 runs.
+
+**Limits.** One model, one testbed, one budget. It says nothing about V4.1 or the wind tunnel at
+`high`. "No agent reliably beats the rule" holds at `low` effort only.
+
+---
+
 ## ON A SECOND MODEL, STATING THE GOAL AGAIN HELPS ON THE LIGHT TUNNEL; THE DATA ANALYST'S WIND-TUNNEL GAIN IS SMALL, SHOWS UNDER ONE ESTIMATOR ONLY AND VANISHES WITH EQUAL ROWS (2026-12-30, GLM 5.3 Flash at `low`, LT k=30 and WT k=21, `runs/goal-data-sweep/`, $5.71)
 
 Pre-registered in `docs/superpowers/specs/2026-12-29-goal-data-glm-prereg.md`

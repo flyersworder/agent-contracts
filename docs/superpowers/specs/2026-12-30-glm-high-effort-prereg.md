@@ -68,6 +68,18 @@ About $0.02 per run at BaseTen's price and September's token counts, so about **
 runs, and 2 to 4 hours with eight at a time. Hard stop at $5. If it is hit, no score is read until
 the author decides whether to finish the seeds.
 
+## Amendment, 30 December, before any score was read
+
+The sweep hit the $5 hard stop at 18:41 with 132 of 300 runs finished ($3.54): 42 plain loops, 43
+told loops, 47 rule lists, all ok, no random pick. The author decided to finish all 300 with the hard
+stop at **$11**. Design, seeds, arms and readings are unchanged; the eight runs cut off by the stop
+are run again from their seeds.
+
+- The plain loop costs $0.065 per run, not $0.02, and writes about 3,200 tokens per purchase.
+- Loops repeat purchase sets more than in September: 24 distinct sets in 42 plain runs, 18 in 43 told
+  ones. With about 50 distinct sets in 100 runs, a true lead of 0.015 is found about 70% of the time
+  under GES and 96% under PC + exogeneity; a lead of 0.010, 41% and 75%.
+
 ## Known limits
 
 One model, one testbed, one budget, one wording of the goal. The September result chose this test, so
