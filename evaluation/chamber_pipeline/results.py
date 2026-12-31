@@ -82,10 +82,13 @@ class RunRecord:
             unparseable response and fell back to a random unspent
             experiment. A nonzero value means the cell's "LLM selection"
             was partly random; equal to `n_llm_calls` means it was entirely
-            random. None for non-LLM variants and for cells recorded before
+            random. In the `one_shot*` arms, which name the whole budget in one
+            call, it counts the names a random draw had to add or drop (0 for
+            every such cell recorded before 2026-12-31). None for non-LLM variants and for cells recorded before
             this field existed (the M4b pilot).
         n_selection_reminders: How many replies of the shared loop were asked
-            again because they named nothing on the menu. Always 0 unless
+            again because they named nothing on the menu, or of a `one_shot*`
+            arm because they did not name exactly the budget. Always 0 unless
             `--selection-reminders` is set; None for cells recorded before
             this field existed. The data analyst's own reminders are in its
             trace, not here.

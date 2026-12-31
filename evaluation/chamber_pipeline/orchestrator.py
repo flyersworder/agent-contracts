@@ -296,6 +296,15 @@ AGENT_REGISTRY: tuple[AgentSpec, ...] = (
         kind="llm_single",
         static_kwargs=MappingProxyType({"shuffle_menu": True}),
     ),
+    # `one_shot` with the paragraph `llm_pc_goal` gets.
+    AgentSpec(
+        name="one_shot_goal",
+        run=one_shot_agent,
+        chambers=("lt", "wt"),
+        accepts_llm=True,
+        kind="llm_single",
+        static_kwargs=MappingProxyType({"note": SCORING_GOAL}),
+    ),
     # The loop with the data's verdict in the prompt: every `feedback_interval`
     # purchases PC runs on what was bought and the next prompts carry which
     # menu entries perturb a still-unreached variable. Same budget, calls and

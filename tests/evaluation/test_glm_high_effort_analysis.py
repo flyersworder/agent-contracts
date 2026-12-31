@@ -40,6 +40,8 @@ def test_the_launch_script_runs_the_registered_design():
     assert f"glm-high {RUNS} {SEED_START} 8 0.5 lt" in block
     assert "watch 5 8 runs/glm-high-lt-" in block
     assert SOURCE == "glm-high-lt-glm-5.3-flash"
-    # Every other sweep in this script stays at the corpus's `low`.
+    # Every other sweep stays at the corpus's `low`, but for the one that
+    # compares efforts (its batches and its pilot).
     assert '--selection-effort "${EFFORT:-low}"' in text
-    assert text.count("EFFORT=") == 1
+    assert block.count("EFFORT=") == 1
+    assert text.count("EFFORT=$e ") == 2 and text.count("EFFORT=") == 3

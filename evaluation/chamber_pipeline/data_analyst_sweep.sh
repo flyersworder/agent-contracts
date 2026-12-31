@@ -9,6 +9,7 @@
 #   data_analyst_sweep.sh launch-wind   (specs/2026-12-28-goal-wind-tunnel-prereg.md)
 #   data_analyst_sweep.sh pilot-glm | launch-glm   (specs/2026-12-29-goal-data-glm-prereg.md)
 #   data_analyst_sweep.sh launch-glm-high   (specs/2026-12-30-glm-high-effort-prereg.md)
+#   data_analyst_sweep.sh pilot-loop-goal | launch-loop-goal   (specs/2026-12-31-loop-goal-effort-prereg.md)
 #   data_analyst_sweep.sh watch LIMIT IN_FLIGHT RECORDS_PREFIX SESSION...
 set -euo pipefail
 
@@ -66,6 +67,22 @@ sweep() { # model variants [name seeds seed-start workers budget chamber]
     --out "runs/$name-$chamber-$1.parquet"
 }
 
+loop_goal() { # low-workers high-workers: ten seeds at a time, both efforts side by side
+  # Effort is set per process. In one long sweep each, `low` would end hours
+  # before `high`, and a change at the provider would look like an effort effect.
+  local v41=deepseek-v4.1-flash-1214 arms=one_shot,one_shot_goal,llm_pc,llm_pc_goal start e w
+  export REMINDERS=2
+  for start in 1900 1910 1920 1930 1940; do
+    for e in low high; do
+      w=$1; [[ $e == high ]] && w=$2
+      EFFORT=$e bash "$0" sweep $v41 $arms "loop-goal-$e" 10 "$start" "$w" 0.5 lt \
+        >> "runs/loop-goal-$e-lt-$v41.log" 2>&1 &
+    done
+    wait
+    echo "$(date '+%F %T') batch $start ended"
+  done
+}
+
 case ${1:-} in
   watch) shift; watch "$@" ;;
   sweep) shift; sweep "$@" ;;
@@ -109,6 +126,22 @@ case ${1:-} in
     tmux new -d -s glm-watch "bash $0 watch 5 8 runs/goal-data- glm-lt glm-wt > runs/goal-data-watch.log 2>&1"
     tmux ls
     ;;
+  loop-goal) shift; loop_goal "$@" ;;
+  launch-loop-goal)
+    tmux new -d -s loop-goal "bash $0 loop-goal 2 6 > runs/loop-goal-batches.log 2>&1"
+    tmux new -d -s lg-watch "bash $0 watch ${LIMIT:?} 8 runs/loop-goal-[lh] loop-goal > runs/loop-goal-watch.log 2>&1"
+    tmux ls
+    ;;
+  pilot-loop-goal)
+    # Effort is set per process, so each effort is its own session and file.
+    v41=deepseek-v4.1-flash-1214 arms=one_shot,one_shot_goal,llm_pc,llm_pc_goal
+    for e in low high; do
+      n=loop-goal-pilot-$e
+      tmux new -d -s "lg-$e" "EFFORT=$e REMINDERS=2 bash $0 sweep $v41 $arms $n 3 1890 3 0.5 lt > runs/$n-lt-$v41.log 2>&1"
+    done
+    tmux new -d -s lg-watch "INTERVAL=20 bash $0 watch 1 6 runs/loop-goal-pilot- lg-low lg-high > runs/loop-goal-pilot-watch.log 2>&1"
+    tmux ls
+    ;;
   pilot-glm)
     # REMINDERS=2: the loop asks again as often as the analyst does.
     glm=glm-5.3-flash arms=llm_pc,llm_pc_neutral,llm_pc_goal,data_analyst_goal
@@ -117,5 +150,5 @@ case ${1:-} in
     tmux new -d -s glm-watch "INTERVAL=20 bash $0 watch 5 8 runs/glm-pilot- glm-lt glm-wt > runs/glm-pilot-watch.log 2>&1"
     tmux ls
     ;;
-  *) echo "usage: $0 launch | launch-goal | launch-topology | launch-wind | pilot-glm | launch-glm | launch-glm-high | watch LIMIT IN_FLIGHT PREFIX SESSION..." >&2; exit 2 ;;
+  *) echo "usage: $0 launch | launch-goal | launch-topology | launch-wind | pilot-glm | launch-glm | launch-glm-high | pilot-loop-goal | launch-loop-goal | watch LIMIT IN_FLIGHT PREFIX SESSION..." >&2; exit 2 ;;
 esac

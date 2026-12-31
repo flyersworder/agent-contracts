@@ -219,3 +219,65 @@ class TestOneShotShuffle:
         assert b.chambers == a.chambers and b.kind == a.kind and b.accepts_llm
         assert dict(a.static_kwargs) == {}
         assert dict(b.static_kwargs) == {"shuffle_menu": True}
+
+
+class TestOneShotGoalAndReminders:
+    """`one_shot_goal` is `one_shot` plus the told loop's paragraph, and a reply
+    that misses the budget is asked again only when reminders are on."""
+
+    @staticmethod
+    def _run(arm: str, replies: list[int], monkeypatch, reminders: str | None):
+        """Each reply names that many menu entries; the last one repeats."""
+        from evaluation.chamber_pipeline.agents import SELECTION_REMINDERS_ENV
+
+        if reminders is None:
+            monkeypatch.delenv(SELECTION_REMINDERS_ENV, raising=False)
+        else:
+            monkeypatch.setenv(SELECTION_REMINDERS_ENV, reminders)
+        seen: list[list[dict[str, str]]] = []
+
+        def fake(**kw):
+            seen.append(kw["messages"])
+            text = kw["messages"][1]["content"]
+            menu = [ln for ln in text.split("Menu:\n")[1].split("\n\n")[0].split("\n") if ln]
+            count = replies[min(len(seen), len(replies)) - 1]
+            resp = type("R", (), {})()
+            message = type("M", (), {"content": "\n".join(menu[:count])})()
+            resp.choices = [type("C", (), {"message": message})()]
+            resp.usage = type("U", (), {"prompt_tokens": 1, "completion_tokens": 1})()
+            return resp
+
+        record = run_cell(get_spec(arm), "lt", "standard", budget_k=5, seed=3, llm=fake)
+        assert record.status == "ok"
+        assert len(set((record.chosen_experiments or "").split(","))) == 5
+        return record, seen
+
+    def test_the_goal_is_the_only_difference(self, monkeypatch) -> None:
+        from evaluation.chamber_pipeline.llm_planner import SCORING_GOAL
+
+        _, plain = self._run("one_shot", [5], monkeypatch, None)
+        _, told = self._run("one_shot_goal", [5], monkeypatch, None)
+        assert len(plain) == len(told) == 1
+        assert told[0][0]["content"] == f"{plain[0][0]['content']}\n\n{SCORING_GOAL}"
+        assert told[0][1:] == plain[0][1:]
+
+    def test_without_reminders_a_short_reply_is_topped_up_and_counted(self, monkeypatch) -> None:
+        record, seen = self._run("one_shot", [3], monkeypatch, None)
+        assert len(seen) == 1
+        assert (record.n_selection_fallbacks, record.n_selection_reminders) == (2, 0)
+
+    def test_a_wrong_count_is_asked_again(self, monkeypatch) -> None:
+        record, seen = self._run("one_shot_goal", [7, 5], monkeypatch, "2")
+        assert [m["role"] for m in seen[1]] == ["system", "user", "assistant", "user"]
+        assert "names 7 different" in seen[1][-1]["content"]
+        assert (record.n_selection_fallbacks, record.n_selection_reminders) == (0, 1)
+
+    def test_the_reply_closest_to_the_budget_is_kept(self, monkeypatch) -> None:
+        record, seen = self._run("one_shot", [4, 0, 1], monkeypatch, "2")
+        assert len(seen) == 3
+        assert (record.n_selection_fallbacks, record.n_selection_reminders) == (1, 2)
+
+    def test_it_stops_asking_after_the_limit(self, monkeypatch) -> None:
+        record, seen = self._run("one_shot", [0], monkeypatch, "2")
+        assert len(seen) == 3
+        assert (record.n_selection_fallbacks, record.n_selection_reminders) == (5, 2)

@@ -112,7 +112,7 @@ class TestAgentRegistry:
         single-call arm (register §24), plus the three blind n-scout arms of
         the three-agent ablation (2026-09-15), the GES-feedback arm and the
         data analyst (2026-12-22)."""
-        assert len(AGENT_REGISTRY) == 34
+        assert len(AGENT_REGISTRY) == 35
 
     def test_registry_names_are_unique(self) -> None:
         names = [s.name for s in AGENT_REGISTRY]
@@ -157,6 +157,7 @@ class TestAgentRegistry:
                 "effect_feedback",
                 "blackboard_feedback",
                 "one_shot_shuffle",
+                "one_shot_goal",
                 # Three-agent ablation (2026-09-15).
                 "fan_in_homog3",
                 "fan_in_varsplit",

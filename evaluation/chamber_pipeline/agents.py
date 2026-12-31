@@ -125,6 +125,11 @@ LLMCallable = Callable[..., Any]
 # generously costs nothing and removes the failure mode instead of relocating
 # it to a larger k. Calibrate any future change on a LATE-loop call.
 _SELECTION_MAX_TOKENS = 32768
+# One pass puts the reasoning for the whole budget into a single call, so both
+# limits are larger there: V4.1 at `high` wrote 20,085 tokens in 105 s on the
+# first pilot run (2026-12-31), against caps of 32,768 and 300 s sized for one pick.
+_BATCH_MAX_TOKENS = 131072
+_BATCH_TIMEOUT_SECONDS = 1800.0
 
 # Pinned explicitly rather than inherited. M4b never set this and silently
 # tracked DeepSeek's default; that default then rose (M4b's ~509 output
@@ -1947,6 +1952,13 @@ def _resolve_batch_selection(
     return [m for m in menu if m in set(chosen)], n_over, n_short
 
 
+def _batch_reminder(named: int, budget: int) -> str:
+    return (
+        f"That names {named} different experiment(s) from the menu, not {budget}. "
+        f"Reply with exactly {budget} different experiment names from the menu, one per line."
+    )
+
+
 def one_shot_agent(
     adapter: ContractedChamberAgent,
     model: str = "openrouter/deepseek/deepseek-v4-flash",
@@ -1955,6 +1967,7 @@ def one_shot_agent(
     *,
     llm: LLMCallable | None = None,
     shuffle_menu: bool = False,
+    note: str | None = None,
 ) -> pd.DataFrame:
     """Pick the whole budget in ONE call, then infer. The no-history control.
 
@@ -1970,6 +1983,12 @@ def one_shot_agent(
     cells), so the arm's bound is set by a handful of selections however many
     cells run. The permutation is the only difference: same menu, same
     budget, same call, same parse against the unshuffled menu.
+
+    `note` (the `one_shot_goal` spec) adds one paragraph to the system message,
+    as in the told loop. A reply that does not name exactly the budget is asked
+    again as often as the loop's is (`selection_reminders`, 0 by default), and
+    the reply closest to the budget is kept. Names a seeded draw still had to
+    add or drop count as fallbacks.
     """
     from evaluation.chamber_pipeline.llm_planner import build_batch_select_prompt
 
@@ -1984,15 +2003,34 @@ def one_shot_agent(
     prompt_menu = list(menu)
     if shuffle_menu:
         _random.Random(f"one-shot-menu:{seed}").shuffle(prompt_menu)
-    response = llm(
-        model=model,
-        messages=build_batch_select_prompt(prompt_menu, budget),
-        max_tokens=_SELECTION_MAX_TOKENS,
-        extra_body={"reasoning": {"effort": selection_reasoning_effort()}},
-    )
-    chosen, n_over, n_short = _resolve_batch_selection(
-        _parse_name_list(response, menu), menu, budget, seed, "one_shot"
-    )
+    messages = with_note(build_batch_select_prompt(prompt_menu, budget), note)
+    asked = 0
+    best: list[str] | None = None
+    while True:
+        response = llm(
+            model=model,
+            messages=messages,
+            max_tokens=_BATCH_MAX_TOKENS,
+            timeout=_BATCH_TIMEOUT_SECONDS,
+            extra_body={"reasoning": {"effort": selection_reasoning_effort()}},
+        )
+        named = _parse_name_list(response, menu)
+        if best is None or abs(len(named) - budget) < abs(len(best) - budget):
+            best = named
+        if len(named) == budget or asked >= selection_reminders():
+            break
+        asked += 1
+        if (reminded := getattr(llm, "record_selection_reminder", None)) is not None:
+            reminded()
+        messages = [
+            *messages,
+            {"role": "assistant", "content": _response_text(response) or "(empty)"},
+            {"role": "user", "content": _batch_reminder(len(named), budget)},
+        ]
+    chosen, n_over, n_short = _resolve_batch_selection(best, menu, budget, seed, "one_shot")
+    if (fell_back := getattr(llm, "record_selection_fallback", None)) is not None:
+        for _ in range(n_over + n_short):
+            fell_back()
     dfs = [adapter.query_intervention(name) for name in chosen]
     adapter.coordination_stats = {
         "n_experiments_distinct": len(set(chosen)),

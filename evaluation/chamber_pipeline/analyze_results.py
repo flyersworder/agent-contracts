@@ -71,6 +71,7 @@ VARIANT_COLORS: dict[str, str] = {
     "fan_in_agg": "#17becf",  # cyan — rung-1 ablation, not a rung
     "one_shot": "#bcbd22",  # olive — the no-history control
     "one_shot_shuffle": "#8c8c1a",  # dark olive — the same arm, menu order permuted per seed
+    "one_shot_goal": "#dbdb8d",
     "critique": "#393b79",  # indigo — executor-evaluator
     "shared_blackboard": "#00838f",  # teal — two voices, one record
     "adaptive_feedback": "#ad1457",  # magenta — the loop told what it has learned
@@ -112,6 +113,7 @@ VARIANT_LABELS: dict[str, str] = {
     "fan_in_agg": "Ensemble (aggregator honored)",
     "one_shot": "One-shot (no history)",
     "one_shot_shuffle": "One-shot, shuffled menu",
+    "one_shot_goal": "One-shot, told the scoring",
     "critique": "Critique (executor-evaluator)",
     "shared_blackboard": "Shared blackboard (two voices)",
     "adaptive_feedback": "Adaptive feedback (loop + PC summary)",
@@ -151,6 +153,7 @@ VARIANT_MARKERS: dict[str, str] = {
     "fan_in_agg": "P",
     "one_shot": "*",
     "one_shot_shuffle": "p",
+    "one_shot_goal": "*",
     "critique": "h",
     "shared_blackboard": "8",
     "adaptive_feedback": "X",
@@ -188,6 +191,7 @@ VARIANT_LINESTYLES: dict[str, str | tuple[int, tuple[int, ...]]] = {
     "fan_in_agg": (0, (3, 1, 1, 1)),
     "one_shot": "dashdot",
     "one_shot_shuffle": (0, (3, 1, 1, 1, 1, 1)),
+    "one_shot_goal": "--",
     "critique": "dotted",
     "shared_blackboard": (0, (5, 1, 1, 1)),
     "adaptive_feedback": (0, (1, 1)),
@@ -237,6 +241,7 @@ VARIANT_ORDER: tuple[str, ...] = (
     "fan_in_varsplit3",
     "one_shot",
     "one_shot_shuffle",
+    "one_shot_goal",
     "critique",
     "shared_blackboard",
     "adaptive_feedback",
@@ -1136,6 +1141,9 @@ def harness_validity_report(df: pd.DataFrame) -> pd.DataFrame:
     for (agent, budget), grp in df.groupby(["agent_name", "budget_k"], sort=True):
         ok = grp[grp["status"] == "ok"]
         calls = ok["n_llm_calls"].sum() if "n_llm_calls" in ok.columns else 0
+        if str(agent).startswith("one_shot"):
+            # One call names the whole budget and fallbacks are counted per name.
+            calls = int(budget) * len(ok)
         fb = ok["n_selection_fallbacks"].sum() if "n_selection_fallbacks" in ok.columns else 0
         pc = ok["n_pc_degeneracies"].sum() if "n_pc_degeneracies" in ok.columns else 0
         if "n_collinear_dropped" in ok.columns and len(ok):
