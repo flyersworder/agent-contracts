@@ -102,6 +102,60 @@ collinearity threshold 0.999. MDE = 2.8 * sd * sqrt(2/n) throughout.
 
 ---
 
+## A LOOP THAT SEES ONLY ITS OWN PURCHASES LOSES TO ONE PASS WHEN IT HAS NEITHER A STATED GOAL NOR HIGH EFFORT; THE GOAL AND HIGH EFFORT EACH HELP AND PARTLY REPLACE EACH OTHER; NO VERSION BEATS A FULL-STRENGTH COVERAGE RULE (2026-12-31, V4.1 Flash, LT k=30, `runs/loop-goal-sweep/`, $3.20)
+
+Pre-registered in `docs/superpowers/specs/2026-12-31-loop-goal-effort-prereg.md`. One pass or a loop ×
+told the goal or not × effort `low` or `high`, 50 runs each, 400 in all. Every run ok with 30 distinct
+purchases, no random pick, all on Doubleword. GES on local/Accelerate, PC on VPS/OpenBLAS; 9 seeds,
+directed F1, 95% Welch–Satterthwaite. **The unit is the run**, not the distinct set as in the sections
+below, because one pass repeats its lists. Script: `loop_goal_effort_analysis.py`.
+
+**Registered main effects at 1500 rows: loop HURTS, goal HELPS, effort HELPS. P1 to P4 all held.**
+
+| average effect | GES | PC + exo | plain PC (descriptive) |
+|---|---|---|---|
+| loop − one pass | −0.025 [−0.032, −0.018] | −0.007 [−0.011, −0.004] | −0.012 [−0.017, −0.008] |
+| told − not told | +0.031 [+0.024, +0.038] | +0.028 [+0.025, +0.032] | +0.010 [+0.006, +0.014] |
+| `high` − `low` | +0.019 [+0.012, +0.026] | +0.007 [+0.003, +0.010] | +0.012 [+0.008, +0.016] |
+
+At 300 rows all nine keep their sign and exclude zero.
+
+| F1 at 1500 rows | GES | PC + exo | plain PC | distinct lists in 50 runs | buys the full-strength list | cost per run |
+|---|---|---|---|---|---|---|
+| one pass, `low` | 0.654 | 0.555 | 0.443 | 7 | 6% | $0.0003 |
+| one pass, `high` | 0.668 | 0.563 | 0.447 | 2 | 28% | $0.0006 |
+| one pass, told, `low` | 0.677 | 0.583 | 0.443 | 5 | 94% | $0.0004 |
+| one pass, told, `high` | 0.672 | 0.574 | 0.444 | 4 | 60% | $0.0014 |
+| loop, `low` | 0.586 | 0.527 | 0.399 | 49 | 0% | $0.0087 |
+| loop, `high` | 0.650 | 0.559 | 0.443 | 36 | 12% | $0.0256 |
+| loop, told, `low` | 0.664 | 0.582 | 0.442 | 20 | 88% | $0.0070 |
+| loop, told, `high` | 0.670 | 0.578 | 0.443 | 23 | 72% | $0.0199 |
+
+**The averages come mostly from one version (descriptive).** The plain loop at `low` covers 26.9
+variables, the others 29.6 to 30.0. Against one pass it loses 0.068 under GES and 0.028 under PC + exo. Once the loop is
+told the goal, the loss is 0.013 [0.002, 0.023] at `low` and not shown at `high` under GES, and not shown at
+either effort under PC + exo. At 300 rows the told loop is slightly ahead of one pass under both PC
+variants (+0.004 to +0.010; one of the four not clear). High effort lifts the plain loop by 0.064 and 0.032 and shows no gain once the goal
+is stated. So the finding is not that loops hurt, but that this loop adds nothing that a goal or more
+effort does not.
+
+**Against the rules.** The full-strength rule buys each variable once at its strongest setting
+(`2026-12-31-full-strength-rule-prereg.md`, `runs/strong-rule/`, 100 lists). At k=30 and 1500 rows it
+beats the ordinary rule by +0.028 [+0.019, +0.037] under GES (0.682) and +0.025 [+0.022, +0.029] under
+PC + exo (0.588); at k=6, k=15 and 300 rows no difference is shown. Seven of the eight versions score below it
+under both estimators. The eighth, one pass told the goal at `low`, is NOT SHOWN to differ
+(−0.005 [−0.012, +0.001] and −0.004 [−0.009, +0.000]). Three versions BEAT the ordinary rule: one pass
+told at either effort, and the told loop at `high`.
+
+**Over distinct lists** (registered beside): effort still HELPS, the loop is NOT SHOWN, and the goal
+DEPENDS ON THE ESTIMATOR (+0.026 [−0.012, +0.063] under GES, +0.017 [+0.001, +0.033] under PC + exo). One pass has 2
+to 7 lists per version, so its means rest on few designs.
+
+**Limits.** One model, one testbed, one budget, one wording of the goal. This loop sees its past
+purchases, not their data, so nothing here speaks against a loop that receives new information.
+
+---
+
 ## AT `high` EFFORT GLM'S LOOP BEATS THE COVERAGE RULE ON THE LIGHT TUNNEL UNDER GES AND PC + EXOGENEITY AT 1500 ROWS; IT DOES SO BY BUYING EVERY VARIABLE AT ITS STRONGEST SETTING (2026-12-30/31, GLM 5.3 Flash at `high`, LT k=30, `runs/glm-high-sweep/`, $6.29)
 
 Pre-registered in `docs/superpowers/specs/2026-12-30-glm-high-effort-prereg.md`, to test a lead
