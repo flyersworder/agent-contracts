@@ -38,12 +38,14 @@ def run_ges(
     max_rows: int | None = DEFAULT_MAX_ROWS,
     seed: int = 0,
     collinearity_threshold: float | None = DEFAULT_COLLINEARITY_THRESHOLD,
+    dropped_out: dict[str, list[str]] | None = None,
 ) -> pd.DataFrame:
     """GES on pooled chamber data; directed adjacency on `node_names`.
 
     The CPDAG is read through `cpdag_to_directed_adjacency`, the same
     encoding as PC (an undirected edge counts in both directions), so F1
-    and SHD are comparable across the two estimators.
+    and SHD are comparable across the two estimators. `dropped_out` is filled
+    with the removed columns, as in `run_pc`.
     """
     import pandas as pd
     from causallearn.search.ScoreBased.GES import ges
@@ -56,8 +58,15 @@ def run_ges(
 
     variances = pooled_data.var()
     valid_cols = [n for n in node_names if variances.get(n, 0.0) > 1e-12]
+    if dropped_out is not None:
+        dropped_out["zero_variance"] = [n for n in node_names if n not in valid_cols]
+        dropped_out["collinear"] = []
     if collinearity_threshold is not None and len(valid_cols) > 1:
-        valid_cols, _ = select_noncollinear_columns(pooled_data, valid_cols, collinearity_threshold)
+        valid_cols, collinear = select_noncollinear_columns(
+            pooled_data, valid_cols, collinearity_threshold
+        )
+        if dropped_out is not None:
+            dropped_out["collinear"] = list(collinear)
 
     full = pd.DataFrame(
         np.zeros((len(node_names), len(node_names)), dtype=int),

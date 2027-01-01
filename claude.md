@@ -105,7 +105,12 @@ cancel) — meaning **no global lock and no central accountant**.
   exact for all operands; its floor check and time comparison are exact when
   an int takes part and follow float semantics for all-float operands. Core
   deliberately stays float.
-- Not thread-safe. Reclaimed budget is not re-delegatable in v1.
+- **Changes to the graph are thread-safe; reads are not.** `add_node`, `allocate`,
+  `seal`, `release` and `abandon` hold a per-graph reentrant lock, since an unlocked
+  `allocate` over-granted under threads. Recording usage needs no graph lock: each
+  node's monitor guards itself. `verify()` and the other reads take no lock, so call
+  them when no other thread is changing the graph.
+- Reclaimed budget is not re-delegatable in v1.
 
 **Files**:
 - `core/delegation_graph.py` — `DelegationGraph`, `EdgeAllocation`, `GraphNode`,

@@ -66,6 +66,7 @@ from .agents import (
     greedy_ig_lite_agent,
     llm_only_agent,
     llm_pc_agent,
+    llm_pc_goal_agent,
     one_shot_agent,
     planner_reasoner_agents,
     random_agent,
@@ -76,7 +77,9 @@ from .agents import (
     wt_coverage_max_agent,
     wt_coverage_min_agent,
 )
+from .data_analyst import data_analyst_agent, data_analyst_goal_agent, planner_analyst_agents
 from .inference import pc_call_defaults, runtime_fingerprint
+from .llm_planner import NEUTRAL_NOTE, SCORING_GOAL
 from .results import RunRecord, now_iso
 from .scoring import f1_edges, shd
 
@@ -293,6 +296,15 @@ AGENT_REGISTRY: tuple[AgentSpec, ...] = (
         kind="llm_single",
         static_kwargs=MappingProxyType({"shuffle_menu": True}),
     ),
+    # `one_shot` with the paragraph `llm_pc_goal` gets.
+    AgentSpec(
+        name="one_shot_goal",
+        run=one_shot_agent,
+        chambers=("lt", "wt"),
+        accepts_llm=True,
+        kind="llm_single",
+        static_kwargs=MappingProxyType({"note": SCORING_GOAL}),
+    ),
     # The loop with the data's verdict in the prompt: every `feedback_interval`
     # purchases PC runs on what was bought and the next prompts carry which
     # menu entries perturb a still-unreached variable. Same budget, calls and
@@ -306,6 +318,16 @@ AGENT_REGISTRY: tuple[AgentSpec, ...] = (
         accepts_llm=True,
         kind="llm_single",
     ),
+    # The same arm with the intermediate estimate from GES instead of PC
+    # (docs/superpowers/specs/2026-12-22-ges-feedback-prereg.md).
+    AgentSpec(
+        name="ges_feedback",
+        run=adaptive_feedback_agent,
+        chambers=("lt", "wt"),
+        accepts_llm=True,
+        kind="llm_single",
+        static_kwargs=MappingProxyType({"feedback_estimator": "ges"}),
+    ),
     # Register §36: the same loop told what each experiment CHANGED instead
     # of what the estimate has not reached. No estimator in the loop.
     AgentSpec(
@@ -314,6 +336,49 @@ AGENT_REGISTRY: tuple[AgentSpec, ...] = (
         chambers=("lt", "wt"),
         accepts_llm=True,
         kind="llm_single",
+    ),
+    # The loop holding its bought tables, with Python to analyse them before
+    # each purchase. Not told which estimator judges it.
+    AgentSpec(
+        name="data_analyst",
+        run=data_analyst_agent,
+        chambers=("lt", "wt"),
+        accepts_llm=True,
+        kind="llm_single",
+    ),
+    # The analyst and the loop, each told how its purchases will be scored.
+    AgentSpec(
+        name="data_analyst_goal",
+        run=data_analyst_goal_agent,
+        chambers=("lt", "wt"),
+        accepts_llm=True,
+        kind="llm_single",
+    ),
+    AgentSpec(
+        name="llm_pc_goal",
+        run=llm_pc_goal_agent,
+        chambers=("lt", "wt"),
+        accepts_llm=True,
+        kind="llm_single",
+    ),
+    # `llm_pc` with a true paragraph that says nothing about scoring: the
+    # control for `llm_pc_goal`'s longer prompt.
+    AgentSpec(
+        name="llm_pc_neutral",
+        run=llm_pc_goal_agent,
+        chambers=("lt", "wt"),
+        accepts_llm=True,
+        kind="llm_single",
+        static_kwargs=MappingProxyType({"note": NEUTRAL_NOTE}),
+    ),
+    # Two agents, one undivided budget, both told the scoring: one analyses the
+    # data and reports, the other buys. No `scout_roles`, as for the blackboard.
+    AgentSpec(
+        name="planner_analyst_goal",
+        run=planner_analyst_agents,
+        chambers=("lt", "wt"),
+        accepts_llm=True,
+        kind="llm_multi",
     ),
     # Executor-evaluator. The only multi-agent shape here where the second
     # agent takes NO share of the budget -- it advises, the proposer decides.
@@ -392,6 +457,18 @@ AGENT_REGISTRY: tuple[AgentSpec, ...] = (
         extra_kwargs=("scout_a_budget", "scout_b_budget"),
         scout_roles=("plain", "plain"),
         negotiation_rounds=2,
+    ),
+    # `team` told how its purchases will be scored, in every planning call.
+    AgentSpec(
+        name="team_goal",
+        run=team_agents,
+        chambers=("lt", "wt"),
+        accepts_llm=True,
+        kind="llm_multi",
+        extra_kwargs=("scout_a_budget", "scout_b_budget"),
+        scout_roles=("plain", "plain"),
+        negotiation_rounds=2,
+        static_kwargs=MappingProxyType({"note": SCORING_GOAL}),
     ),
     AgentSpec(
         name="team_varsplit",
@@ -663,10 +740,31 @@ _FLASH_PROVIDER_ORDER: tuple[str, ...] = (
 # was keyed by provider alone when this was written; the table is now
 # (provider, model)-keyed and Reka reads fp8 for GLM, but it stays out as
 # unprobed for throughput.
+# Re-pinned 2026-12-29: GMICloud and Novita no longer list the model. Ten fp8
+# endpoints probed on this pipeline's prompts (loop, told loop, analyst; four
+# calls each, effort `low`): every reply valid. Left out: Parasail, which also
+# serves an fp4 endpoint under the same name.
+# Re-pinned again 2026-12-30. The cheapest two failed overnight: Ornn dropped the
+# model and KT took 7 to 40 s per reply. These four answered in 0.4 to 4 s (one
+# reply of 16 s from Near AI), at $0.385 to $0.50/M output. Also slow then:
+# Inceptron (two of twelve replies took 31 s).
 _GLM_PROVIDER_ORDER: tuple[str, ...] = (
-    "GMICloud",
-    "Novita",
+    "BaseTen",
+    "Mistral",
     "Z.AI",
+    "Near AI",
+)
+
+# DeepSeek V4.1 Flash, 14 December 2026 snapshot. Probed 2026-12-22 on this
+# pipeline's own prompts, effort `low`, two calls per prompt and endpoint: all
+# four fp8, every answer valid, 3 to 18 s per selection at $0.29 to $0.60/M
+# output. Left out: Tenstorrent (52 to 105 s per selection) and Parasail (one
+# of two analysis replies was raw tool-call markup).
+_FLASH_41_PROVIDER_ORDER: tuple[str, ...] = (
+    "Doubleword",
+    "StepFun",
+    "Morph",
+    "CoreWeave",
 )
 
 
@@ -720,6 +818,8 @@ class _CountingLLM:
         # per cell so a degraded run is visible in the results rather than
         # indistinguishable from a healthy one.
         self.selection_fallbacks: int = 0
+        # Selections the shared loop asked again (`selection_reminders`).
+        self.selection_reminders: int = 0
         # Token spend split by the KIND of prompt that produced it, so a
         # calibration constant can be measured from a live run. A node
         # monitor gives a scout's TOTAL, but that total is selection plus
@@ -815,6 +915,29 @@ class _CountingLLM:
     PROVIDER_PRECISION_BY_MODEL: ClassVar[dict[str, dict[str, str]]] = {
         "deepseek-v4-flash-0731": _FLASH_PRECISION,
         "deepseek-v4-flash": _FLASH_PRECISION,
+        # From GET /models/{id}/endpoints, 2026-12-22. Morph is fp8 here and
+        # bf16 for V4 Flash.
+        "deepseek-v4.1-flash-1214": {
+            "Doubleword": "fp8",
+            "StepFun": "fp8",
+            "Morph": "fp8",
+            "CoreWeave": "fp8",
+            "SiliconFlow": "fp8",
+            "StreamLake": "fp8",
+            "DeepInfra": "fp8",
+            "Pareto Inference": "fp8",
+            "Tenstorrent": "fp8",
+            "Parasail": "fp8",
+            "ModelRun": "fp4",
+            "Hyperbolic": "fp4",
+            "Pearl Research": "fp4",
+            "Sail Research": "fp4",
+            "Inceptron": "fp4",
+            "Relace": "unknown",
+            "Fireworks": "unknown",
+            "Together": "unknown",
+            "DeepSeek": "unknown",
+        },
         "deepseek-v4-pro": {
             "StreamLake": "fp8",
             "Baidu": "fp8",
@@ -830,22 +953,24 @@ class _CountingLLM:
             "Venice": "unknown",
             "Azure": "unknown",
         },
+        # Read again 2026-12-29. GMICloud, Novita, Phala, Io Net, NextBit, Relace,
+        # Venice and Cloudflare no longer list it; their last known class is kept.
         "glm-5.3-flash": {
-            "Morph": "fp8",
+            "Morph": "nvfp4",
             "StreamLake": "fp8",
             "GMICloud": "fp8",
-            "Reka": "fp8",
+            "Reka": "unknown",
             "Novita": "fp8",
-            "CoreWeave": "fp8",
-            "Sail Research": "fp8",
+            "CoreWeave": "nvfp4",
+            "Sail Research": "fp4",
             "Phala": "fp8",
             "SiliconFlow": "fp8",
-            "Parasail": "fp8",
+            "Parasail": "fp8 and fp4",
             "BaseTen": "fp8",
             "Io Net": "fp8",
             "Z.AI": "fp8",
             "NextBit": "fp8",
-            "Modal": "fp8",
+            "Modal": "fp4",
             "DeepInfra": "fp4",
             "Crusoe": "fp4",
             "Relace": "unknown",
@@ -857,6 +982,12 @@ class _CountingLLM:
             "Together": "unknown",
             "Venice": "unknown",
             "Cloudflare": "unknown",
+            "Ornn": "fp8",
+            "KT": "fp8",
+            "Near AI": "fp8",
+            "Baidu": "fp8",
+            "Mistral": "fp8",
+            "Inceptron": "fp8",
         },
     }
 
@@ -905,6 +1036,7 @@ class _CountingLLM:
         # which meant an unlisted model reached it too.
         "deepseek-v4-flash-0731": _FLASH_PROVIDER_ORDER,
         "deepseek-v4-flash": _FLASH_PROVIDER_ORDER,
+        "deepseek-v4.1-flash-1214": _FLASH_41_PROVIDER_ORDER,
         "deepseek-v4-pro": ("Baidu", "StreamLake", "SiliconFlow", "Novita"),
         # A genuinely different vendor and architecture, for the mixed-model
         # arm: rung 1's two scouts currently differ only by sampling
@@ -1174,6 +1306,10 @@ class _CountingLLM:
     def record_selection_fallback(self) -> None:
         """Note that one selection call degraded to a random pick."""
         self.selection_fallbacks += 1
+
+    def record_selection_reminder(self) -> None:
+        """Note that one selection reply was asked again."""
+        self.selection_reminders += 1
 
     def _accumulate_usage(self, response: Any) -> None:
         """Best-effort usage / cost extraction; tolerant of all response shapes.
@@ -1969,6 +2105,7 @@ def run_cell(
             n_llm_calls=n_llm_calls_for_cell,
             n_llm_attempts=n_llm_attempts,
             n_selection_fallbacks=n_selection_fallbacks,
+            n_selection_reminders=counting_llm.selection_reminders if counting_llm else None,
             temperature=temperature,
             model_id=model_id,
             reasoning_effort=reasoning_effort,
@@ -2074,6 +2211,10 @@ def run_cell(
             finished_at=now_iso(),
             error_type=type(exc).__name__,
             error_message=_truncate(str(exc), 500),
+            # A failed cell has spent money too; the sweep's cost limit reads it.
+            tokens_in=counting_llm.total_input_tokens if counting_llm else None,
+            tokens_out=counting_llm.total_output_tokens if counting_llm else None,
+            cost_usd=counting_llm.total_cost_usd if counting_llm else None,
             extra={"traceback": _truncate(traceback.format_exc(), 2000)},
         )
     finally:

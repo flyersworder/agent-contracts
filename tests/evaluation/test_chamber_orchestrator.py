@@ -20,6 +20,7 @@ from __future__ import annotations
 import logging
 import os
 import tempfile
+from dataclasses import replace
 from typing import Any
 
 import numpy as np
@@ -109,8 +110,9 @@ class TestAgentRegistry:
         the two shared-record arms, the two coverage-manipulation arms, the
         adaptive-feedback arm (spec §8.7 row 7) and the menu-shuffled
         single-call arm (register §24), plus the three blind n-scout arms of
-        the three-agent ablation (2026-09-15)."""
-        assert len(AGENT_REGISTRY) == 27
+        the three-agent ablation (2026-09-15), the GES-feedback arm and the
+        data analyst (2026-12-22)."""
+        assert len(AGENT_REGISTRY) == 35
 
     def test_registry_names_are_unique(self) -> None:
         names = [s.name for s in AGENT_REGISTRY]
@@ -145,9 +147,17 @@ class TestAgentRegistry:
                 "team_varsplit",
                 "shared_blackboard",
                 "adaptive_feedback",
+                "ges_feedback",
+                "data_analyst",
+                "data_analyst_goal",
+                "llm_pc_goal",
+                "llm_pc_neutral",
+                "planner_analyst_goal",
+                "team_goal",
                 "effect_feedback",
                 "blackboard_feedback",
                 "one_shot_shuffle",
+                "one_shot_goal",
                 # Three-agent ablation (2026-09-15).
                 "fan_in_homog3",
                 "fan_in_varsplit",
@@ -1574,6 +1584,7 @@ class TestLadderSelfDescription:
         # the identical calibration as the arm they are compared with. That is
         # exactly why `LADDER_ORDER` is a separate tuple from this set.
         assert ladder == {
+            "team_goal",  # rung 4 told how it is scored; a variant, not a rung
             "fan_in_homog",
             "fan_in_spec",
             "fan_in_agg",
@@ -2678,3 +2689,24 @@ def test_arms_are_adjacent_in_time_not_blocked_by_arm() -> None:
     # Seeds still advance in order within each arm, so resume keys are stable.
     seeds = [seed for spec, *_rest, seed in iter_sweep_cells(sweep) if spec.name == "team"]
     assert seeds == list(range(5))
+
+
+def test_a_failed_cell_keeps_what_it_spent() -> None:
+    """The sweep's cost limit sums `cost_usd`, so a failure must not read as free."""
+    from evaluation.chamber_pipeline import orchestrator
+
+    def spend_then_fail(adapter: Any, llm: Any = None, **_: Any) -> None:
+        llm(model="x/deepseek-v4-flash", messages=[{"role": "user", "content": "Menu:\na"}])
+        raise RuntimeError("provider error")
+
+    def reply(**_: Any) -> dict[str, Any]:
+        return {
+            "choices": [{"message": {"content": "a"}}],
+            "usage": {"prompt_tokens": 11, "completion_tokens": 5, "cost": 0.02},
+        }
+
+    spec = replace(orchestrator.get_spec("llm_pc"), run=spend_then_fail)
+    record = orchestrator.run_cell(spec, "lt", "standard", 2, 0, llm=reply)
+    assert record.status == "error"
+    assert (record.tokens_in, record.tokens_out) == (11, 5)
+    assert record.cost_usd is not None

@@ -12,7 +12,8 @@ from evaluation.chamber_pipeline.agents import (
     sensor_configured_by,
     summarize_estimate,
 )
-from evaluation.chamber_pipeline.inference import run_pc
+from evaluation.chamber_pipeline.ges import run_ges
+from evaluation.chamber_pipeline.inference import pool_experiment_data, run_pc
 from evaluation.chamber_pipeline.llm_planner import FEEDBACK_HEADER, build_feedback_select_prompt
 from evaluation.chamber_pipeline.orchestrator import get_spec
 
@@ -183,3 +184,61 @@ def test_summary_excludes_settings_that_configure_a_removed_sensor() -> None:
         assert entry in removed, entry
     # a setting of a KEPT sensor is still a legitimate unexplored buy
     assert "validate_osr_upwind" in unreached
+
+
+# --- the same feedback computed from GES instead of PC (2026-12-22) ---
+
+
+def test_run_ges_reports_the_columns_it_dropped() -> None:
+    frame, nodes = _frame_with_constant_and_duplicate()
+    dropped: dict[str, list[str]] = {}
+    run_ges(frame, nodes, dropped_out=dropped)
+    assert dropped == {"zero_variance": ["const"], "collinear": ["b_dup"]}
+
+
+def test_ges_summary_differs_from_the_pc_one_only_in_the_estimators_name() -> None:
+    adapter = create_contracted_chamber_agent(chamber="lt", intervention_budget=1)
+    nodes = list(adapter.ground_truth().index)
+    menu = list(adapter.available_experiments())
+    est = adapter.ground_truth().copy() * 0
+    est.loc["red", "ir_1"] = 1
+    pc = summarize_estimate(est, menu, [menu[0]], nodes)
+    ges = summarize_estimate(est, menu, [menu[0]], nodes, estimator_name="GES")
+    assert pc.startswith("PC on the 1 experiments") and ges.startswith("GES on the 1 experiments")
+    assert ges.removeprefix("GES") == pc.removeprefix("PC")
+
+
+def test_ges_feedback_relays_the_ges_estimate_and_never_the_pc_one() -> None:
+    spec = get_spec("ges_feedback")
+    adapter = create_contracted_chamber_agent(chamber="lt", intervention_budget=7)
+    llm = FakeLLM(responder=_first_on_menu)
+    spec.run(adapter, llm=llm, seed=4, feedback_interval=3, **spec.static_kwargs)
+    spent = [e["data"]["experiment_name"] for e in adapter.events if e["type"] == "tool_use"]
+    assert len(spent) == 7 and len(set(spent)) == 7
+    bodies = [c["messages"][-1]["content"] for c in llm.calls]
+    assert all("(no estimate yet)" in b for b in bodies[:3])
+    assert all("GES on the" in b and "PC on the" not in b for b in bodies[3:])
+
+    # The prompt at 3 purchases carries exactly the summary of GES on those 3.
+    fresh = create_contracted_chamber_agent(chamber="lt", intervention_budget=3)
+    nodes = list(fresh.ground_truth().index)
+    menu = list(fresh.available_experiments())
+    pooled = pool_experiment_data([fresh.query_intervention(n) for n in spent[:3]], nodes)
+    expected = summarize_estimate(
+        run_ges(pooled, nodes, seed=4), menu, spent[:3], nodes, estimator_name="GES"
+    )
+    assert expected in bodies[3]
+
+
+def test_ges_feedback_is_registered_beside_the_pc_arm() -> None:
+    pc, ges = get_spec("adaptive_feedback"), get_spec("ges_feedback")
+    assert ges.run is pc.run and dict(ges.static_kwargs) == {"feedback_estimator": "ges"}
+    assert (ges.kind, ges.accepts_llm, ges.chambers) == (pc.kind, pc.accepts_llm, pc.chambers)
+
+
+def test_unknown_feedback_estimator_is_refused_before_anything_is_bought() -> None:
+    adapter = create_contracted_chamber_agent(chamber="lt", intervention_budget=3)
+    llm = FakeLLM(responder=_first_on_menu)
+    with pytest.raises(ValueError, match="feedback_estimator"):
+        adaptive_feedback_agent(adapter, llm=llm, feedback_estimator="gse")  # type: ignore[arg-type]
+    assert not llm.calls

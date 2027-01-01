@@ -785,6 +785,15 @@ def test_a_flat_nonzero_fallback_rate_is_flagged() -> None:
     assert not any("MODERATOR" in w and "fallback" in w for w in warnings), warnings
 
 
+def test_a_one_pass_arms_fallback_rate_is_per_name_not_per_call() -> None:
+    from evaluation.chamber_pipeline.analyze_results import harness_validity_report
+
+    frame = _validity_frame(fallbacks_by_k={("llm_pc", 30): 3}, budgets=(30,))
+    frame = frame[frame["agent_name"] == "llm_pc"].assign(agent_name="one_shot_goal", n_llm_calls=1)
+    out = harness_validity_report(frame)
+    assert out.fallback_rate.iloc[0] == pytest.approx(0.1)
+
+
 def test_a_k_varying_fallback_rate_is_flagged_as_a_moderator() -> None:
     """The signature that cost us today: 0/36 at k=6, 43% at k=30.
 

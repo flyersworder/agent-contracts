@@ -37,13 +37,16 @@ import os
 import random as _random
 import re
 from collections.abc import Callable, Sequence
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
 import pandas as pd
 
+from .ges import run_ges
 from .inference import pool_experiment_data, run_pc
 from .llm_planner import (
+    SCORING_GOAL,
+    _response_text,
     build_adjacency_prompt,
     build_feedback_select_prompt,
     build_planner_select_prompt,
@@ -52,6 +55,7 @@ from .llm_planner import (
     parse_adjacency_response,
     parse_selection_response,
     summarize_experiments,
+    with_note,
 )
 from .menu_taxonomy import (
     coverage_ordered,
@@ -121,6 +125,11 @@ LLMCallable = Callable[..., Any]
 # generously costs nothing and removes the failure mode instead of relocating
 # it to a larger k. Calibrate any future change on a LATE-loop call.
 _SELECTION_MAX_TOKENS = 32768
+# One pass puts the reasoning for the whole budget into a single call, so both
+# limits are larger there: V4.1 at `high` wrote 20,085 tokens in 105 s on the
+# first pilot run (2026-12-31), against caps of 32,768 and 300 s sized for one pick.
+_BATCH_MAX_TOKENS = 131072
+_BATCH_TIMEOUT_SECONDS = 1800.0
 
 # Pinned explicitly rather than inherited. M4b never set this and silently
 # tracked DeepSeek's default; that default then rose (M4b's ~509 output
@@ -149,6 +158,22 @@ def selection_reasoning_effort() -> str:
             f"{SELECTION_EFFORT_ENV}={value!r} is not one of {'/'.join(_REASONING_EFFORTS)}"
         )
     return value
+
+
+# How often the shared loop asks again when a reply names nothing on the menu,
+# before it buys a random entry. Off for every sweep up to December 2026. The
+# data analyst always asks again (`data_analyst.MAX_REMINDERS`), and GLM at
+# `low` had a random pick in a third of its loop runs against 1% for V4.1, so
+# without this a GLM loop-vs-analyst contrast would partly compare harnesses.
+SELECTION_REMINDERS_ENV = "CHAMBER_SELECTION_REMINDERS"
+
+
+def selection_reminders() -> int:
+    """How often a selection without a valid pick is asked again."""
+    value = os.environ.get(SELECTION_REMINDERS_ENV, "0")
+    if not value.isdecimal():
+        raise ValueError(f"{SELECTION_REMINDERS_ENV}={value!r} is not a whole number")
+    return int(value)
 
 
 # Per-LLM-call output cap for the adjacency-emission step in
@@ -734,6 +759,12 @@ def _says_stop(response: Any, stop_token: str) -> bool:
 FeedbackFn = Callable[[list[str], list[pd.DataFrame]], str | None]
 
 
+_REMINDER = (
+    "That names no experiment on the menu (it may be bought already). "
+    "Reply with the name of one experiment from the menu."
+)
+
+
 def _llm_select_loop(
     adapter: ContractedChamberAgent,
     llm: LLMCallable,
@@ -816,6 +847,8 @@ def _llm_select_loop(
     if actual_spend <= 0:
         return [], []
 
+    # An arm that asks again itself is not asked a second time from here.
+    reminders = 0 if getattr(llm, "asks_again", False) else selection_reminders()
     rng = _random.Random(seed)
     chosen: list[str] = []
     dfs: list[pd.DataFrame] = []
@@ -851,17 +884,32 @@ def _llm_select_loop(
         }
         if temperature is not None:
             extra["temperature"] = temperature
-        response = llm(
-            model=model,
-            messages=messages,
-            max_tokens=_SELECTION_MAX_TOKENS,
-            **extra,
-        )
-        # Validate against the SAME list the model was shown. Parsing against
-        # the full menu would accept a spent name as well-formed and then
-        # discard it one line later as a duplicate -- the failure this change
-        # removes.
-        name = parse_selection_response(response, selectable)
+        asked = 0
+        while True:
+            response = llm(
+                model=model,
+                messages=messages,
+                max_tokens=_SELECTION_MAX_TOKENS,
+                **extra,
+            )
+            # Validate against the SAME list the model was shown. Parsing against
+            # the full menu would accept a spent name as well-formed and then
+            # discard it one line later as a duplicate -- the failure this change
+            # removes.
+            name = parse_selection_response(response, selectable)
+            if name is not None or asked >= reminders:
+                break
+            if stop_token is not None and _says_stop(response, stop_token):
+                break
+            asked += 1
+            reminded = getattr(llm, "record_selection_reminder", None)
+            if reminded is not None:
+                reminded()
+            messages = [
+                *messages,
+                {"role": "assistant", "content": _response_text(response) or "(empty)"},
+                {"role": "user", "content": _REMINDER},
+            ]
 
         # Checked AFTER the parse (a named experiment wins over a stop
         # token) but BEFORE the fallback below. `DONE` is not a menu name,
@@ -1021,6 +1069,33 @@ def llm_pc_agent(
     return run_pc(pooled, nodes, alpha=pc_alpha, seed=seed)
 
 
+def llm_pc_goal_agent(
+    adapter: ContractedChamberAgent,
+    model: str = "openrouter/deepseek/deepseek-v4-flash",
+    seed: int = 0,
+    pc_alpha: float = 0.05,
+    *,
+    llm: LLMCallable | None = None,
+    temperature: float | None = _DEFAULT_TEMPERATURE,
+    note: str = SCORING_GOAL,
+) -> pd.DataFrame:
+    """`llm_pc` with one paragraph added: by default, how it will be scored."""
+    nodes = _node_names(adapter)
+    if _intervention_budget(adapter) <= 0 or not adapter.available_experiments():
+        return _empty_adjacency(nodes)
+    _chosen, dfs = _llm_select_loop(
+        adapter,
+        llm or _default_llm(),
+        model,
+        seed,
+        prompt_builder=lambda *args: with_note(build_select_prompt(*args), note),
+        temperature=temperature,
+    )
+    if not dfs:
+        return _empty_adjacency(nodes)
+    return run_pc(pool_experiment_data(dfs, nodes), nodes, alpha=pc_alpha, seed=seed)
+
+
 def _experiment_target(name: str, nodes: list[str]) -> str | None:
     """The variable a menu entry perturbs, on either chamber; None if unparsable."""
     target = _parse_target(name)
@@ -1081,8 +1156,9 @@ def summarize_estimate(
     *,
     max_listed: int = 25,
     collinear_dropped: Sequence[str] = (),
+    estimator_name: str = "PC",
 ) -> str:
-    """Render the current PC estimate as feedback keyed by MENU entries.
+    """Render the current estimate as feedback keyed by MENU entries.
 
     Three facts the loop otherwise never sees: how many edges the estimate
     holds, which still-selectable entries perturb a variable no edge has
@@ -1125,7 +1201,7 @@ def summarize_estimate(
         )
 
     text = (
-        f"PC on the {len(chosen)} experiments bought so far finds {n_edges} directed "
+        f"{estimator_name} on the {len(chosen)} experiments bought so far finds {n_edges} directed "
         f"edge(s) among {len(connected)} of {len(nodes)} variables.\n"
         f"Menu entries that perturb a variable NO edge has reached yet: {render(unreached)}\n"
         f"Menu entries that perturb a variable already connected: {render(reached)}"
@@ -1150,6 +1226,7 @@ def adaptive_feedback_agent(
     llm: LLMCallable | None = None,
     temperature: float | None = _DEFAULT_TEMPERATURE,
     feedback_interval: int = 5,
+    feedback_estimator: Literal["pc", "ges"] = "pc",
 ) -> pd.DataFrame:
     """The loop, plus what the data has revealed so far in every prompt.
 
@@ -1165,7 +1242,14 @@ def adaptive_feedback_agent(
     The intermediate PC runs cost no tokens. They lengthen the prompt, so
     this arm's per-call spend is NOT covered by `llm_pc`'s calibration and
     must be measured before any conservation figure is quoted for it.
+
+    `feedback_estimator="ges"` is the `ges_feedback` arm: the same summary of
+    a GES estimate of the same rows. It asks whether the feedback helps only
+    under the estimator it was computed with. The cell's own final graph is
+    still PC's, so the two arms differ in nothing but the prompt.
     """
+    if feedback_estimator not in ("pc", "ges"):
+        raise ValueError(f"feedback_estimator must be 'pc' or 'ges', got {feedback_estimator!r}")
     nodes = _node_names(adapter)
     budget = _intervention_budget(adapter)
     menu = list(adapter.available_experiments())
@@ -1179,15 +1263,18 @@ def adaptive_feedback_agent(
     def feedback(chosen: list[str], dfs: list[pd.DataFrame]) -> str | None:
         if dfs and len(dfs) % feedback_interval == 0:
             dropped: dict[str, list[str]] = {}
-            estimate = run_pc(
-                pool_experiment_data(dfs, nodes),
-                nodes,
-                alpha=pc_alpha,
-                seed=seed,
-                dropped_out=dropped,
-            )
+            pooled = pool_experiment_data(dfs, nodes)
+            if feedback_estimator == "ges":
+                estimate = run_ges(pooled, nodes, seed=seed, dropped_out=dropped)
+            else:
+                estimate = run_pc(pooled, nodes, alpha=pc_alpha, seed=seed, dropped_out=dropped)
             last["text"] = summarize_estimate(
-                estimate, menu, chosen, nodes, collinear_dropped=dropped.get("collinear", ())
+                estimate,
+                menu,
+                chosen,
+                nodes,
+                collinear_dropped=dropped.get("collinear", ()),
+                estimator_name=feedback_estimator.upper(),
             )
         return last["text"]
 
@@ -1865,6 +1952,13 @@ def _resolve_batch_selection(
     return [m for m in menu if m in set(chosen)], n_over, n_short
 
 
+def _batch_reminder(named: int, budget: int) -> str:
+    return (
+        f"That names {named} different experiment(s) from the menu, not {budget}. "
+        f"Reply with exactly {budget} different experiment names from the menu, one per line."
+    )
+
+
 def one_shot_agent(
     adapter: ContractedChamberAgent,
     model: str = "openrouter/deepseek/deepseek-v4-flash",
@@ -1873,6 +1967,7 @@ def one_shot_agent(
     *,
     llm: LLMCallable | None = None,
     shuffle_menu: bool = False,
+    note: str | None = None,
 ) -> pd.DataFrame:
     """Pick the whole budget in ONE call, then infer. The no-history control.
 
@@ -1888,6 +1983,12 @@ def one_shot_agent(
     cells), so the arm's bound is set by a handful of selections however many
     cells run. The permutation is the only difference: same menu, same
     budget, same call, same parse against the unshuffled menu.
+
+    `note` (the `one_shot_goal` spec) adds one paragraph to the system message,
+    as in the told loop. A reply that does not name exactly the budget is asked
+    again as often as the loop's is (`selection_reminders`, 0 by default), and
+    the reply closest to the budget is kept. Names a seeded draw still had to
+    add or drop count as fallbacks.
     """
     from evaluation.chamber_pipeline.llm_planner import build_batch_select_prompt
 
@@ -1902,15 +2003,34 @@ def one_shot_agent(
     prompt_menu = list(menu)
     if shuffle_menu:
         _random.Random(f"one-shot-menu:{seed}").shuffle(prompt_menu)
-    response = llm(
-        model=model,
-        messages=build_batch_select_prompt(prompt_menu, budget),
-        max_tokens=_SELECTION_MAX_TOKENS,
-        extra_body={"reasoning": {"effort": selection_reasoning_effort()}},
-    )
-    chosen, n_over, n_short = _resolve_batch_selection(
-        _parse_name_list(response, menu), menu, budget, seed, "one_shot"
-    )
+    messages = with_note(build_batch_select_prompt(prompt_menu, budget), note)
+    asked = 0
+    best: list[str] | None = None
+    while True:
+        response = llm(
+            model=model,
+            messages=messages,
+            max_tokens=_BATCH_MAX_TOKENS,
+            timeout=_BATCH_TIMEOUT_SECONDS,
+            extra_body={"reasoning": {"effort": selection_reasoning_effort()}},
+        )
+        named = _parse_name_list(response, menu)
+        if best is None or abs(len(named) - budget) < abs(len(best) - budget):
+            best = named
+        if len(named) == budget or asked >= selection_reminders():
+            break
+        asked += 1
+        if (reminded := getattr(llm, "record_selection_reminder", None)) is not None:
+            reminded()
+        messages = [
+            *messages,
+            {"role": "assistant", "content": _response_text(response) or "(empty)"},
+            {"role": "user", "content": _batch_reminder(len(named), budget)},
+        ]
+    chosen, n_over, n_short = _resolve_batch_selection(best, menu, budget, seed, "one_shot")
+    if (fell_back := getattr(llm, "record_selection_fallback", None)) is not None:
+        for _ in range(n_over + n_short):
+            fell_back()
     dfs = [adapter.query_intervention(name) for name in chosen]
     adapter.coordination_stats = {
         "n_experiments_distinct": len(set(chosen)),
@@ -2180,8 +2300,12 @@ def team_agents(
     scout_b_budget: int,
     llm: LLMCallable | None = None,
     partition: str = "experiment",
+    note: str | None = None,
 ) -> pd.DataFrame:
     """Two scouts negotiate their split before executing — ladder rung 4.
+
+    `note` is added to every planning prompt: both negotiation rounds and every
+    selection. Not to the aggregator's, whose answer is not used.
 
     One upfront round, O(1) in ``k``: each scout proposes, each sees the
     other's proposal and revises once, a deterministic backstop resolves what
@@ -2215,7 +2339,7 @@ def team_agents(
         with adapter.as_node(node):
             proposal = llm(
                 model=model,
-                messages=build_negotiate_propose_prompt(menu, budget, role),
+                messages=with_note(build_negotiate_propose_prompt(menu, budget, role), note),
                 max_tokens=_NEGOTIATE_MAX_TOKENS,
                 # The two propose prompts differ only by the letter A/B, so
                 # without a temperature both scouts return the same claim list
@@ -2233,7 +2357,7 @@ def team_agents(
         with adapter.as_node(node):
             revised = llm(
                 model=model,
-                messages=build_negotiate_revise_prompt(menu, budget, own, other),
+                messages=with_note(build_negotiate_revise_prompt(menu, budget, own, other), note),
                 max_tokens=_NEGOTIATE_MAX_TOKENS,
                 # The two propose prompts differ only by the letter A/B, so
                 # without a temperature both scouts return the same claim list
@@ -2371,6 +2495,9 @@ def team_agents(
     else:
         raise ValueError(f"partition must be 'experiment' or 'variable', got {partition!r}")
 
+    def select_prompt(*args: Any) -> list[dict[str, str]]:
+        return with_note(build_select_prompt(*args), note)
+
     all_names = set(menu)
     with adapter.as_node("scout_a"):
         chosen_a, dfs_a = _llm_select_loop(
@@ -2379,7 +2506,7 @@ def team_agents(
             model,
             2 * seed,
             spend=scout_a_budget,
-            prompt_builder=build_select_prompt,
+            prompt_builder=select_prompt,
             temperature=_SCOUT_TEMPERATURE,
             exclude=all_names - pool_a,
         )
@@ -2390,7 +2517,7 @@ def team_agents(
             model,
             2 * seed + 1,
             spend=scout_b_budget,
-            prompt_builder=build_select_prompt,
+            prompt_builder=select_prompt,
             temperature=_SCOUT_TEMPERATURE,
             # `| set(chosen_a)` is belt-and-braces only: `pool_a` and
             # `pool_b` are disjoint by construction, so it never removes
@@ -2523,6 +2650,7 @@ __all__ = [
     "greedy_ig_lite_agent",
     "llm_only_agent",
     "llm_pc_agent",
+    "llm_pc_goal_agent",
     "one_shot_agent",
     "planner_reasoner_agents",
     "random_agent",

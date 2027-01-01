@@ -71,9 +71,17 @@ VARIANT_COLORS: dict[str, str] = {
     "fan_in_agg": "#17becf",  # cyan — rung-1 ablation, not a rung
     "one_shot": "#bcbd22",  # olive — the no-history control
     "one_shot_shuffle": "#8c8c1a",  # dark olive — the same arm, menu order permuted per seed
+    "one_shot_goal": "#dbdb8d",
     "critique": "#393b79",  # indigo — executor-evaluator
     "shared_blackboard": "#00838f",  # teal — two voices, one record
     "adaptive_feedback": "#ad1457",  # magenta — the loop told what it has learned
+    "ges_feedback": "#6a1b9a",  # purple — the same summary, computed by GES
+    "data_analyst": "#00838f",  # teal — the loop running code on its data
+    "data_analyst_goal": "#4dd0e1",
+    "llm_pc_goal": "#98df8a",
+    "llm_pc_neutral": "#c7e9c0",
+    "planner_analyst_goal": "#6a1b9a",
+    "team_goal": "#ffbb78",
     "effect_feedback": "#e65100",  # burnt orange — the loop told what each buy changed
     "blackboard_feedback": "#4527a0",  # indigo — two voices, one record, one estimate
     # M7 coverage manipulation. Not agents anyone would deploy: the two ends
@@ -105,9 +113,17 @@ VARIANT_LABELS: dict[str, str] = {
     "fan_in_agg": "Ensemble (aggregator honored)",
     "one_shot": "One-shot (no history)",
     "one_shot_shuffle": "One-shot, shuffled menu",
+    "one_shot_goal": "One-shot, told the scoring",
     "critique": "Critique (executor-evaluator)",
     "shared_blackboard": "Shared blackboard (two voices)",
     "adaptive_feedback": "Adaptive feedback (loop + PC summary)",
+    "ges_feedback": "GES feedback (loop + GES summary)",
+    "data_analyst": "Data analyst (loop + code on its data)",
+    "data_analyst_goal": "Data analyst, told the scoring",
+    "llm_pc_goal": "LLM+PC, told the scoring",
+    "llm_pc_neutral": "LLM+PC, neutral paragraph",
+    "planner_analyst_goal": "Planner + analyst, told the scoring",
+    "team_goal": "Team, told the scoring",
     "effect_feedback": "Effect feedback (loop + what each buy changed)",
     "blackboard_feedback": "Blackboard + feedback (two voices, shared estimate)",
     "coverage_max": "Coverage-max (30 variables)",
@@ -137,9 +153,17 @@ VARIANT_MARKERS: dict[str, str] = {
     "fan_in_agg": "P",
     "one_shot": "*",
     "one_shot_shuffle": "p",
+    "one_shot_goal": "*",
     "critique": "h",
     "shared_blackboard": "8",
     "adaptive_feedback": "X",
+    "ges_feedback": "x",
+    "data_analyst": "*",
+    "data_analyst_goal": "P",
+    "llm_pc_goal": "d",
+    "llm_pc_neutral": "d",
+    "planner_analyst_goal": "X",
+    "team_goal": "s",
     "effect_feedback": "P",
     "blackboard_feedback": "*",
     "coverage_max": "^",
@@ -167,9 +191,17 @@ VARIANT_LINESTYLES: dict[str, str | tuple[int, tuple[int, ...]]] = {
     "fan_in_agg": (0, (3, 1, 1, 1)),
     "one_shot": "dashdot",
     "one_shot_shuffle": (0, (3, 1, 1, 1, 1, 1)),
+    "one_shot_goal": "--",
     "critique": "dotted",
     "shared_blackboard": (0, (5, 1, 1, 1)),
     "adaptive_feedback": (0, (1, 1)),
+    "ges_feedback": (0, (1, 3)),
+    "data_analyst": "-",
+    "data_analyst_goal": "--",
+    "llm_pc_goal": "--",
+    "llm_pc_neutral": ":",
+    "planner_analyst_goal": "-",
+    "team_goal": "--",
     "effect_feedback": (0, (2, 1)),
     "blackboard_feedback": (0, (4, 1, 1, 1, 1, 1)),
     "coverage_max": (0, (6, 2)),
@@ -209,9 +241,17 @@ VARIANT_ORDER: tuple[str, ...] = (
     "fan_in_varsplit3",
     "one_shot",
     "one_shot_shuffle",
+    "one_shot_goal",
     "critique",
     "shared_blackboard",
     "adaptive_feedback",
+    "ges_feedback",
+    "data_analyst",
+    "data_analyst_goal",
+    "llm_pc_goal",
+    "llm_pc_neutral",
+    "planner_analyst_goal",
+    "team_goal",
     "effect_feedback",
     "blackboard_feedback",
     # M7 coverage manipulation, last: bounds rather than rungs.
@@ -1101,6 +1141,9 @@ def harness_validity_report(df: pd.DataFrame) -> pd.DataFrame:
     for (agent, budget), grp in df.groupby(["agent_name", "budget_k"], sort=True):
         ok = grp[grp["status"] == "ok"]
         calls = ok["n_llm_calls"].sum() if "n_llm_calls" in ok.columns else 0
+        if str(agent).startswith("one_shot"):
+            # One call names the whole budget and fallbacks are counted per name.
+            calls = int(budget) * len(ok)
         fb = ok["n_selection_fallbacks"].sum() if "n_selection_fallbacks" in ok.columns else 0
         pc = ok["n_pc_degeneracies"].sum() if "n_pc_degeneracies" in ok.columns else 0
         if "n_collinear_dropped" in ok.columns and len(ok):

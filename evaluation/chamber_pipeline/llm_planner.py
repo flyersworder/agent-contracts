@@ -194,6 +194,91 @@ def build_select_prompt(
     ]
 
 
+# How a list of purchases is scored, for the two `*_goal` arms. It names neither
+# the estimator nor a strategy: "vary many variables" would hand over the
+# coverage rule. Every other arm is told only to pick experiments.
+SCORING_GOAL = (
+    "How your purchases are scored: once the budget is spent, the tables of "
+    "all bought experiments are pooled, a fixed number of rows is drawn from "
+    "the pool, and a standard causal-discovery algorithm estimates a directed "
+    "graph over all measured variables from those rows. The settings that the "
+    "experiments perturb are variables of that graph too. The score is the F1 "
+    "of the estimated edges against the true causal graph, every edge counting "
+    "equally. Nothing else you conclude is scored."
+)
+
+
+# The control for a longer prompt: true, of similar length, and silent about
+# pooling, a graph and a score.
+NEUTRAL_NOTE = (
+    "How the experiments were recorded: each one is a table of measurements "
+    "taken from a computer-controlled chamber before this session. The "
+    "chamber's own software set the actuators, read the sensors and wrote "
+    "every reading to a file. Each table has the same columns in the same "
+    "order, and the files are stored unchanged. Buying an experiment gives "
+    "access to its table. Nothing is recorded anew when you buy, and the "
+    "same experiment always returns the same table."
+)
+
+
+def with_note(messages: list[dict[str, str]], note: str | None) -> list[dict[str, str]]:
+    """The messages with `note` as a last paragraph of the system message."""
+    if note is None:
+        return messages
+    system, *rest = messages
+    return [{**system, "content": f"{system['content']}\n\n{note}"}, *rest]
+
+
+def build_goal_select_prompt(
+    menu: list[str],
+    remaining_budget: int,
+    already_chosen: list[str] | None = None,
+) -> list[dict[str, str]]:
+    """`build_select_prompt` plus `SCORING_GOAL`; nothing else differs."""
+    return with_note(build_select_prompt(menu, remaining_budget, already_chosen), SCORING_GOAL)
+
+
+REPORT_MARKER = "a report from your partner, a data analyst"
+MESSAGE_CHARS = 600  # what the analyst sees of the planner's message
+
+
+def build_planner_with_report_prompt(
+    menu: list[str],
+    remaining_budget: int,
+    already_chosen: list[str] | None = None,
+    feedback: str | None = None,
+) -> list[dict[str, str]]:
+    """The told loop's prompt plus its partner's report, given as `feedback`.
+
+    The reply holds the pick and a message to the analyst.
+    """
+    system, user = build_goal_select_prompt(menu, remaining_budget, already_chosen)
+    names_only = "using only the experiment names."
+    assert names_only in system["content"]
+    told = system["content"].replace(
+        names_only,
+        f"using the experiment names and {REPORT_MARKER} who studies the tables "
+        "bought so far. Your partner reads your message before writing the next "
+        "report.",
+    )
+    report = f"Your partner's report:\n{feedback or '(no data bought yet)'}\n\n"
+    before, _, after = user["content"].partition("Remaining budget (including this pick)")
+    after, _, _ = after.rpartition("Respond with the exact name")
+    assert after
+    return [
+        {**system, "content": told},
+        {
+            **user,
+            "content": (
+                f"{before}{report}Purchases left (including this one){after}"
+                "Reply in this form:\nSELECT: <exact experiment name>\n"
+                "MESSAGE: <to your partner: why you chose it, and what you want "
+                f"checked next; at most {MESSAGE_CHARS} characters>"
+            ),
+        },
+    ]
+
+
 FEEDBACK_HEADER = "Current estimate from the data bought so far"
 
 
@@ -884,6 +969,12 @@ def _response_text(response: Any) -> str:
 # ---------------------------------------------------------------------------
 
 CALL_KIND_MARKERS: tuple[tuple[str, str], ...] = (
+    # `data_analyst.build_analyst_prompt`. First, because this arm's dialogue
+    # carries program output and model text that may contain any marker below.
+    ("analyse", "You can run Python on the data you have bought"),
+    # `build_planner_with_report_prompt`. Early for the same reason: the report
+    # is model-written text.
+    ("plan_with_report", REPORT_MARKER),
     # Aggregator: `build_reconcile_prompt` ("Designer A selected:").
     ("reconcile", "selected:"),
     # Scout negotiation round 1: `build_negotiate_propose_prompt`. The

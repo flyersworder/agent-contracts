@@ -70,6 +70,12 @@ table below is the arithmetic of record.)
 | `runs/rescored-jev-loopmatched-rows{300,1500}.parquet` | 180 designs | $0.00 | the probe's 50 designs plus the LT k=30 `llm_pc` designs of `m7-p2-ref` / `xv-glm-lt` / `m7-effort-lt`, re-scored together on ONE backend — the backend-matched Jev-vs-loop contrast that replaces retraction 2's cross-BLAS figure |
 | `runs/rescored-t4-{k30,ends}-{pc5000,jci5000,jcireg5000}.parquet` | 380 designs | $0.00 | LT loop / team / varsplit / rule / random at 5000 rows under PC and JCI-PC (per-variable and per-regime indicators): pooling distortion is shared by every arm; the rewrite's tradeoff is not supported |
 | `runs/floor-rerun-{lt,wt}.parquet` (+ `rescored-floor-rows{300,1500}`) | 200 | $6.71 | the pre-registered contract-as-floor re-run: `uncontracted` vs same-day `llm_pc`, LT k=30 / WT k=21, n=50, purchase lists recorded, DeepSeek on CoreWeave |
+| `runs/feedback-exo-2026-12-21/` | re-score | $0.00 | every feedback arm's recorded lists under plain PC and PC + manipulable exogeneity, both caps, VPS/OpenBLAS (pre-registered) |
+| `runs/feedback-ges-2026-12-22/` | re-score | $0.00 | the same lists under GES, both caps, local/Accelerate (pre-registered) |
+| `runs/m7-ges-feedback-lt.parquet` | 90 | $1.31 | LT k=30, loop / feedback from PC / feedback from GES, n=30 each, all `low` (pre-registered) |
+| `runs/strong-light-swap-2026-12-22/` | re-score | $0.00 | strong red and blue swapped into the feedback lists and weakened in the loop lists (pre-registered) |
+| `runs/data-analyst-lt-*.parquet` (copies and scores in `runs/data-analyst-sweep/`) | 150 | $6.89 | LT k=30, the loop with Python on its bought tables against the loop, V4 Flash and V4.1 Flash, plus coverage feedback on V4.1, n=30 each, all `low` (pre-registered) |
+| `runs/scoring-goal-lt-*.parquet` (copies and scores in `runs/scoring-goal-sweep/`) | 120 | $6.07 | LT k=30, V4.1 Flash, loop and data analyst, each with and without one paragraph on how purchases are scored, n=30 each, all `low` (pre-registered) |
 | `runs/estimator-probe-2026-09-25/` | 1,662 designs + probes | ~$1.00 | the estimator-headroom follow-up, local/Accelerate: wiring and settings-first oracles, the withdrawn regression estimator and its null test, PC with background knowledge on rule lists, every Figure-2 arm under PC + manipulable exogeneity (`arms-exo.parquet`), JCI variants, the LT edge split, GES + knowledge, and the estimation-stage LLM probes (Jev prior into PC; DeepSeek and Jev emitting graphs, real vs anonymised names, ~$1); scripts alongside. VPS/OpenBLAS files: `vps-exo-pass.jsonl` (items 4–5, confirmed), `vps-greedy-ceiling.jsonl`, `vps-ceiling-v2.jsonl` (item 10); `make_exo_table.py` writes the paper's supplement Table 9 |
 | `runs/fig2-fill-{lt,wt}.parquet` (+ `rescored-fig2-rows{300,1500}`) | 330 | $8.60 | the pre-registered Figure 2 fill: team / varsplit / same-day loop at LT k=6/45 and WT k=7, DeepSeek on CoreWeave; P1 3/3, P2 9/10, P3 one interval-rule fail against a loop below random, P5 a pre-registration error at LT k=6 |
 
@@ -93,6 +99,491 @@ cross-backend gap is ΔF1 = 0.055, larger than most effects reported below.
 Chambers: light tunnel (LT) 38 nodes / 57 edges / 59-experiment menu; wind
 tunnel (WT) 32 / 42 / 28. PC with Fisher-Z at alpha=0.05, 300-row subsample,
 collinearity threshold 0.999. MDE = 2.8 * sd * sqrt(2/n) throughout.
+
+---
+
+## A LOOP THAT SEES ONLY ITS OWN PURCHASES LOSES TO ONE PASS WHEN IT HAS NEITHER A STATED GOAL NOR HIGH EFFORT; THE GOAL AND HIGH EFFORT EACH HELP AND PARTLY REPLACE EACH OTHER; NO VERSION BEATS A FULL-STRENGTH COVERAGE RULE (2026-12-31, V4.1 Flash, LT k=30, `runs/loop-goal-sweep/`, $3.20)
+
+Pre-registered in `docs/superpowers/specs/2026-12-31-loop-goal-effort-prereg.md`. One pass or a loop ×
+told the goal or not × effort `low` or `high`, 50 runs each, 400 in all. Every run ok with 30 distinct
+purchases, no random pick, all on Doubleword. GES on local/Accelerate, PC on VPS/OpenBLAS; 9 seeds,
+directed F1, 95% Welch–Satterthwaite. **The unit is the run**, not the distinct set as in the sections
+below, because one pass repeats its lists. Script: `loop_goal_effort_analysis.py`.
+
+**Registered main effects at 1500 rows: loop HURTS, goal HELPS, effort HELPS. P1 to P4 all held.**
+
+| average effect | GES | PC + exo | plain PC (descriptive) |
+|---|---|---|---|
+| loop − one pass | −0.025 [−0.032, −0.018] | −0.007 [−0.011, −0.004] | −0.012 [−0.017, −0.008] |
+| told − not told | +0.031 [+0.024, +0.038] | +0.028 [+0.025, +0.032] | +0.010 [+0.006, +0.014] |
+| `high` − `low` | +0.019 [+0.012, +0.026] | +0.007 [+0.003, +0.010] | +0.012 [+0.008, +0.016] |
+
+At 300 rows all nine keep their sign and exclude zero.
+
+| F1 at 1500 rows | GES | PC + exo | plain PC | distinct lists in 50 runs | buys exactly the full-strength list | cost per run |
+|---|---|---|---|---|---|---|
+| one pass, `low` | 0.654 | 0.555 | 0.443 | 7 | 6% | $0.0003 |
+| one pass, `high` | 0.668 | 0.563 | 0.447 | 2 | 28% | $0.0006 |
+| one pass, told, `low` | 0.677 | 0.583 | 0.443 | 5 | 92% | $0.0004 |
+| one pass, told, `high` | 0.672 | 0.574 | 0.444 | 4 | 60% | $0.0014 |
+| loop, `low` | 0.586 | 0.527 | 0.399 | 49 | 0% | $0.0087 |
+| loop, `high` | 0.650 | 0.559 | 0.443 | 36 | 8% | $0.0256 |
+| loop, told, `low` | 0.664 | 0.582 | 0.442 | 20 | 60% | $0.0070 |
+| loop, told, `high` | 0.670 | 0.578 | 0.443 | 23 | 54% | $0.0199 |
+
+**Corrected 2027-01-01.** The exact shares above first read 94%, 12%, 88% and 72% where they now read
+92%, 8%, 60% and 54%: the script counted lists that share at least 29 of the 30 entries. No score used them.
+
+**What the goal changes (exploratory).** Untold, one pass mostly buys one list, each variable at its
+medium setting (42 of 50 runs at `low`, 36 at `high`). Told, it mostly buys the full-strength list (46 and 30). So for one pass
+the goal changes the strength, not the coverage (28.6 against 28.9 of 29 variables at `low`).
+
+**The averages come mostly from one version (descriptive).** The plain loop at `low` covers 25.9 of the
+29 variables, the others 28.6 to 29.0 (without the reference experiment). Against one pass it loses 0.068 under GES and 0.028 under PC + exo. Once the loop is
+told the goal, the loss is 0.013 [0.002, 0.023] at `low` and not shown at `high` under GES, and not shown at
+either effort under PC + exo. At 300 rows the told loop is slightly ahead of one pass under both PC
+variants (+0.004 to +0.010; one of the four not clear). High effort lifts the plain loop by 0.064 and 0.032 and shows no gain once the goal
+is stated. So the finding is not that loops hurt, but that this loop adds nothing that a goal or more
+effort does not.
+
+**Against the rules.** The full-strength rule buys each variable once at its strongest setting
+(`2026-12-31-full-strength-rule-prereg.md`, `runs/strong-rule/`, 100 lists). At k=30 and 1500 rows it
+beats the ordinary rule by +0.028 [+0.019, +0.037] under GES (0.682) and +0.025 [+0.022, +0.029] under
+PC + exo (0.588); at k=6, k=15 and 300 rows no difference is shown. Seven of the eight versions score below it
+under both estimators. The eighth, one pass told the goal at `low`, is NOT SHOWN to differ
+(−0.005 [−0.012, +0.001] and −0.004 [−0.009, +0.000]). Three versions BEAT the ordinary rule: one pass
+told at either effort, and the told loop at `high`.
+
+**Over distinct lists** (registered beside): effort still HELPS, the loop is NOT SHOWN, and the goal
+DEPENDS ON THE ESTIMATOR (+0.026 [−0.012, +0.063] under GES, +0.017 [+0.001, +0.033] under PC + exo). One pass has 2
+to 7 lists per version, so its means rest on few designs.
+
+**Limits.** One model, one testbed, one budget, one wording of the goal. This loop sees its past
+purchases, not their data, so nothing here speaks against a loop that receives new information.
+
+---
+
+## AT `high` EFFORT GLM'S LOOP BEATS THE COVERAGE RULE ON THE LIGHT TUNNEL UNDER GES AND PC + EXOGENEITY AT 1500 ROWS; IT DOES SO BY BUYING EVERY VARIABLE AT ITS STRONGEST SETTING (2026-12-30/31, GLM 5.3 Flash at `high`, LT k=30, `runs/glm-high-sweep/`, $6.29)
+
+Pre-registered in `docs/superpowers/specs/2026-12-30-glm-high-effort-prereg.md`, to test a lead
+found after the fact in 50 runs of 16 September. 300 runs on new seeds: 100 plain loops, 100 loops
+told the goal, 100 new rule lists. The sweep stopped at its $5 limit after 132 runs and was resumed
+at $11 before any score was read. None failed, no random pick, all on BaseTen. GES on
+local/Accelerate, PC on VPS/OpenBLAS; 9 seeds, clustered by distinct set, 95% Welch, directed F1.
+Script: `glm_high_effort_analysis.py`. R = beyond the MDE.
+
+| F1 | loop (58 sets) | told loop (40 sets) | rule (100 sets) | loop − rule | told loop − rule |
+|---|---|---|---|---|---|
+| GES, 1500 rows | 0.669 | 0.679 | 0.656 | +0.013 [+0.003, +0.024] | +0.023 [+0.014, +0.032] R |
+| PC + exo, 1500 | 0.583 | 0.588 | 0.564 | +0.019 [+0.015, +0.024] R | +0.024 [+0.020, +0.028] R |
+| plain PC, 1500 (descriptive) | 0.439 | 0.444 | 0.453 | −0.014 [−0.020, −0.008] R | −0.009 [−0.015, −0.002] |
+| GES, 300 rows | 0.598 | 0.612 | 0.597 | +0.001 [−0.010, +0.011] | +0.015 [+0.006, +0.024] |
+| PC + exo, 300 | 0.504 | 0.508 | 0.500 | +0.003 [−0.001, +0.008] | +0.007 [+0.002, +0.013] R |
+| plain PC, 300 (descriptive) | 0.430 | 0.437 | 0.428 | +0.002 [−0.003, +0.007] | +0.009 [+0.004, +0.014] R |
+
+**Registered reading: both loops BEAT THE RULE.** P1 and P2 held. P3 failed: the told loop beats the
+plain loop under both estimators, barely (+0.010 [+0.001, +0.018] under GES, +0.005 [+0.000, +0.010]
+under PC + exo). Against the 30 archived rule lists both loops lead by +0.020 to +0.030, all R.
+
+**The lead depends on the setting.** At 300 rows only the told loop keeps it. Under plain PC at 1500
+rows the rule leads both loops.
+
+**What the agents buy (exploratory, seen after the scores).** The most common set, 41 of 100 plain
+and 57 of 100 told runs, is exactly the reference experiment plus each of the other 29 variables once
+at its strongest available setting (20 strong, 9 medium where the menu has no strong one). The rule
+covers the same variables but draws medium or strong at random, 10 strong on average. That set scores
+0.680 under GES and 0.588 under PC + exo in the agents' purchase orders. So the lead is over this
+rule, not over every simple rule; `2026-12-31-full-strength-rule-prereg.md` adds the stronger one.
+
+**Behaviour.** Variables covered per run: loop 29.2, told loop 29.7. The plain loop writes a median of
+2,878 tokens per purchase and costs $0.049 per run, the told loop 440 and $0.014. Loops were asked
+again after an unreadable reply in 45 and 36 of 100 runs.
+
+**Limits.** One model, one testbed, one budget. It says nothing about V4.1 or the wind tunnel at
+`high`. "No agent reliably beats the rule" holds at `low` effort only.
+
+---
+
+## ON A SECOND MODEL, STATING THE GOAL AGAIN HELPS ON THE LIGHT TUNNEL; THE DATA ANALYST'S WIND-TUNNEL GAIN IS SMALL, SHOWS UNDER ONE ESTIMATOR ONLY AND VANISHES WITH EQUAL ROWS (2026-12-30, GLM 5.3 Flash at `low`, LT k=30 and WT k=21, `runs/goal-data-sweep/`, $5.71)
+
+Pre-registered in `docs/superpowers/specs/2026-12-29-goal-data-glm-prereg.md`
+(committed before launch; providers and cost limit amended during it, before any score
+was read). 560 runs, 60 per arm on LT and 80 on WT, fresh seeds, none failed, no random
+pick. GES on local/Accelerate, PC + exo and plain PC on VPS/OpenBLAS; 9 seeds,
+clustered by design, 95% Welch intervals, directed F1, 1500 rows and uniform sampling
+primary. Script: `goal_data_glm_analysis.py`. R = beyond the MDE.
+
+| F1, 1500 rows | loop | neutral paragraph | told loop | told analyst | rule |
+|---|---|---|---|---|---|
+| LT, GES | 0.624 | 0.602 | 0.649 | 0.657 | 0.649 |
+| LT, PC + exo | 0.562 | 0.548 | 0.567 | 0.569 | 0.562 |
+| LT, plain PC (descriptive) | 0.405 | 0.387 | 0.424 | 0.428 | 0.447 |
+| WT, GES | 0.273 | 0.270 | 0.275 | 0.278 | 0.294 |
+| WT, PC + exo | 0.412 | 0.409 | 0.421 | 0.438 | 0.495 |
+| WT, plain PC (descriptive) | 0.209 | 0.206 | 0.218 | 0.229 | 0.246 |
+| WT, GES, equal rows | 0.266 | 0.261 | 0.272 | 0.270 | 0.254 |
+| WT, PC + exo, equal rows | 0.453 | 0.438 | 0.453 | 0.450 | 0.482 |
+| variables covered per run, LT / WT | 25.2 / 17.9 | 24.3 / 18.1 | 27.1 / 17.7 | 25.6 / 18.0 | |
+| output tokens per purchase, median, LT / WT | 47 / 22 | 2,073 / 1,054 | 77 / 43 | 687 / 631 | |
+
+| Contrast, 1500 rows | LT, GES | LT, PC + exo | WT, GES | WT, PC + exo |
+|---|---|---|---|---|
+| **told loop − neutral paragraph** (primary on LT) | +0.047 [+0.031, +0.064] R | +0.019 [+0.009, +0.030] R | +0.005 [−0.004, +0.014] | +0.012 [−0.003, +0.027] |
+| **told analyst − told loop** (primary on WT) | +0.008 [−0.010, +0.026] | +0.002 [−0.007, +0.012] | +0.003 [−0.005, +0.012] | +0.018 [+0.003, +0.033] |
+| neutral paragraph − loop | −0.023 [−0.041, −0.004] | −0.014 [−0.024, −0.003] | −0.003 [−0.012, +0.005] | −0.003 [−0.019, +0.012] |
+| told loop − loop | +0.025 [+0.008, +0.042] R | +0.005 [−0.005, +0.015] | +0.001 [−0.008, +0.011] | +0.009 [−0.005, +0.023] |
+| told loop − rule | +0.000 [−0.015, +0.016] | +0.005 [−0.004, +0.014] | −0.019 [−0.027, −0.011] R | −0.075 [−0.098, −0.051] R |
+| told analyst − rule | +0.008 [−0.011, +0.027] | +0.007 [−0.001, +0.016] | −0.016 [−0.022, −0.009] R | −0.057 [−0.081, −0.032] R |
+
+Registered readings: the goal effect on LT **holds**; the data effect on WT **depends on
+the estimator**, and is **not shown** with equal rows (GES −0.002 [−0.011, +0.008], PC +
+exo −0.003 [−0.012, +0.007]). P1 to P4 held: the goal holds, the data does not hold, no
+arm beats the rule under both estimators on either testbed, and the goal raises LT
+coverage (+2.85 [+2.24, +3.46]).
+
+**At 300 rows** the LT goal effect is +0.028 [+0.016, +0.040] R under GES and +0.028
+[+0.018, +0.037] R under PC + exo. The WT data effect is +0.005 [−0.004, +0.014] and
++0.013 [+0.001, +0.026].
+
+**Part of the goal effect is the neutral paragraph hurting.** On GLM it lowers the loop
+under both estimators, so against the plain loop the goal gains under GES only. On V4.1
+the neutral paragraph made no clear difference and the told loop beat the plain loop
+under both (+0.060 [+0.033, +0.087] R and +0.040 [+0.028, +0.052] R). Report both
+comparisons. The neutral arm also wrote 25 to 48 times as many tokens per purchase as
+the plain and told loops.
+
+**Beside V4.1.** V4.1's data effect on WT was +0.014 and +0.079 R, and +0.045 R under PC
++ exo with equal rows. GLM's is smaller and does not survive equal rows. The models ran on
+different days and GLM wrote far less at the same setting, so this does not say whether
+ability or amount of reasoning explains the difference.
+
+**Against the rule with equal rows (WT).** Under GES the loop, told loop and told analyst
+lead it (+0.012 to +0.018); under PC + exo all four arms trail it (−0.028 to −0.044 R).
+V4.1 showed the same split.
+
+**Checks.** The loops were asked again after an unreadable reply in 78 of 420 runs; the
+analyst always had this. All 3,480 analyst purchases match a reply. No access to the
+network, system files or the chamber package was found. The analyst ran PC or GES itself
+in 19 of 140 runs, and bought 64% of its later experiments without running a program. The
+server rebooted during the PC scoring; that pass was restarted, and 18 scores repeated
+after the reboot were identical.
+
+**Limits.** One budget per testbed, one goal wording, `low` effort only. In 50 older runs
+at `high`, GLM's plain loop led the rule on LT (+0.015 [−0.001, +0.032] under GES, +0.014
+[+0.005, +0.023] under PC + exo; found after the fact, `runs/glm-room-2026-12-29/`).
+"No agent beats the rule" is therefore claimed at `low` effort only.
+
+---
+
+## STATING THE GOAL DOES NOT HELP ON THE WIND TUNNEL, AND A SECOND AGENT AGAIN SHOWS NO GAIN; HOW THE AGENTS COMPARE WITH THE RULE DEPENDS ON THE ESTIMATOR AND ON THE ROW SAMPLING (2026-12-29, V4.1 Flash, WT k=21, `runs/goal-wind-sweep/`, $5.07)
+
+Pre-registered in `docs/superpowers/specs/2026-12-28-goal-wind-tunnel-prereg.md`
+(committed before launch). 250 runs, 50 per arm, fresh seeds, none failed. GES on
+local/Accelerate, PC + exo and plain PC on VPS/OpenBLAS; 9 seeds, clustered by
+design, 95% Welch intervals, directed F1, 1500 rows and uniform sampling primary.
+Script: `goal_wind_analysis.py`. The analyst's traces were audited before any score
+was read: all 1,050 purchases matched a reply, and no access to the network, system
+files or the chamber package was found. R = beyond the MDE.
+
+k=21 and not 14, because at 14 the loop already ties the rule under PC + exo.
+
+| F1, 1500 rows | loop | neutral paragraph | told loop | told analyst | told team | rule |
+|---|---|---|---|---|---|---|
+| GES | 0.260 | 0.260 | 0.268 | 0.282 | 0.267 | 0.294 |
+| PC + exo | 0.402 | 0.399 | 0.385 | 0.465 | 0.380 | 0.495 |
+| plain PC (descriptive) | 0.205 | 0.212 | 0.185 | 0.238 | 0.182 | 0.246 |
+| GES, equal rows | 0.273 | 0.272 | 0.266 | 0.267 | 0.267 | 0.254 |
+| PC + exo, equal rows | 0.434 | 0.432 | 0.418 | 0.463 | 0.419 | 0.482 |
+| variables covered, per run | 16.6 | 16.3 | 16.4 | 19.8 | 16.2 | |
+| distinct sets, of 50 runs | 44 | 30 | 37 | 27 | 49 | 27 |
+
+| Contrast, 1500 rows | GES | PC + exo | GES, equal rows | PC + exo, equal rows |
+|---|---|---|---|---|
+| **primary: told loop − neutral paragraph** | +0.008 [−0.004, +0.021] | −0.014 [−0.030, +0.003] | −0.006 [−0.019, +0.006] | −0.014 [−0.026, −0.001] |
+| second: told team − told loop | −0.001 [−0.012, +0.011] | −0.006 [−0.021, +0.010] | +0.001 [−0.008, +0.010] | +0.001 [−0.010, +0.012] |
+| neutral paragraph − loop | −0.000 [−0.012, +0.012] | −0.003 [−0.021, +0.014] | −0.000 [−0.013, +0.012] | −0.003 [−0.016, +0.011] |
+| told analyst − told loop | +0.014 [+0.002, +0.026] | +0.079 [+0.054, +0.105] R | +0.001 [−0.010, +0.013] | +0.045 [+0.028, +0.061] R |
+| told loop − rule | −0.025 [−0.035, −0.016] R | −0.110 [−0.134, −0.086] R | +0.012 [+0.002, +0.021] | −0.064 [−0.078, −0.049] R |
+| told analyst − rule | −0.012 [−0.021, −0.003] | −0.031 [−0.061, +0.000] | +0.013 [+0.001, +0.026] | −0.019 [−0.038, −0.001] |
+
+Registered readings: the goal effect is **not shown** and the team shows **no gain**,
+both also under equal rows. P2, P3 and P5 held. P1 failed: the goal does not help
+under PC + exo. P4 failed: the told loop covers no more variables than the neutral
+one (−0.15 [−0.52, +0.22]).
+
+**At 300 rows** the told loop − neutral paragraph is +0.010 [−0.001, +0.022] under
+GES and −0.031 [−0.047, −0.014] R under PC + exo. The team ties the told loop under
+both.
+
+**Against the rule.** Under PC + exo every arm is below the rule at 1500 rows, though
+the told analyst's interval touches zero under uniform sampling. Under GES the rule
+leads all five arms with uniform sampling and trails all five with equal rows (by
+0.012 to 0.019; only the loop's lead is beyond its MDE).
+
+**Checks.** One neutral run had a fallback and another was partly served by
+StepFun. Without them the primary is +0.010 [−0.003, +0.022] and
+−0.013 [−0.030, +0.004]. All 50 team budgets are certified.
+
+**Exploratory.** On LT the told loop covered more variables than the neutral one
+(28.6 against 26.4 per run); here it covers the same number and buys other
+experiments instead (`validate_osr_ambient` in 78% of runs against 14%). The goal may
+help only where it broadens the purchases. Two testbeds cannot establish that. The
+told analyst covers more than the told loop here and fewer on LT (22.0 against 28.6).
+
+**Limits.** One budget, one model, one goal wording, low effort. The GES interval
+still allows an effect of +0.021, about the whole gap to the rule, so the GES result
+is not evidence of no effect. LT and WT ran on different days, so the sizes of the two
+goal effects are not compared.
+
+---
+
+## WITH THE GOAL STATED, A SECOND AGENT SHOWS NO GAIN: A TWO-WAY PLANNER + ANALYST TEAM DOES NOT BEAT THE SINGLE AGENTS, AND THE PAPER'S TEAM LOSES TO THE LOOP ON V4.1; THE LIFT COMES FROM THE GOAL, NOT FROM A LONGER PROMPT (2026-12-24/25, V4.1 and V4 Flash, LT k=30, `runs/goal-topology-sweep/`, $14.82)
+
+Pre-registered in `docs/superpowers/specs/2026-12-24-goal-topology-prereg.md`
+(committed before launch). 330 runs, 30 per arm, fresh seeds, none failed. GES on
+local/Accelerate, PC + exo and plain PC on VPS/OpenBLAS; 9 seeds, clustered by
+design, 95% Welch intervals, directed F1, 1500 rows primary. Script:
+`goal_topology_analysis.py`. The traces of both arms that run code were audited
+before any score was read: every purchase matched a reply except one recorded
+fallback, and no access to the network or the chamber package was found.
+R = beyond the MDE.
+
+| F1, V4.1, 1500 rows | loop | neutral paragraph | told loop | told analyst | team | told team | planner + analyst | rule |
+|---|---|---|---|---|---|---|---|---|
+| GES | 0.606 | 0.595 | 0.666 | 0.613 | 0.577 | 0.596 | 0.583 | 0.649 |
+| PC + exo | 0.530 | 0.541 | 0.570 | 0.589 | 0.518 | 0.548 | 0.577 | 0.562 |
+| variables covered, per run | 26.5 | 26.4 | 28.6 | 22.0 | 22.3 | 23.9 | 21.2 | 29 |
+| distinct sets | 30 | 30 | 14 | 29 | 30 | 30 | 30 | |
+
+| Contrast | GES 1500 | PC + exo 1500 | GES 300 | PC + exo 300 |
+|---|---|---|---|---|
+| **primary: planner + analyst − told loop** | −0.083 [−0.127, −0.039] | +0.007 [−0.013, +0.026] | −0.046 R | +0.004 |
+| **primary: planner + analyst − told analyst** | −0.030 [−0.080, +0.019] | −0.013 [−0.034, +0.008] | −0.019 | −0.020 |
+| second: told team − told loop, V4.1 | −0.070 [−0.103, −0.037] R | −0.023 [−0.034, −0.011] R | −0.023 | −0.036 R |
+| second: told team − told loop, V4 | −0.018 [−0.066, +0.029] | −0.024 [−0.036, −0.011] | −0.020 | −0.029 |
+| told loop − neutral paragraph | +0.071 [+0.042, +0.099] R | +0.029 [+0.017, +0.042] R | +0.027 | +0.026 R |
+| neutral paragraph − loop | −0.011 [−0.040, +0.019] | +0.010 [−0.004, +0.025] | +0.000 | −0.001 |
+| goal effect on the V4.1 loop | +0.060 R | +0.040 R | +0.028 | +0.024 R |
+| goal effect on the V4.1 team | +0.019 [−0.016, +0.054] | +0.030 R | +0.036 R | +0.025 R |
+| team − loop, untold, V4 | −0.040 R | −0.023 R | −0.023 R | −0.035 R |
+| team − loop, untold, V4.1 | −0.028 [−0.058, +0.001] | −0.012 [−0.027, +0.002] | −0.031 R | −0.036 R |
+| told loop − rule, V4.1 | +0.017 [−0.005, +0.038] | +0.008 [−0.000, +0.016] | −0.001 | +0.002 |
+| told analyst − rule, V4.1 | −0.036 [−0.068, −0.004] | +0.027 R | −0.028 R | +0.026 R |
+
+Registered readings: the primary is **no gain shown**; the told team **loses** on
+V4.1 and shows **no gain** on V4; **the goal matters**. P1 and P3 to P6 held. P2
+failed: the planner + analyst team covers no more variables than the told analyst
+(−0.6 [−1.9, +0.8]).
+
+**Two arms against the rule, measured twice.** The told loop's lead did not clear
+zero again (+0.019 and +0.019 on 23 December, +0.017 and +0.008 here), so it is
+level with the rule, not above it. The told analyst leads under PC + exo both
+times (+0.029, +0.027) and never under GES.
+
+**Cost.** The planner + analyst team cost $0.21 per run against $0.08 for the told
+analyst and ran 183 programs against 64. More analysis did not buy a gain.
+
+**Checks.** StepFun served part of 23 of the 30 planner + analyst runs. Without
+StepFun runs its deficits under GES are larger, on 7 runs. Leaving out runs with a
+fallback changes no reading.
+
+**Exploratory.** Within the planner + analyst arm, GES F1 rises with the number of
+variables covered (r = 0.65). In both sweeps the V4.1 arms that see data cover
+fewer variables than the loop with the same goal wording.
+
+**Limits.** One chamber, one budget, two models of one family, one goal wording,
+low effort. The goal effect did not carry over to WT (section above). On V4 the told loop bought 4 distinct sets in 30 runs, so contrasts
+with it are weak. The planner + analyst design was chosen after the sweep of
+23 December. Both of its agents run the same model.
+
+---
+
+## TELLING THE AGENT HOW ITS PURCHASES ARE SCORED LIFTS THE LOOP AND THE DATA ANALYST UNDER BOTH ESTIMATORS; ACCESS TO THE DATA ALONE SHOWS NO GAIN (2026-12-23/24, V4.1 Flash, LT k=30, `runs/data-analyst-sweep/`, `runs/scoring-goal-sweep/`, $12.96)
+
+Two pre-registered sweeps: `docs/superpowers/specs/2026-12-22-data-analyst-prereg.md`
+and `2026-12-23-scoring-goal-prereg.md`. GES scored on local/Accelerate, PC with
+no edge into a settable variable ("PC + exo") on VPS/OpenBLAS; 9 seeds,
+clustered by design, 95% Welch intervals, directed F1, 1500 rows primary. The
+rule's 30 lists are archived ones. Scripts: `data_analyst_sweep.sh`,
+`data_analyst_rescore.sh`, `data_analyst_audit.py`, `data_analyst_analysis.py`,
+`scoring_goal_analysis.py`. Every trace was audited before any score was read:
+no purchase without a matching reply except recorded fallbacks, and no access to
+the network, system files or the chamber package. R = beyond the MDE.
+
+**1. The data analyst** is the loop with the full table of every experiment it
+bought and up to eight Python programs before each purchase. Primary reading on
+V4.1: **no gain shown**, against the loop and against the rule.
+
+| 1500 rows | GES | PC + exo |
+|---|---|---|
+| V4.1: analyst − loop | −0.030 [−0.063, +0.003] | −0.027 [−0.046, −0.007] |
+| V4.1: analyst − rule | −0.076 R | −0.057 R |
+| V4: analyst − loop | −0.023 [−0.046, −0.001] | −0.004 [−0.017, +0.009] |
+| V4: analyst − rule | −0.014 | +0.001 |
+| V4.1 gain minus V4 gain | −0.007 [−0.046, +0.033] | −0.023 [−0.046, +0.000] |
+
+At 300 rows the V4.1 analyst is −0.040 R and −0.051 R against the loop.
+Predictions: P1 and P2 held; P3 (V4.1 analyst at least V4's) and P4 (above
+coverage feedback under GES) failed. The V4.1 analyst covered 20.0 of 29
+variables against the loop's 26.0, bought several strengths of one setting and
+ran no program before 45% of its purchases. Only 2 of its 30 runs used PC or GES
+themselves, against 29 of 30 for V4.
+
+**2. Told the scoring.** One paragraph (`SCORING_GOAL`) says that the tables are
+pooled, a fixed number of rows is drawn, a standard causal-discovery algorithm
+estimates one graph over all measured variables, and the score is the F1 of its
+edges. It names no estimator and no strategy.
+
+| F1, 1500 rows | loop | loop, told | analyst | analyst, told | rule |
+|---|---|---|---|---|---|
+| GES | 0.618 | 0.668 | 0.609 | 0.646 | 0.649 |
+| PC + exo | 0.529 | 0.581 | 0.519 | 0.591 | 0.562 |
+| variables covered | 26.3 | 28.8 | 19.6 | 22.5 | 29 |
+
+| Contrast | GES 1500 | PC + exo 1500 | GES 300 | PC + exo 300 |
+|---|---|---|---|---|
+| **primary: told analyst − told loop** | −0.021 [−0.050, +0.007] | +0.010 [+0.001, +0.020] | −0.028 | +0.024 |
+| goal effect on the loop | +0.050 R | +0.052 R | +0.038 R | +0.032 R |
+| goal effect on the analyst | +0.037 [+0.004, +0.070] | +0.073 R | +0.027 | +0.081 R |
+| told loop − rule | +0.019 [+0.0005, +0.037] | +0.019 R | +0.011 | −0.001 |
+| told analyst − rule | −0.003 | +0.029 R | −0.017 | +0.023 R |
+| replication: analyst − loop | −0.009 | −0.011 | −0.017 | −0.025 |
+
+Registered readings: the primary **depends on the estimator**; the goal effect
+**helps** both arms; the told loop **beats the rule** and the told analyst does
+so under PC + exo only. All five predictions held.
+
+**Read the told loop's lead over the rule with care.** The GES interval clears
+zero by 0.0005 and is below its MDE, and at 300 rows both estimators tie. It did
+not clear zero in the sweep of 24 December (section above). One model, one chamber, one budget. None of the feedback and analyst arms run or
+re-scored since 21 December leads the rule under both estimators on this chamber.
+
+**What the paragraph changed (descriptive).** The told loop covers nearly every
+variable and prefers strong versions (19.8 strong entries per list against 7.0),
+both strong lights always. It nearly stops varying: 11 distinct sets in 30 runs,
+one of them bought 20 times. Its n in every contrast above is therefore 11.
+
+**Consequence for older results.** Every LLM arm before this was told only to
+pick experiments. That no arm is above the rule at LT k=30 and 45 or on the
+wind tunnel (all-`low` sweep, 29 September) was measured under that wording.
+The topology contrasts with a stated goal are in the section above. `team`'s
+negotiation prompt already asks for a plan "that covers as much as possible",
+which the loop was never told.
+
+**Limits.** One chamber, one budget, one model for the goal test, one wording,
+low effort. The analyst uses far more tokens than the loop: the budget is equal
+in experiments, not in compute.
+
+---
+
+## COVERAGE FEEDBACK BEATS THE RULE ON THE LIGHT TUNNEL UNDER PC + EXOGENEITY, LOSES TO IT ON THE WIND TUNNEL AT k=21, AND LOSES UNDER GES; THE ESTIMATOR DOES NOT EXPLAIN EFFECT FEEDBACK'S LOSS (2026-12-21/22, VPS/OpenBLAS, `runs/feedback-exo-2026-12-21/`, $0)
+
+Pre-registered in `docs/superpowers/specs/2026-12-21-feedback-exo-rescore-prereg.md`.
+Recorded purchase lists of every feedback arm, re-scored under plain PC and
+under PC with no edge allowed into a variable the menu can set ("PC + exo"),
+300 and 1500 rows, 9 PC seeds, clustered by design. No LLM calls. Scripts:
+`feedback_exo_rescore.sh`, `feedback_exo_analysis.py`. Wiring check passed:
+the 30 rule lists, re-scored in the same pass, equal the archived scores in
+all four settings.
+
+**1. Primary test: not shown.** Effect feedback loses to the loop at LT k=30,
+300 rows by as much under PC + exo as under plain PC: −0.018 [−0.027, −0.009]
+against −0.019 [−0.029, −0.008]; change +0.001 [−0.007, +0.008]. The
+prediction was +0.015. The 12 September reading, that the signal is "right
+about the chamber and wrong about the estimator", is not supported for this
+estimator. At 1500 rows effect feedback ties the loop under both.
+
+**2. Coverage feedback − rule, directed F1** (R = resolved):
+
+| run | k | plain PC, 300 / 1500 | PC + exo, 300 / 1500 |
+|---|---|---|---|
+| `m7-effect-lt` | LT 30 | +0.010 / −0.002 | +0.015 R / +0.026 R |
+| `m7-adaptive-lt` | LT 30 | +0.021 R / −0.002 | +0.029 R / +0.022 R |
+| `m7-blackboard-feedback-lt` | LT 30 | +0.010 / −0.006 | +0.015 R / +0.027 R |
+| `m7-adaptive-wt` | WT 14 | −0.030 R / +0.001 | −0.005 / −0.005 |
+| `m7-adaptive-wt2` | WT 14 | −0.027 R / +0.004 | −0.011 / +0.002 |
+| `m7-adaptive-wt` | WT 21 | −0.027 R / −0.003 | −0.039 R / −0.048 R |
+| `m7-adaptive-wt2` | WT 21 | −0.025 R / −0.004 | −0.035 R / −0.046 R |
+
+Prediction P3 (no feedback arm resolves above the rule at both caps) failed on
+the light tunnel. P2 held: effect feedback is 0.038 and 0.029 below coverage
+feedback under PC + exo.
+
+**3. Coverage feedback − loop.** Under PC + exo at LT k=30: +0.020 / +0.035 /
++0.022 at 300 rows (all R) and +0.029 R / +0.015 (below its MDE of 0.016) /
++0.029 R at 1500. On the wind tunnel it resolves only at k=21, 1500 rows
+(+0.042, +0.037). Its plain-PC loss to the loop at WT k=14, 300 rows (−0.044,
+−0.028) goes away under PC + exo (−0.003, −0.002).
+
+**4. Two voices, one record, the same feedback** (`blackboard_feedback`, one
+run): above the rule under PC + exo (+0.030 R / +0.041 R) and above the loop
+(+0.037 R / +0.043 R), but not resolved above the single agent with feedback
+(+0.016 / +0.014, MDE 0.020 / 0.021). Under plain PC at 1500 rows it is 0.046
+below that agent.
+
+**5. Not registered: checks added after the results.**
+
+- **GES reverses it.** On the one light-tunnel run scored under GES (1500 rows,
+  local/Accelerate, all arms on one machine) coverage feedback is −0.081 R
+  against the loop and −0.083 R against the rule; the blackboard with feedback
+  is −0.129 R and −0.131 R. GES recovers more of the light tunnel than PC + exo
+  does (rule 0.65 against 0.56), so this is not a weaker judge disagreeing. The
+  other runs were scored under GES afterwards: see section 6.
+- **Multiplicity.** All 13 contrasts with the rule that resolve under PC + exo,
+  in either direction, stay below 0.05 after Holm over all 18.
+- **The three light-tunnel runs together**: +0.020 / +0.025 over the rule and
+  +0.025 / +0.024 over the loop, all resolved.
+
+**6. GES on every feedback run** (registered,
+`docs/superpowers/specs/2026-12-22-feedback-ges-rescore-prereg.md`;
+local/Accelerate, `runs/feedback-ges-2026-12-22/`, $0). Coverage feedback at
+1500 rows:
+
+| run | k | − rule | − loop |
+|---|---|---|---|
+| `m7-effect-lt` | LT 30 | −0.067 R | −0.066 R |
+| `m7-adaptive-lt` | LT 30 | −0.060 R | −0.066 R |
+| `m7-blackboard-feedback-lt` | LT 30 | −0.083 R | −0.079 R |
+| `m7-adaptive-wt` | WT 14 | +0.003 | +0.016 |
+| `m7-adaptive-wt2` | WT 14 | +0.003 | +0.022 R |
+| `m7-adaptive-wt` | WT 21 | −0.008 | +0.013 |
+| `m7-adaptive-wt2` | WT 21 | −0.006 | +0.013 |
+
+The loss is a pattern on the light tunnel and absent on the wind tunnel. Effect
+feedback shows no loss under GES (+0.014 against the rule, unresolved).
+
+**7. Feedback written by GES does not remove the loss** (registered,
+`docs/superpowers/specs/2026-12-22-ges-feedback-prereg.md`;
+`runs/m7-ges-feedback-lt.parquet`, 90 new cells, $1.31). At 1500 rows under GES
+the arm told what GES still misses is −0.082 R against the loop and −0.019
+[−0.063, +0.025] against the arm told what PC still misses. An effect the size
+of the loss (0.062) is excluded, a gain up to 0.025 is not. Under PC + exo both
+feedback arms beat the rule again (+0.021 R / +0.019 R and +0.010 / +0.023 R).
+
+**8. The skipped strong lights carry the loss** (registered,
+`docs/superpowers/specs/2026-12-22-strong-light-swap-prereg.md`;
+local/Accelerate, `runs/strong-light-swap-2026-12-22/`, $0). Swapping the
+strong red and blue experiments into the feedback lists that lack them: +0.128
+under GES and −0.026 under PC + exo at 1500 rows. Strong against mild in the
+same slots: +0.067 [+0.049, +0.085] and +0.003 [−0.001, +0.007]. Weakening them
+in the loop's lists: −0.086 under GES and −0.001 under PC + exo. The mild swap
+also helps under GES (+0.061), so strength is not the whole story.
+
+**Reading.** The "no edge yet" message, whichever estimator writes it, moves
+purchases away from the strong light experiments, because light variables look
+connected after a few purchases. That helps PC + exo and hurts GES. The earlier
+hypothesis, that the feedback fails under GES because PC computes it, is not
+supported. Why the wind tunnel shows no such loss is untested; it has no light
+sources, but the chambers differ in other ways too.
+
+**Limits.** One model (DeepSeek). One light-tunnel budget. The three
+light-tunnel runs share the same 30 rule lists, so their contrasts with the
+rule are not independent. The agents saw summaries, never the measurements.
+
+**Trap.** `estimator-probe-2026-09-25/arms-exo.parquet` and
+`rescored-vps-ges-rows1500-subset.parquet` both carry `f1`-like columns that
+hold the plain-PC value, not the score under the estimator in the file name.
+Check a known mean before reading either.
 
 ---
 
