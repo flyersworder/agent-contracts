@@ -1,0 +1,8 @@
+file,budget_usd,price_in,price_out,runs,mean_cost,max_cost,runs_over_budget,runs_reaching_budget_by_faulty_formula,of_these_ending_within_3_calls
+scienceagentbench_hal_generalist_agent_claude37sonnet20250219_1746110849_UPLOAD.zip,1,3,15,102,0.404,0.689,0,102,99
+scienceagentbench_hal_generalist_agent_claude37sonnet20250219_high_1746405109_UPLOAD.zip,1,3,15,102,0.473,0.836,0,102,102
+scienceagentbench_hal_generalist_agent_deepseekaideepseekv3_1746052235_UPLOAD.zip,1,1.25,1.25,102,0.273,0.791,0,28,28
+scienceagentbench_hal_generalist_agent_gpt4120250414_1745541259_UPLOAD.zip,1,2,8,102,0.338,1.066,1,80,74
+scienceagentbench_hal_generalist_agent_o320250416_1746110877_UPLOAD.zip,1,10,40,102,0.762,1.137,8,102,99
+scienceagentbench_hal_generalist_agent_o4mini20250416_high_1746044352_UPLOAD.zip,1,1.1,4.4,102,0.374,0.507,0,101,100
+scienceagentbench_hal_generalist_agent_o4mini20250416_low_1746044336_UPLOAD.zip,1,1.1,4.4,102,0.379,0.478,0,102,99
