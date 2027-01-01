@@ -120,19 +120,26 @@ below, because one pass repeats its lists. Script: `loop_goal_effort_analysis.py
 
 At 300 rows all nine keep their sign and exclude zero.
 
-| F1 at 1500 rows | GES | PC + exo | plain PC | distinct lists in 50 runs | buys the full-strength list | cost per run |
+| F1 at 1500 rows | GES | PC + exo | plain PC | distinct lists in 50 runs | buys exactly the full-strength list | cost per run |
 |---|---|---|---|---|---|---|
 | one pass, `low` | 0.654 | 0.555 | 0.443 | 7 | 6% | $0.0003 |
 | one pass, `high` | 0.668 | 0.563 | 0.447 | 2 | 28% | $0.0006 |
-| one pass, told, `low` | 0.677 | 0.583 | 0.443 | 5 | 94% | $0.0004 |
+| one pass, told, `low` | 0.677 | 0.583 | 0.443 | 5 | 92% | $0.0004 |
 | one pass, told, `high` | 0.672 | 0.574 | 0.444 | 4 | 60% | $0.0014 |
 | loop, `low` | 0.586 | 0.527 | 0.399 | 49 | 0% | $0.0087 |
-| loop, `high` | 0.650 | 0.559 | 0.443 | 36 | 12% | $0.0256 |
-| loop, told, `low` | 0.664 | 0.582 | 0.442 | 20 | 88% | $0.0070 |
-| loop, told, `high` | 0.670 | 0.578 | 0.443 | 23 | 72% | $0.0199 |
+| loop, `high` | 0.650 | 0.559 | 0.443 | 36 | 8% | $0.0256 |
+| loop, told, `low` | 0.664 | 0.582 | 0.442 | 20 | 60% | $0.0070 |
+| loop, told, `high` | 0.670 | 0.578 | 0.443 | 23 | 54% | $0.0199 |
 
-**The averages come mostly from one version (descriptive).** The plain loop at `low` covers 26.9
-variables, the others 29.6 to 30.0. Against one pass it loses 0.068 under GES and 0.028 under PC + exo. Once the loop is
+**Corrected 2027-01-01.** The exact shares above first read 94%, 12%, 88% and 72% where they now read
+92%, 8%, 60% and 54%: the script counted lists that share at least 29 of the 30 entries. No score used them.
+
+**What the goal changes (exploratory).** Untold, one pass mostly buys one list, each variable at its
+medium setting (42 of 50 runs at `low`, 36 at `high`). Told, it mostly buys the full-strength list (46 and 30). So for one pass
+the goal changes the strength, not the coverage (28.6 against 28.9 of 29 variables at `low`).
+
+**The averages come mostly from one version (descriptive).** The plain loop at `low` covers 25.9 of the
+29 variables, the others 28.6 to 29.0 (without the reference experiment). Against one pass it loses 0.068 under GES and 0.028 under PC + exo. Once the loop is
 told the goal, the loss is 0.013 [0.002, 0.023] at `low` and not shown at `high` under GES, and not shown at
 either effort under PC + exo. At 300 rows the told loop is slightly ahead of one pass under both PC
 variants (+0.004 to +0.010; one of the four not clear). High effort lifts the plain loop by 0.064 and 0.032 and shows no gain once the goal

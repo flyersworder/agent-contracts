@@ -199,19 +199,20 @@ def analyze() -> None:
     strong = pd.read_parquet(RULE_DIR / f"{RULE_SOURCE}.parquet")
     strong = strong[(strong["budget_k"] == K) & (strong["agent_name"] == STRONG)]
     strong_set = set(parse_selection(strong["chosen_experiments"].iloc[0]))
-    print("\nper run: variables covered, strong entries, share buying the full-strength list,")
+    print("\nper run: variables covered (reference included), strong entries, share buying exactly")
+    print("the full-strength list, share with at least 29 of its 30 entries,")
     print("random picks, replies asked again, output tokens, cost")
     for effort, source in SOURCES.items():
         d = pd.read_parquet(OUT / f"{source}.parquet")
         for arm, g in d.groupby("agent_name"):
             bought = [parse_selection(s) for s in g["chosen_experiments"]]
             n_strong = np.mean([sum(n.endswith("_strong") for n in b) for b in bought])
-            # 29 of 30: the agents buy the reference where the rule has a variable.
-            same = np.mean([len(strong_set & set(b)) >= K - 1 for b in bought])
+            same = np.mean([strong_set == set(b) for b in bought])
+            near = np.mean([len(strong_set & set(b)) >= K - 1 for b in bought])
             share = float((g["n_selection_fallbacks"] > 0).mean())
             print(
                 f"  {effort:4s} {arm:14s} {np.mean([covered(b, resolver) for b in bought]):.1f}"
-                f"  {n_strong:.1f}  {same:.0%}  {g['n_selection_fallbacks'].sum():.0f}"
+                f"  {n_strong:.1f}  {same:.0%}  {near:.0%}  {g['n_selection_fallbacks'].sum():.0f}"
                 f"  {g['n_selection_reminders'].sum():.0f}  {g['tokens_out'].mean():.0f}"
                 f"  ${g['cost_usd'].mean():.4f}{'  CONFOUNDED' * (share > MAX_RANDOM_SHARE)}"
             )
