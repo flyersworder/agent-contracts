@@ -1,6 +1,6 @@
 # Survey results, 2026-12-17 (draft)
 
-**Current state (2026-12-31, protocol 3.1, 39 benchmarks):** checkable 1 (ProgramBench), partly checkable 22, not checkable 11, no stated limit 5, could not determine 0. Without HAL's eight: 1, 14, 11, 5, 0 of 31. Until 2026-12-31 FrontierSWE counted as checkable; see "Corrections after an independent review". The table below is the first round (37); the changes since are in "Extension", "Opened by hand" and "For the author": APEX-Agents (not checkable) and BioMysteryBench (partly) joined, FrontierSWE became checkable (partly since 2026-12-31), Harvey LAB became not checkable.
+**Current state (2026-12-31, protocol 3.1, 39 benchmarks):** checkable 1 (ProgramBench), partly checkable 22, not checkable 11, no stated limit 5, could not determine 0. Without HAL's eight: 1, 14, 11, 5, 0 of 31. Until 2026-12-31 FrontierSWE counted as checkable; see "Corrections after an independent review". These are ratings of the results as published on 17 to 19 December; ProgramBench has since added entries without public runs, see "ProgramBench has changed since the survey". The table below is the first round (37); the changes since are in "Extension", "Opened by hand" and "For the author": APEX-Agents (not checkable) and BioMysteryBench (partly) joined, FrontierSWE became checkable (partly since 2026-12-31), Harvey LAB became not checkable.
 
 Protocol version 3. 37 benchmarks, each answered twice; the raw answers are in `answers/` (`a_*` first pass, `b_*` second pass). Both passes were done by AI assistants working from the same brief, without seeing each other's answers. Not yet reviewed by the author.
 
@@ -33,7 +33,7 @@ The passes gave the same outcome for 35 of 37. After that, ten outcomes changed 
 
 - **HAL: one agent, different step limits.** HAL encrypts its records to keep them out of training data and publishes the tool to open them. With the author's approval, 207 of 210 linked archives were read (decrypted in memory; only configuration, time, model name and error fields used; three failed to parse; three more USACO links are dead). Every archive except the four Claude Code ones records the commit it ran from; 38 also record `max_steps`. No step count is recorded; it has to be worked out from the model calls. The paper gives HAL's generalist agent 200 steps. The code at the recorded commit sets 40 for five GAIA entries (14 to 20 April 2025) and five TAU-bench Airline entries (14 to 21 April), and 200 for later ones, except GAIA Claude Haiku 4.5, whose record says 40. On CORE-Bench Hard most entries record 40. Model calls agree: 40 steps with a planning call every 4 and a final answer is 51 calls, and three of the five early GAIA entries stop at exactly 51, while later ones go to 108. The limit was rarely reached on GAIA (at most 5 of 165 runs at 51 calls in those five), more often on CORE-Bench (o3: 14 of 44). No effect on the rankings is claimed. The commit does not show uncommitted changes. Data: `data/hal_entries.csv`.
 - **Online Mind2Web (HAL)** moved from no stated limit: the 12 Browser-Use entries record a limit of 30 steps; the 10 SeeAct entries record none.
-- **USACO (HAL)** is partly checkable through one of 13 entries, the only one with a step limit.
+- **USACO (HAL)** is partly checkable through one of 13 entries, the only one with a step limit. (Added 2026-12-31: that entry also records a cost budget of $1, see "HAL: cost budgets and the step rule".)
 
 ## Reported by both passes, not recounted
 
@@ -261,3 +261,42 @@ Ten of the 37 agreements are "could not determine", settled only later. Both
 passes used the same AI model and brief, so agreement does not rule out an error
 they share: both answered yes on SWE-Marathon's durations, for example, while
 noting that their phase is not stated.
+
+### ProgramBench has changed since the survey, 2026-12-31
+
+When it was rated, all 30 entries in ProgramBench's registry had public runs. Its
+maintainers added 13 entries on 22 December 2026 (commit `b16808fb1`) and five on 28
+December (`c8d6fd1eb`, `d2f842e55`) that do not publish theirs. The outcome above stays, because it
+rates the registry as it was. Rated today, ProgramBench would be partly checkable,
+and we know of no benchmark among the 39 whose published runs can all be checked.
+
+### HAL: cost budgets and the step rule, 2026-12-31
+
+The settings of all 210 linked HAL records were read again, this time for cost budgets
+too. The first reading had kept only the step limits. No outcome changes.
+
+- **A rule for steps, now written down.** The records hold no step count. But every step
+  of these agents makes at least one model call, so a run with no more calls than its
+  step limit allows is within the limit. With more calls, the record alone cannot say.
+  By this rule the USACO entry with a step limit is within it in every run (200 steps,
+  at most 20 calls), and so are five of the seven SciCode entries of HAL's generalist
+  agent whose record was read and names its commit (`max_main_model_calls` in `hal_entries.csv`).
+- **Budgets.** 48 records hold one (`run_data/hal_budgets.csv`). In 19 it is $1 to $4:
+  SciCode 9, ScienceAgentBench 7, CORE-Bench Hard 2, USACO 1. In the other 29 it is
+  $9,999 or more, which is not counted as a limit.
+- **Stricter count.** Two of the eight HAL benchmarks, AssistantBench and TAU-bench
+  Airline, are rated only through the code version that their records name. If that did
+  not count as recording the limit, the totals would be 1, 20, 13, 5 instead of 1, 22, 11, 5.
+- **The budget was applied to a wrong cost.** In the code version that the seven
+  ScienceAgentBench entries name, the function that checks the budget adds the input
+  tokens a second time in place of the output tokens (`check_budget_exceeded` in
+  `agents/hal_generalist_agent/main.py`). Agents read far more than they write, so it
+  overstates the cost. HAL's maintainers corrected it on 5 August 2025 (commit
+  `f238cd3b`). The seven entries predate that and are still linked.
+  Recomputed from the recorded tokens, at the prices in that code
+  (`scripts/hal_budget.py`, `run_data/hal_budget_cutoff.csv`), 617 of the 714 runs reach
+  $1 by the faulty formula, and 601 of these end within three model calls of doing so.
+  The real cost averages $0.27 to $0.76 per run, and nine runs pass $1, by at most 14
+  cents. The records do not say why a run stopped, but the pattern suggests that most
+  were cut off below the stated budget. No effect on the rankings is claimed. The
+  SciCode, CORE-Bench Hard and USACO entries with a budget were not examined this way.

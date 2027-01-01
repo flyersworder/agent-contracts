@@ -59,13 +59,16 @@ be downloaded; `tests/evaluation/test_survey_tb41_recount.py` checks the split.
 - **The scripts were reformatted** by the repository's formatter. The short
   ones that read records are otherwise kept as they ran, except that the last
   step of `toolathlon_read.py` was missing until 31 December 2026.
+  `hal_budget.py` was rewritten for publication; rerun on the seven entries in
+  `run_data/hal_budget_cutoff.csv`, it gives the same figures as the original.
 
 ## Limits
 
-- The survey is a snapshot taken on 17 to 19 December 2026. Benchmarks change.
-- `run_data/hal_entries.csv` holds settings and counts read from HAL's published
-  records, which HAL encrypts to keep them out of training data. The records
-  themselves are not here.
+- The survey is a snapshot taken on 17 to 19 December 2026. Benchmarks change:
+  ProgramBench, the one rated checkable, has since added entries without public runs.
+- `run_data/hal_entries.csv`, `hal_budgets.csv` and `hal_budget_cutoff.csv` hold
+  settings, counts and costs computed from HAL's published records, which HAL
+  encrypts to keep them out of training data. The records themselves are not here.
 - The scripts that read Harbor Hub, Hugging Face and HAL need the access those
   sources require (a free Harbor account, accepted dataset terms). They read
   only the fields named in their docstrings.
